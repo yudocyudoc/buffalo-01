@@ -125,8 +125,10 @@ const simulationSteps=[
  ['read_file',null]
 ];
 let qualitative=false,seldon=null,bass=null;
-let engineFixture;
+let guardedBindingRequests=0;
+let engineFixture=guardedInput?()=>{throw Error('UNBOUND_FIXTURE_DISPATCH')}:undefined;
 function fixture(model,wire){
+  if(guardedInput)guardedBindingRequests++;
   if(engineFixture)return engineFixture(model,wire);
   if(bass)return bass.reply(model,wire);
   if(seldon)return seldon.reply(model,wire);
@@ -196,7 +198,7 @@ try{
     proxy.listen(80,'127.0.0.1');await once(proxy,'listening');
     start(true);await rest(base,key);
     const request=(path,init={})=>mf.dispatchFetch('http://localhost'+path,init);
-    if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly);}
+    if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly);assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');assert.equal(guardedBindingRequests,12,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
     else if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);
     else if(parityFamilies){engineFixture=()=>{throw Error('FAMILIES_INFERENCE_FORBIDDEN');};await exerciseInterventionFamilies(request,parityOnly);}
     else if(parityCompare)await exerciseComparisonSession(request,key,provider=>{engineFixture=provider;},parityOnly,{pairFeedback:parityPairFeedback,interventionReference:parityInterventionReference});

@@ -13,11 +13,13 @@ test('final tool message must contain latest actual nested response and flag',()
  const action=(id,name)=>({id,type:'function',function:{name,arguments:'{}'}}),actions=[action('a','get_run_info'),action('b','get_variable_data'),action('c','discuss_model_across_runs')];
  const runInfo={runs:[]},prior=actions.map(a=>({kind:'planner',response:JSON.stringify({choices:[{message:{tool_calls:[a]}}]})}));
  prior.push({kind:'engine',response:JSON.stringify({choices:[{message:{content:JSON.stringify({response:'fresh-marker',feedbackInformationRequired:false})}}]})});
- const data=[{...runInfo,count:0},{filePath:'/tmp/variable_data_id.json',message:'Saved'},{textContent:'<p>fresh-marker</p>',feedbackInformationRequired:false}];
+ const data=[{...runInfo,count:0},{filePath:'/tmp/variable_data_id.json',message:'Saved'},{textContent:'<p>fresh-marker</p>\n',feedbackInformationRequired:false}];
  const wire={messages:actions.flatMap((a,i)=>[{role:'assistant',tool_calls:[a]},{role:'tool',tool_call_id:a.id,content:JSON.stringify(data[i])}])};
  assert.equal(verifyPlannerHistory(wire,prior,runInfo),3);
  const bad=structuredClone(wire);bad.messages.at(-1).content=JSON.stringify({...data[2],feedbackInformationRequired:true});assert.throws(()=>verifyPlannerHistory(bad,prior,runInfo));
  bad.messages.at(-1).content=JSON.stringify({...data[2],textContent:'old-marker'});assert.throws(()=>verifyPlannerHistory(bad,prior,runInfo));
+ bad.messages.at(-1).content=JSON.stringify({...data[2],textContent:data[2].textContent+'old-marker'});assert.throws(()=>verifyPlannerHistory(bad,prior,runInfo));
+ for(const messages of [[...wire.messages.slice(2,4),...wire.messages.slice(0,2),...wire.messages.slice(4)],[...wire.messages.slice(4),...wire.messages.slice(0,4)],[wire.messages[0],{role:'user',content:'injected'},...wire.messages.slice(1)]])assert.throws(()=>verifyPlannerHistory({messages},prior,runInfo));
 });
 
 test('whole planner wire matches frozen template except exact observed tool event text',()=>{

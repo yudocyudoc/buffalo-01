@@ -10,7 +10,7 @@ import {PINS,POLICY} from './semantic-live-plan.mjs';
 import {prepareAcceptedCase,SOURCE} from './semantic-packets.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-guard.mjs';
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
-import {verifyPlannerHistory,verifyFrozenPlannerWire,verifyThreeWayReceipt} from './dispatch-history.mjs';
+import {verifyThreeWayReceipt} from './dispatch-history.mjs';
 export async function exerciseGuardedWs(request,key,useProvider,input,out){
  mkdirSync(out,{recursive:true});
  const read=(file,hash,name)=>{const path=join(input,file);assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),hash);return JSON.parse(execFileSync('unzip',['-p',path,name],{maxBuffer:32*1024*1024}));};
@@ -18,8 +18,8 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out){
  const families=read('families.zip',SOURCE.archive_sha256,'c1-parity-families-false-false-false-false-false-false-false-true.json');
  const familiesFile=join(out,'families.json');writeFileSync(familiesFile,JSON.stringify(families));
  const cases=Object.fromEntries(PINS.filter(p=>['A','E'].includes(p.caseId)).map(p=>[p.caseId,read(p.caseId+'.zip',p.archive_sha256,'semantic-capture-'+p.caseId+'.json')]));
- const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization());
- const report={contract:'BUFFALO_GUARDED_WS_FIXTURE_V1',status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,ws:[],direct:[],history:[]};
+ const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates:Object.fromEntries(Object.entries(cases).map(([id,c])=>[id,c.calls]))});
+ const report={contract:'BUFFALO_GUARDED_WS_FIXTURE_V1',status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
  const save=()=>{report.ledger=guard.snapshot();writeFileSync(join(out,'guarded-ws-report.json'),JSON.stringify(report,null,2)+'\n');};save();
  let offset=0,bindingCalls=0,fixtureCalls=0;
  // No implicit fallback at the binding boundary, including between sessions.
@@ -38,19 +38,17 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out){
       bindingCalls++;assert.equal(model,POLICY.model);
       const kind=wire.response_format?'engine':'planner';
       const prior=guard.snapshot().attempts.filter(a=>a.slot===row.id);
-      const template=c.calls[prior.length];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
       if(kind==='planner'){
        const expected=prior.filter(a=>a.kind==='planner').length;
        // WS tool-completion delivery can lag behind the binding request.
        // Wait only for this session's observed events, never replay old results.
        const until=Date.now()+2000;while(toolEvents.length<expected&&Date.now()<until)await new Promise(r=>setTimeout(r,5));
-       const linked=verifyPlannerHistory(wire,prior,runInfo),full=verifyFrozenPlannerWire(wire,template.wire,toolEvents);
-       report.history.push({slot:row.id,seq:prior.length+1,linked_actions:linked,...full});
-      }else assert.deepEqual(wire,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');
+      }
       const result=await guard.dispatch({slotId:row.id,kind,wire,context},async packet=>{
        fixtureCalls++;const stored=guard.snapshot().attempts.find(a=>a.id===packet.attempt_id);assert.equal(stored.status,'RESERVED');assert.equal(stored.request,packet.request);assert.equal(stored.request_sha,packet.request_sha256);
        return JSON.stringify(await provider(model,JSON.parse(packet.request)));
-      });save();return result.response;
+      },{history:{runInfo,events:structuredClone(toolEvents)}});
+      if(kind==='planner')report.history.push({slot:row.id,seq:prior.length+1,...result.history});save();return result.response;
      });
     },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event))});
     useProvider(deny);
@@ -72,6 +70,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out){
    }
   }
   const snap=guard.snapshot();assert.equal(bindingCalls,12);assert.equal(fixtureCalls,16);assert.equal(snap.attempts.length,16);assert.equal(snap.slots.filter(x=>x.status==='RETURNED').length,6);assert.equal(snap.slots.filter(x=>x.status==='HELD').length,12);assert.equal(snap.halted,null);
+  assert.equal(snap.preflight_rejections.length,0);assert.equal(snap.attempt_history.length,12);
   assert.equal((await request('/project/inference/13')).status,404);
   assert.deepEqual(report.history.map(x=>x.linked_actions),[0,1,2,3,0,1,2,3]);
   report.status='PASS';save();

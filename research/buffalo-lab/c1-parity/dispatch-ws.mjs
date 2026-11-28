@@ -10,7 +10,7 @@ import {PINS,POLICY} from './semantic-live-plan.mjs';
 import {prepareAcceptedCase,SOURCE} from './semantic-packets.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-guard.mjs';
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
-import {verifyPlannerHistory} from './dispatch-history.mjs';
+import {verifyPlannerHistory,verifyFrozenPlannerWire,verifyThreeWayReceipt} from './dispatch-history.mjs';
 export async function exerciseGuardedWs(request,key,useProvider,input,out){
  mkdirSync(out,{recursive:true});
  const read=(file,hash,name)=>{const path=join(input,file);assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),hash);return JSON.parse(execFileSync('unzip',['-p',path,name],{maxBuffer:32*1024*1024}));};
@@ -31,25 +31,36 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out){
    const context={caseId:p.caseId,evidence_sha256:p.evidence_sha256,question:p.question,ids:p.ids,names:p.names,manifest:p.manifest,behavior:p.behavior,feedbacks:p.feedbacks};
    if(row.arm==='merlin_guided'){
     const marker='GUARDED_ILE_'+randomUUID(),final='GUARDED_FINAL_'+randomUUID();
+    const toolEvents=[];
     const runInfo={runs:p.selected.map(s=>({id:s.id,name:'Simlin revision '+s.run.revision,variables:Object.keys(s.run.series).filter(k=>k!=='time')}))};
     const result=await exerciseSemanticCapture(request,key,provider=>{
      useProvider(async(model,wire)=>{
       bindingCalls++;assert.equal(model,POLICY.model);
       const kind=wire.response_format?'engine':'planner';
       const prior=guard.snapshot().attempts.filter(a=>a.slot===row.id);
-      if(kind==='planner')report.history.push({slot:row.id,seq:prior.length+1,linked_actions:verifyPlannerHistory(wire,prior,runInfo)});
+      const template=c.calls[prior.length];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
+      if(kind==='planner'){
+       const expected=prior.filter(a=>a.kind==='planner').length;
+       // WS tool-completion delivery can lag behind the binding request.
+       // Wait only for this session's observed events, never replay old results.
+       const until=Date.now()+2000;while(toolEvents.length<expected&&Date.now()<until)await new Promise(r=>setTimeout(r,5));
+       const linked=verifyPlannerHistory(wire,prior,runInfo),full=verifyFrozenPlannerWire(wire,template.wire,toolEvents);
+       report.history.push({slot:row.id,seq:prior.length+1,linked_actions:linked,...full});
+      }else assert.deepEqual(wire,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');
       const result=await guard.dispatch({slotId:row.id,kind,wire,context},async packet=>{
        fixtureCalls++;const stored=guard.snapshot().attempts.find(a=>a.id===packet.attempt_id);assert.equal(stored.status,'RESERVED');assert.equal(stored.request,packet.request);assert.equal(stored.request_sha,packet.request_sha256);
        return JSON.stringify(await provider(model,JSON.parse(packet.request)));
       });save();return result.response;
      });
-    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final});
+    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event))});
     useProvider(deny);
     const attempts=guard.snapshot().attempts.filter(a=>a.slot===row.id);
     assert.equal(attempts.length,6);
-    for(const [i,a] of attempts.entries()){assert.equal(a.request_sha,result.calls[i].wire_sha256);assert.deepEqual(JSON.parse(a.response),result.calls[i].response);}
+    const receiptLinks=[];
+    for(const [i,a] of attempts.entries()){assert.equal(a.request_sha,result.calls[i].wire_sha256);assert.deepEqual(JSON.parse(a.response),result.calls[i].response);receiptLinks.push(verifyThreeWayReceipt(a,result.calls[i],result.receipts[i]));}
+    assert.equal(receiptLinks.filter(x=>x.status==='HOST_CAPTURE_ENGINE_RECEIPT_MATCH').length,2);
     assert(result.merlin.output.includes(final));assert.equal(JSON.parse(attempts.at(-1).response).choices[0].message.content,final);
-    report.ws.push({caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,marker,final});offset+=6;
+    report.ws.push({caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,receiptLinks,marker,final});offset+=6;
    }else{
     const packet=c.candidates[row.arm];
     const result=await guard.dispatch({slotId:row.id,kind:'engine',wire:packet.wire,context},async reserved=>{
@@ -64,6 +75,6 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out){
   assert.equal((await request('/project/inference/13')).status,404);
   assert.deepEqual(report.history.map(x=>x.linked_actions),[0,1,2,3,0,1,2,3]);
   report.status='PASS';save();
-  console.log('C1_GUARDED_WS_PASS '+JSON.stringify({ws_sessions:2,binding_calls:bindingCalls,fixture_calls:fixtureCalls,direct:4,slots:6,held:12,linked_actions:report.history.map(x=>x.linked_actions),live_provider_calls:0}));
+  console.log('C1_GUARDED_WS_PASS '+JSON.stringify({ws_sessions:2,binding_calls:bindingCalls,fixture_calls:fixtureCalls,direct:4,slots:6,held:12,linked_actions:report.history.map(x=>x.linked_actions),engine_three_way_matches:report.ws.flatMap(x=>x.receiptLinks).filter(x=>x.status==='HOST_CAPTURE_ENGINE_RECEIPT_MATCH').length,planner_full_wire_matches:report.history.length,live_provider_calls:0}));
  }catch(e){report.status='FAIL';report.error=String(e.stack??e);save();throw e;}finally{useProvider(deny);guard.close();}
 }

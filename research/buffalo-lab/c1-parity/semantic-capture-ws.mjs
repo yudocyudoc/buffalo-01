@@ -7,7 +7,7 @@ import {LLMWrapper} from '../../../utilities/LLMWrapper.js';
 import {SOURCE,CONTRACT,prepareAcceptedCase,matchedSingleCallWires,blindPacket,verifyCaptureReceipt} from './semantic-packets.mjs';
 const schema=LLMWrapper.prototype.generateSeldonResponseSchema(true).toJSONSchema();
 const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
-export async function exerciseSemanticCapture(request,key,useProvider,file,sourcePath,caseId,{receiptOffset=0,marker='CONTROLLED_NESTED_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',final='CONTROLLED_FINAL_OUTPUT_NOT_SCIENTIFIC_EVIDENCE'}={}){
+export async function exerciseSemanticCapture(request,key,useProvider,file,sourcePath,caseId,{receiptOffset=0,marker='CONTROLLED_NESTED_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',final='CONTROLLED_FINAL_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',onToolCompleted=()=>{}}={}){
  const report={contract:CONTRACT,source:SOURCE,caseId,status:'PENDING',origin:'controlled_fixture',semantic_accuracy:'not_measured',live_provider_calls:0,calls:[],requests:[],receipts:[],tool_results:[]};
  const save=()=>writeFileSync(file,JSON.stringify(report,null,2)+'\n');save();
  try{
@@ -47,7 +47,7 @@ export async function exerciseSemanticCapture(request,key,useProvider,file,sourc
     if(m.type==='feedback_request'){assert.equal(nested,1);return {runIds:p.ids,feedbackContent:structuredClone(p.feedbacks)};}
     assert.equal(m.type,'get_variable_data');assert.deepEqual(m.variableNames,p.names);assert.equal(m.detailed,false);return structuredClone(p.behavior);
    },
-   onToolCompleted(m){report.tool_results.push(m);save();},
+   async onToolCompleted(m){report.tool_results.push(m);save();await onToolCompleted(m);},
    verify(current,tools){assert.deepEqual(current,b.model);const done=tools.filter(t=>t.event==='tool_call_completed');assert.deepEqual(done.map(t=>t.name),actions.map(x=>x[0]));assert(done.every(t=>!t.isError));}
   }});
   assert(result.output.includes(final));assert.equal(nested,2);assert.equal(report.calls.length,6);

@@ -68,7 +68,8 @@ export class FixtureDispatchGuard{
   return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),live_provider_calls:0};
  }
  close(){assert(!this.#active);this.#db.close();}
- async dispatch({slotId,kind,wire,context},fixture){
+ async dispatch({slotId,kind,wire,context},fixture,{timeoutMs=30000}={}){
+  assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=30000,'INVALID_DEADLINE');
   assert(!this.#active,'DISPATCH_BUSY');assert(typeof fixture==='function');
   const row=this.#rows.find(r=>r.id===slotId);assert(row&&row.phase==='pilot','PHASE_NOT_AUTHORIZED');
   const guided=row.arm==='merlin_guided',nested=kind==='engine';
@@ -110,11 +111,12 @@ export class FixtureDispatchGuard{
    return {id,seq,plannerStep,reserve};
   });
   this.#active=true;
-  let raw=null;
+  let raw=null,timer;
   try{
    // Host computes hash of exact bytes independently of caller. The fixture
    // receives a string, not a mutable object shared with the reservation.
-   const result=await fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id});
+   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HOST_DISPATCH_DEADLINE')),timeoutMs);});
+   const result=await Promise.race([deadline,Promise.resolve().then(()=>fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id}))]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    const {r,parsed,charge:cost}=validateResponse(raw,bound,nested);assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
    if(!nested)validateGuidedPlanner(r,reservation.plannerStep,context);
@@ -128,6 +130,6 @@ export class FixtureDispatchGuard{
   }catch(e){
    this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
    throw e;
-  }finally{this.#active=false;}
+  }finally{clearTimeout(timer);this.#active=false;}
  }
 }

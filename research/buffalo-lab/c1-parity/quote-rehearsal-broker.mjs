@@ -9,7 +9,8 @@ import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyDisabledLedger
 import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
 import {TransportJournal} from './transport-journal.mjs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
-import {openNativeJournal} from './bound-http-responder.mjs';
+import {request as httpsRequest} from 'node:https';
+import {TextDecoder} from 'node:util';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
 export {LIVE_ACTIVATION_ENABLED};
 const fields=['contract','mode','plan_sha256','implementation_head','account_id','run_id','model','phase','max_calls','budget_nano_usd','quote_sha256','template_sha256','not_before_ms','expires_ms'];
@@ -69,12 +70,12 @@ export class QuoteRehearsalBroker{
   const key=claimIdentity(p),body=JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key,permit:this.#permit});
   // Claim before creation of any dispatch state. Failed/ambiguous claim or
   // later initialization consumes the pilot conservatively. No resume path.
-  const admitted=registry.claim(key,body);this.#claim=admitted??{key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
+  const admitted=registry.claim(key,body);if(live){assert(admitted&&admitted.key===key&&admitted.body_sha256===digest(body)&&admitted.basis==='R2_CONDITIONAL_CREATE_ACK_AND_EXACT_READBACK','LIVE_REMOTE_CLAIM_REQUIRED');}this.#claim=admitted??{key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
   const admission={digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract,...(live?{live:true}:{})};
   this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission});
   const verifiedTrust={expectedHead:trust.expectedHead,expectedRunId:trust.expectedRunId,accountId:trust.accountId,trustedPublicKey:trust.trustedPublicKey,templates};
   const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};
-  try{this.#journal=live?openNativeJournal(path,transportAdmission,trust.providerToken):new TransportJournal(path,respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
+  try{this.#journal=new TransportJournal(path,live?responder(p.account_id,trust.providerToken,{}):respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
  }
  async dispatch(request,options){const result=await this.#guard.dispatch(request,this.#transport,options);if(this.#directSlots.has(request.slotId))this.#guard.reconcileDirect(request.slotId);return result;}
  sealSession(slot,session,evidence){return this.#guard.sealSession(slot,session,evidence);}
@@ -82,4 +83,35 @@ export class QuoteRehearsalBroker{
  failSession(slot,session,reason){return this.#guard.failSession(slot,session,reason);}
  snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:this.#permit.payload.mode==='LIVE_PILOT'?'LIVE':'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
  close(){this.#guard.close();this.#journal.close();}
+}
+
+// Private native responder: no exported token-owning transport factory.
+function responder(account,token,{request=httpsRequest,timeoutMs=25000,maxBytes=1024*1024}={}){
+ const url=endpoint(account);assert(typeof token==='string'&&/^[A-Za-z0-9._~-]+$/.test(token),'PROVIDER_TOKEN_INVALID');
+ assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=25000);assert(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=1024*1024);
+ return packet=>{
+  assert.equal(packet.url,url,'HTTP_ENDPOINT_MISMATCH');assert.equal(packet.method,'POST');assert.equal(packet.redirect,'error');assert.equal(packet.retry,0);
+  assert.equal(createHash('sha256').update(packet.body).digest('hex'),packet.body_sha256,'HTTP_BODY_HASH');
+  return new Promise((resolve,reject)=>{
+   let req,settled=false,timer,status=null,length=0,kept=0;const chunks=[],observed=createHash('sha256');
+   const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){const evidence={http_status:status,reason:error,observed_bytes:length,observed_sha256:observed.digest('hex'),prefix_base64:Buffer.concat(chunks).toString('base64'),body_complete:error==='HTTP_RESPONSE_NOT_UTF8'};req?.destroy();reject(Object.assign(Error(error),{transportEvidence:evidence}));}else resolve(value);};
+   timer=setTimeout(()=>finish('HTTP_ABSOLUTE_TIMEOUT'),timeoutMs);
+   try{
+    req=request(url,{method:'POST',agent:false,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Accept':'application/json','Accept-Encoding':'identity','Content-Length':Buffer.byteLength(packet.body)}},res=>{
+     status=Number.isSafeInteger(res.statusCode)?res.statusCode:null;
+     res.on('error',()=>finish('HTTP_RESPONSE_ERROR'));
+     res.on('aborted',()=>finish('HTTP_RESPONSE_ABORTED'));
+     res.on('data',chunk=>{if(settled)return;const b=Buffer.from(chunk);length+=b.length;observed.update(b);const part=b.subarray(0,Math.min(b.length,maxBytes-kept));chunks.push(part);kept+=part.length;if(length>maxBytes){finish('HTTP_RESPONSE_OVER_CAP');return;}});
+     res.on('end',()=>{if(settled)return;try{const body=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks));finish(null,{status:res.statusCode,body});}catch{finish('HTTP_RESPONSE_NOT_UTF8');}});
+    });
+    req.on('error',()=>finish('HTTP_REQUEST_ERROR'));
+    req.end(packet.body);
+   }catch{finish('HTTP_REQUEST_ERROR');}
+  });
+ };
+}
+
+export function boundHttpResponder(account,token,options={}){
+ assert(token==='fake-token'&&typeof options.request==='function'&&options.request!==httpsRequest,'HTTP_CONTROLLED_EMITTER_ONLY');
+ return responder(account,token,options);
 }

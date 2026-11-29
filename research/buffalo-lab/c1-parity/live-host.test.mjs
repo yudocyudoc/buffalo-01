@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
-import {boundHttpResponder,openNativeJournal} from './bound-http-responder.mjs';
+import {boundHttpResponder} from './bound-http-responder.mjs';
 import {endpoint} from './commercial-contract.mjs';
 import {openLivePilot,LIVE_ACTIVATION_ENABLED} from './quote-rehearsal-broker.mjs';
 const key='sha256/pilot-claims/'+'a'.repeat(64)+'.json',body='{"controlled":true}',hash=x=>createHash('sha256').update(x).digest('hex');
@@ -50,7 +50,7 @@ test('live gate fails before reading any trust fields, claims or credentials',()
 });
 
 test('native entry is disabled and public emitter cannot use a real token/default request',()=>{
- assert.throws(()=>openNativeJournal(null,null,null),/LIVE_ACTIVATION_DISABLED/);
+ assert.throws(()=>openLivePilot(null,null,null,null),/LIVE_ACTIVATION_DISABLED/);
  assert.throws(()=>boundHttpResponder(account,'fake-token'),/HTTP_CONTROLLED_EMITTER_ONLY/);
  assert.throws(()=>boundHttpResponder(account,'other-token',{request:fake().request}),/HTTP_CONTROLLED_EMITTER_ONLY/);
 });

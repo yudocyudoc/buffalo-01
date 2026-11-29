@@ -32,5 +32,8 @@ for(const i of engines){
   assert.throws(()=>reconcile(changed),/ENGINE_RECEIPT_TOTAL_TOKENS_MISMATCH/);
  }
 }
-const swapped=structuredClone(receipts);[swapped[engines[0]],swapped[engines[1]]]=[swapped[engines[1]],swapped[engines[0]]];assert.throws(()=>reconcile(swapped),/ENGINE_RECEIPT_HASH_MISMATCH/);
-console.log('G1_RECEIPT_TOTAL_REGRESSION_PASS '+JSON.stringify({archive:15298375507,original_links:6,engine_receipts:2,total_mutations_rejected:10,swapped_rejected:true,live_provider_calls:0}));
+const swapped=structuredClone(receipts);[swapped[engines[0]],swapped[engines[1]]]=[swapped[engines[1]],swapped[engines[0]]];assert.notEqual(receipts[engines[0]].request_bytes,receipts[engines[1]].request_bytes);
+assert.throws(()=>reconcile(swapped),/RECEIPT_SIZE_MISMATCH/);
+const wrongHash=structuredClone(receipts);wrongHash[engines[0]].request_sha256=receipts[engines[1]].request_sha256;
+assert.throws(()=>reconcile(wrongHash),/ENGINE_RECEIPT_HASH_MISMATCH/);
+console.log('G1_RECEIPT_TOTAL_REGRESSION_PASS '+JSON.stringify({archive:15298375507,original_links:6,engine_receipts:2,total_mutations_rejected:10,swapped_rejected:true,hash_only_rejected:true,live_provider_calls:0}));

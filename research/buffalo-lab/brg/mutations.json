@@ -84,5 +84,42 @@
     "witness": "BRG_MUTATION_WITNESS_MISSING_SCORE",
     "operator": "strictEqual",
     "witness_type": "assertion_message"
+  },
+  {
+    "rule": "BRG-10",
+    "id": "accept-controlled-without-explicit-dry-run",
+    "source": "research/buffalo-lab/c1-parity/semantic-packets.mjs",
+    "probe": "research/buffalo-lab/brg/origin-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "r.origin==='real_provider'||(allowControlled&&r.origin==='controlled_fixture')",
+    "replacement": "r.origin==='real_provider'||r.origin==='controlled_fixture'",
+    "failure": "BRG-10 mixed origin cannot enter default blind review",
+    "witness": "BRG_MUTATION_WITNESS_ORIGIN"
+  },
+  {
+    "rule": "BRG-11",
+    "id": "trust-stale-frozen-plan-digest",
+    "source": "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+    "probe": "research/buffalo-lab/brg/protocol-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "assert.equal(sha(plan),PLAN_HASH);",
+    "replacement": "/* BRG: trust asserted plan digest without recomputing */",
+    "failure": "BRG-11 stale digest cannot hide changed question",
+    "witness": "BRG_MUTATION_WITNESS_FROZEN_PLAN"
+  },
+  {
+    "rule": "BRG-12",
+    "id": "accept-nested-reference-marker",
+    "source": "research/buffalo-lab/c1-parity/semantic-live-plan.mjs",
+    "probe": "research/buffalo-lab/brg/protocol-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "assert(!user.includes('BUFFALO_INTERVENTION_REFERENCE_V1'));",
+    "replacement": "/* BRG: omit nested reference marker guard */",
+    "failure": "BRG-12 rehashed nested reference marker is rejected",
+    "witness": "BRG_MUTATION_WITNESS_REFERENCE_LEAK",
+    "operator": "rejects"
   }
 ]

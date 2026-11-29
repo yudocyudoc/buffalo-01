@@ -566,97 +566,191 @@
     },
     {
       "id": "BRG-10",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         108
       ],
-      "invariant": "Controlled output cannot enter real blind evaluation.",
-      "scope": "Review packet origin label; not provider attestation.",
+      "invariant": "Controlled output cannot enter default blind review; explicit dry-run is not measured; annotation shape is not semantic adjudication.",
+      "scope": "Controlled blind-packet origin labels and annotation shape; synthetic real_provider label is a branch control only.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-packets.mjs",
-        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs"
+        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs",
+        "research/buffalo-lab/brg/origin-probes.test.mjs"
       ],
       "oracles": [
-        "blindPacket"
+        "blindPacket",
+        "validateAnnotation"
       ],
       "positive_controls": [
-        "controlled allowed only explicitly"
+        "explicit dry run remains not_measured",
+        "synthetic real label reaches pending_annotation only",
+        "private key separated"
       ],
       "negative_controls": [
-        "controlled as real"
+        "any one controlled arm among real-labeled arms",
+        "unknown origin even in dry-run",
+        "invalid annotation span or path"
       ],
-      "gap": "Real provenance not yet established.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "No cryptographic provider provenance, independent semantic adjudication or live score. A forged real_provider label alone is still not authenticated; real pilot remains disabled.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/semantic-packets.test.mjs",
+          "names": [
+            "controlled output cannot enter real review; blind packet excludes arm and private key",
+            "annotation validates exact quoted span, reference paths, label and omissions without claiming correctness"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/origin-probes.test.mjs",
+          "names": [
+            "BRG-10 explicit controlled dry run and real-label branch",
+            "BRG-10 mixed origin cannot enter default blind review",
+            "BRG-10 unknown origin is rejected even in dry run"
+          ]
+        }
+      ]
     },
     {
       "id": "BRG-11",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         109,
         110
       ],
-      "invariant": "Plan and synthetic budget remain frozen; ablation changes only system.",
-      "scope": "Disabled plan and fixture authorization.",
+      "invariant": "The disabled protocol digest, evidence, arm order, candidate wires and budget ceilings remain frozen; ablation changes only system content.",
+      "scope": "Frozen #109 ledger across all 18 slots and six cases, #107/#108 accepted original bytes; fixture authorization only.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-live-plan.mjs",
         "research/buffalo-lab/c1-parity/semantic-live-plan.test.mjs",
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.test.mjs",
-        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs"
+        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs",
+        "research/buffalo-lab/brg/protocol-probes.test.mjs",
+        "research/buffalo-lab/brg/artifacts.json",
+        "research/buffalo-lab/c1-parity/semantic-packets.mjs",
+        "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+        "research/buffalo-lab/c1-parity/intervention-families.mjs",
+        "research/buffalo-lab/c1-parity/intervention-reference.mjs",
+        "research/buffalo-lab/c1-parity/intervention-families.test.mjs"
       ],
       "oracles": [
         "schedule",
         "checkWire",
         "matchedSingleCallWires",
-        "verifyDisabledLedger"
+        "verifyDisabledLedger",
+        "makeLedger",
+        "verifyAcceptedCapture",
+        "prepareAcceptedCase"
       ],
       "positive_controls": [
-        "disabled schedule"
+        "rebuild only ledger from accepted saved bytes, exact equality to archived ledger",
+        "18 slots, 6 pilot, 12 held; 16/48 ceilings",
+        "system-only ablation"
       ],
       "negative_controls": [
+        "changed question with stale or refreshed digest",
         "forged authorization",
-        "changed non-system message"
+        "changed candidate or non-system message"
       ],
-      "gap": "Pinned archives and real tariffs not integrated.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "No current commercial tariff, real spend, real authorization or live schedule; no automatic activation. Existing BRG-04/05/06 cover bounded fixture execution separately.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/semantic-live-plan.test.mjs",
+          "names": [
+            "fixed schedule has all arms once per case, bounded pilot and remaining, no authorization",
+            "guided route checks actual planner result, refuses wrong tool, pair, prompt, multiplicity and early stop",
+            "wire policy checks output ceilings, no thinking and byte cap"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/semantic-dispatch-guard.test.mjs",
+          "names": [
+            "authorization is explicitly fixture-only; disabled ledger cannot be forged"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/semantic-packets.test.mjs",
+          "names": [
+            "matched one-call ablation changes only system message and never mutates original"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/intervention-families.test.mjs",
+          "names": [
+            "predeclared six unique interventions and fixed rubric distinguish unverified from contradiction",
+            "offset and scaling confirmed independently of unchanged scores; failed hypotheses retained",
+            "unmatched denominators cannot establish unchanged relative scores or confirmed dominance shift"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/protocol-probes.test.mjs",
+          "names": [
+            "BRG-11 frozen six-case ledger and matched candidates",
+            "BRG-11 stale digest cannot hide changed question",
+            "BRG-11 rehashed ledger and authorization changes rejected",
+            "BRG-11 altered candidate cannot pass accepted capture"
+          ]
+        }
+      ],
+      "profile": "deep"
     },
     {
       "id": "BRG-12",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         108,
         109
       ],
-      "invariant": "Reference stays outside effective model input; source not silently regenerated.",
-      "scope": "Controlled capture and pinned source.",
+      "invariant": "Known evaluator-only reference/hypothesis must not be in archived effective wires; accepted original source must be reverified, not silently reconstructed after corruption.",
+      "scope": "Read-only original #108 six controlled captures and #111 two guarded captures; entire recorded request JSON including all roles, direct candidates, exact hypothesis text and reference marker; stored reference loader and nested marker control.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-capture-ws.mjs",
         "research/buffalo-lab/c1-parity/semantic-packets.mjs",
-        "research/buffalo-lab/c1-parity/semantic-live-plan.mjs"
+        "research/buffalo-lab/c1-parity/semantic-live-plan.mjs",
+        "research/buffalo-lab/brg/protocol-probes.test.mjs",
+        "research/buffalo-lab/brg/artifacts.json",
+        "research/buffalo-lab/c1-parity/intervention-families.mjs",
+        "research/buffalo-lab/c1-parity/intervention-reference.mjs"
       ],
       "oracles": [
         "exerciseSemanticCapture",
         "prepareAcceptedCase",
-        "verifyAcceptedCapture"
+        "verifyAcceptedCapture",
+        "audit recorded wire"
       ],
       "positive_controls": [
-        "accepted capture and source"
+        "all archived effective wires without exact evaluator-only markers",
+        "valid accepted original source",
+        "same source with ordinary benign evidence text in diagnostic rehash"
       ],
       "negative_controls": [
-        "reference marker in user input",
-        "altered archive"
+        "reference marker inserted into nested user text with consistent local hashes",
+        "exact hypothesis or reference marker in any recorded wire role",
+        "stored original byte tamper"
       ],
-      "gap": "Marker check is limited; full contamination audit pending.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "Known exact markers/hypotheses and recorded wires only; paraphrase, split or transformed leakage and current live prompt boundary are not established. No claim of universal semantic non-contamination.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/brg/protocol-probes.test.mjs",
+          "names": [
+            "BRG-12 archived wires exclude exact evaluator-only markers",
+            "BRG-12 benign rehashed diagnostic capture is accepted",
+            "BRG-12 rehashed nested reference marker is rejected",
+            "BRG-12 stored source tamper is rejected",
+            "BRG-12 wire scanner rejects markers and hypotheses across roles"
+          ]
+        }
+      ],
+      "profile": "deep"
     }
   ],
-  "catalog_version": 3
+  "catalog_version": 4
 }

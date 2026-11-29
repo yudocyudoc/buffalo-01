@@ -49,8 +49,9 @@ function validateResponse(raw,wire,nested){
  return {r,parsed,charge:charge(u.prompt_tokens,u.completion_tokens)};
 }
 export class FixtureDispatchGuard{
- #db;#rows;#auth;#templates;#dynamicPlannerIds;#active=false;
- constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false}={}){
+ #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#active=false;
+ constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false,requireSessionSeal=false}={}){
+  assert(typeof requireSessionSeal==='boolean'&&(!requireSessionSeal||dynamicPlannerIds),'SESSION_SEAL_REQUIRES_DYNAMIC');this.#requireSessionSeal=requireSessionSeal;
   assert(typeof dynamicPlannerIds==='boolean'&&(!dynamicPlannerIds||templates!==null),'DYNAMIC_REQUIRES_TEMPLATES');this.#dynamicPlannerIds=dynamicPlannerIds;
   this.#rows=verifyDisabledLedger(ledger);
   exact(authorization,fixtureAuthorization(authorization?.budget_nano_usd));
@@ -58,20 +59,43 @@ export class FixtureDispatchGuard{
   if(templates!==null){assert.deepEqual(Object.keys(templates).sort(),['A','E']);for(const [caseId,calls] of Object.entries(templates)){assert([5,6].includes(calls.length),'FROZEN_VARIANT_LENGTH');const row=this.#rows.find(r=>r.caseId===caseId&&r.arm==='merlin_guided');assert.equal(sha(calls[0].wire),row.route_template_sha256);}}
   this.#db=new DatabaseSync(path);
   this.#db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), auth TEXT NOT NULL, halted TEXT); CREATE TABLE IF NOT EXISTS slots (id TEXT PRIMARY KEY, status TEXT NOT NULL, result TEXT); CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, slot TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, request_sha TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER, started TEXT NOT NULL, ended TEXT, response TEXT, response_sha TEXT, error TEXT, UNIQUE(slot,seq)); CREATE TABLE IF NOT EXISTS guard_config (id INTEGER PRIMARY KEY CHECK(id=1), template_sha TEXT NOT NULL); CREATE TABLE IF NOT EXISTS preflight_rejections (id INTEGER PRIMARY KEY, slot TEXT NOT NULL, kind TEXT NOT NULL, request TEXT, request_sha TEXT, error TEXT NOT NULL, at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS attempt_history (attempt TEXT PRIMARY KEY, evidence TEXT NOT NULL);');
+  if(requireSessionSeal)this.#db.exec('CREATE TABLE IF NOT EXISTS session_seals (slot TEXT PRIMARY KEY, session TEXT NOT NULL UNIQUE, status TEXT NOT NULL, reason TEXT);');
   this.#tx(()=>{
    const existing=this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
    if(!existing){this.#db.prepare('INSERT INTO meta VALUES(1,?,NULL)').run(json(this.#auth));for(const row of this.#rows)this.#db.prepare('INSERT INTO slots VALUES(?,?,NULL)').run(row.id,row.phase==='pilot'?'PENDING':'HELD');}
    else exact(JSON.parse(existing.auth),this.#auth);
-   const config=this.#db.prepare('SELECT template_sha FROM guard_config WHERE id=1').get(),templateHash=sha(this.#dynamicPlannerIds?{mode:'DYNAMIC_PLANNER_IDS_V1',templates:this.#templates}:this.#templates);
+   const config=this.#db.prepare('SELECT template_sha FROM guard_config WHERE id=1').get(),templateHash=sha(this.#requireSessionSeal?{mode:'SESSION_SEAL_V1',templates:this.#templates}:this.#dynamicPlannerIds?{mode:'DYNAMIC_PLANNER_IDS_V1',templates:this.#templates}:this.#templates);
    if(config)assert.equal(config.template_sha,templateHash,'GUARD_MODE_MISMATCH');else this.#db.prepare('INSERT INTO guard_config VALUES(1,?)').run(templateHash);
    // A process restart with an outstanding reservation is ambiguous: never retry.
    if(this.#db.prepare("SELECT count(*) n FROM attempts WHERE status='RESERVED'").get().n)this.#halt('UNRESOLVED_RESERVATION_ON_OPEN');
+   if(this.#requireSessionSeal&&this.#db.prepare("SELECT count(*) n FROM session_seals WHERE status='PENDING'").get().n)this.#halt('UNSEALED_SESSION_ON_OPEN');
   });
  }
  #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
  #halt(code){this.#db.prepare('UPDATE meta SET halted=coalesce(halted,?) WHERE id=1').run(code);}
  snapshot(){
-  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
+  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
+ }
+ // Called only by the trusted offline session verifier, not model or tool data.
+ failSession(slotId,sessionId,reason){
+  assert(this.#requireSessionSeal,'SESSION_SEAL_DISABLED');
+  assert(['WS_DISCONNECTED_RESERVED','WS_DISCONNECTED_SETTLED','SESSION_VERIFICATION_FAILED'].includes(reason),'SESSION_FAILURE_REASON');
+  this.#tx(()=>{
+   const row=this.#db.prepare('SELECT * FROM session_seals WHERE slot=?').get(slotId);
+   assert(row&&row.session===sessionId&&row.status==='PENDING','SESSION_FAILURE_IDENTITY');
+   this.#db.prepare("UPDATE session_seals SET status='FAILED',reason=? WHERE slot=?").run(reason,slotId);
+   this.#halt(reason);
+  });
+ }
+ sealSession(slotId,sessionId){
+  assert(this.#requireSessionSeal&&!this.#active,'SESSION_SEAL_DISABLED_OR_BUSY');
+  this.#tx(()=>{
+   assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'PILOT_HALTED');
+   const row=this.#db.prepare('SELECT * FROM session_seals WHERE slot=?').get(slotId);
+   assert(row&&row.session===sessionId&&row.status==='PENDING','SESSION_SEAL_IDENTITY');
+   assert.equal(this.#db.prepare('SELECT status FROM slots WHERE id=?').get(slotId)?.status,'RETURNED','SESSION_SLOT_NOT_RETURNED');
+   this.#db.prepare("UPDATE session_seals SET status='VERIFIED' WHERE slot=?").run(slotId);
+  });
  }
  close(){assert(!this.#active);this.#db.close();}
  async dispatch({slotId,kind,wire,context},fixture,{timeoutMs=30000,history=null}={}){
@@ -98,6 +122,14 @@ export class FixtureDispatchGuard{
    assert.equal(next?.id,slotId,'SCHEDULE_ORDER');
    const prior=this.#db.prepare('SELECT * FROM attempts WHERE slot=? ORDER BY seq').all(slotId);
    const seq=prior.length+1;assert(seq<=row.max_calls);
+   if(this.#requireSessionSeal){
+    assert.equal(this.#db.prepare("SELECT count(*) n FROM session_seals WHERE status='PENDING' AND slot<>?").get(slotId).n,0,'PREVIOUS_SESSION_UNSEALED');
+    if(guided){assert(typeof history?.sessionId==='string'&&/^sess_[a-f0-9]{32}$/.test(history.sessionId),'SESSION_SEAL_IDENTITY');
+     const session=this.#db.prepare('SELECT * FROM session_seals WHERE slot=?').get(slotId);
+     if(seq===1){assert(!session,'SESSION_ALREADY_EXISTS');this.#db.prepare("INSERT INTO session_seals VALUES(?,?,'PENDING',NULL)").run(slotId,history.sessionId);}
+     else assert(session&&session.status==='PENDING'&&session.session===history.sessionId,'SESSION_SEAL_IDENTITY');
+    }
+   }
    let expected,plannerStep=null;
    if(!guided)expected='engine';
    else if(seq<=3){expected='planner';plannerStep=seq-1;}
@@ -129,7 +161,7 @@ export class FixtureDispatchGuard{
    return {id,seq,plannerStep,reserve,linked,latestNestedFlag:latestNested?.feedbackInformationRequired??null};
   });
   }catch(e){
-   if(this.#templates)this.#tx(()=>{this.#db.prepare('INSERT INTO preflight_rejections(slot,kind,request,request_sha,error,at) VALUES(?,?,?,?,?,?)').run(String(slotId),String(kind),request??null,requestHash??null,String(e.message??e),new Date().toISOString());this.#db.prepare("UPDATE slots SET status='PRE_DISPATCH_REJECTED' WHERE id=? AND status='PENDING'").run(String(slotId));this.#halt('PRE_DISPATCH_REJECTED');});
+   if(this.#templates)this.#tx(()=>{this.#db.prepare('INSERT INTO preflight_rejections(slot,kind,request,request_sha,error,at) VALUES(?,?,?,?,?,?)').run(String(slotId),String(kind),request??null,requestHash??null,String(e.message??e),new Date().toISOString());if(!this.#requireSessionSeal||(!this.#db.prepare("SELECT halted FROM meta WHERE id=1").get().halted&&!String(e.message??e).includes("PREVIOUS_SESSION_UNSEALED")))this.#db.prepare("UPDATE slots SET status='PRE_DISPATCH_REJECTED' WHERE id=? AND status='PENDING'").run(String(slotId));this.#halt('PRE_DISPATCH_REJECTED');});
    throw e;
   }
   this.#active=true;

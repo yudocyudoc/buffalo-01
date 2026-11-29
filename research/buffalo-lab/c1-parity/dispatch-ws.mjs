@@ -7,12 +7,13 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {PINS,POLICY} from './semantic-live-plan.mjs';
-import {prepareAcceptedCase,SOURCE} from './semantic-packets.mjs';
+import {prepareAcceptedCase,SOURCE,verifyCaptureReceipt} from './semantic-packets.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-guard.mjs';
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
 import {verifyThreeWayReceipt} from './dispatch-history.mjs';
-export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null}={}){
- assert([null,'foreign-history','foreign-all','wrong-action','binding-exception'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
+export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null,transportExperiment=false}={}){
+ const transportFault=['disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault);assert(!transportFault||transportExperiment,'TRANSPORT_MODE_REQUIRED');assert(!transportExperiment||dynamicPlannerIds,'TRANSPORT_REQUIRES_DYNAMIC');
+ assert([null,'foreign-history','foreign-all','wrong-action','binding-exception','disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
  assert(['no-demand','resolved','unresolved'].includes(feedbackVariant),'FEEDBACK_VARIANT');
  const demands=feedbackVariant!=='no-demand',nestedCount=demands?2:1,guidedCount=4+nestedCount,expectedFlag=feedbackVariant==='unresolved';
  mkdirSync(out,{recursive:true});
@@ -24,8 +25,8 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
  // Derive the five-call variant only by removing the retry engine template.
  // The final planner template stays pinned except actual observed tool texts.
  const templates=Object.fromEntries(Object.entries(cases).map(([id,c])=>[id,demands?c.calls:[...c.calls.slice(0,4),c.calls[5]]]));
- const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds});
- const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
+ const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:transportExperiment});
+ const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,transport_experiment:transportExperiment,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
  const save=()=>{report.ledger=guard.snapshot();writeFileSync(join(out,'guarded-ws-report.json'),JSON.stringify(report,null,2)+'\n');};save();
  let offset=0,bindingCalls=0,fixtureCalls=0,faultInjected=false;const boundary=[];
  // No implicit fallback at the binding boundary, including between sessions.
@@ -37,11 +38,28 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
    const context={caseId:p.caseId,evidence_sha256:p.evidence_sha256,question:p.question,ids:p.ids,names:p.names,manifest:p.manifest,behavior:p.behavior,feedbacks:p.feedbacks};
    if(row.arm==='merlin_guided'){
     const marker='GUARDED_ILE_'+randomUUID(),final='GUARDED_FINAL_'+randomUUID();
-    let observedSessionId=null;const toolEvents=[],actionIds=dynamicPlannerIds?Array.from({length:3},()=> 'g1-'+randomUUID()):['capture-1','capture-2','capture-3'];
+    let observedSessionId=null,socket=null,sessionCompleted=false,closedCode=null,receiptLoss=null,inFlight=null;const toolEvents=[],actionIds=dynamicPlannerIds?Array.from({length:3},()=> 'g1-'+randomUUID()):['capture-1','capture-2','capture-3'];
     const runInfo={runs:p.selected.map(s=>({id:s.id,name:'Simlin revision '+s.run.revision,variables:Object.keys(s.run.series).filter(k=>k!=='time')}))};
-    let result;
-    try{result=await exerciseSemanticCapture(request,key,provider=>{
-     useProvider(async(model,wire)=>{
+    let result,lastTool=null;
+    const fixtureFrameTransform=['progress-only','late-tool'].includes(fault)?frame=>{
+     if(frame.type==='tool_call_completed')lastTool=structuredClone(frame);
+     if(fault==='progress-only'&&frame.type==='agent_text'&&!frame.isThinking&&!frame.isProgress){assert(typeof frame.content==='string');faultInjected=true;return [{...frame,isProgress:true}];}
+     if(fault==='late-tool'&&frame.type==='agent_complete'){assert(lastTool);faultInjected=true;return [frame,structuredClone(lastTool)];}
+     return [frame];
+    }:null;
+    const stopSocket=async(reason)=>{
+     assert(socket&&socket.readyState===1,'EXPECTED_OPEN_WS');
+     const close=new Promise(resolve=>socket.once('close',code=>{closedCode=code;guard.failSession(row.id,observedSessionId,reason);resolve();}));
+     socket.terminate();await close;
+    };
+    const captureRequest=async(path,init)=>{
+     const response=await request(path,init);
+     if(fault==='receipt-unavailable'&&path==='/project/inference/4'&&!faultInjected){assert(sessionCompleted);assert.equal(response.status,200);const actual=await response.json();assert.equal(actual.status,'OK');receiptLoss={path,actual_gateway_receipt:actual,delivered_status:404,origin:'controlled_read_path_interruption'};faultInjected=true;return new Response(null,{status:404});}
+     return response;
+    };
+    try{result=await exerciseSemanticCapture(captureRequest,key,provider=>{
+     useProvider((model,wire)=>{
+      const task=(async()=>{
       bindingCalls++;assert.equal(model,POLICY.model);
       const kind=wire.response_format?'engine':'planner';
       const prior=guard.snapshot().attempts.filter(a=>a.slot===row.id);
@@ -59,13 +77,64 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
        fixtureCalls++;entry.callback=true;const stored=guard.snapshot().attempts.find(a=>a.id===packet.attempt_id);assert.equal(stored.status,'RESERVED');assert.equal(stored.request,packet.request);assert.equal(stored.request_sha,packet.request_sha256);
        if(fault==='binding-exception'&&!faultInjected&&kind==='engine'&&prior.length===3){faultInjected=true;entry.injected=fault;throw Error('G1_CONTROLLED_BINDING_EXCEPTION');}
        const response=await provider(model,JSON.parse(packet.request));
+       if(fault==='disconnect-reserved'&&!faultInjected&&kind==='engine'&&prior.length===3){faultInjected=true;entry.injected=fault;await stopSocket('WS_DISCONNECTED_RESERVED');}
        if(fault==='wrong-action'&&!faultInjected&&kind==='planner'&&prior.length===1){faultInjected=true;entry.injected=fault;response.choices[0].message.tool_calls[0].function.name='get_run_info';}
        return JSON.stringify(response);
       },{history:{runInfo,events,sessionId:observedSessionId}});
-      if(kind==='planner')report.history.push({slot:row.id,seq:prior.length+1,...result.history});entry.status='RETURNED';save();return result.response;}catch(e){entry.status='REJECTED';entry.error=String(e.message??e);save();throw e;}
+      if(kind==='planner')report.history.push({slot:row.id,seq:prior.length+1,...result.history});entry.status='RETURNED';save();
+      if(fault==='disconnect-settled'&&!faultInjected&&kind==='planner'&&prior.length===guidedCount-1){faultInjected=true;entry.injected=fault;await stopSocket('WS_DISCONNECTED_SETTLED');}
+      return result.response;}catch(e){entry.status='REJECTED';entry.error=String(e.message??e);save();throw e;}
+      })();inFlight=task;return task;
      });
-    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event)),feedbackVariant,guardedVariant:variantExperiment,actionIds,onSessionCreated:id=>{assert.equal(observedSessionId,null);observedSessionId=id;}});
+    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event)),feedbackVariant,guardedVariant:variantExperiment,actionIds,onSessionCreated:id=>{assert.equal(observedSessionId,null);observedSessionId=id;},onSocket:ws=>{socket=ws;},onSessionCompleted:()=>{sessionCompleted=true;},fixtureFrameTransform});
     }catch(e){
+     if(transportExperiment){
+      // Closing the client can reject the session while a callback is still
+      // settling. Drain that callback before reading or closing SQLite.
+      if(inFlight)await inFlight.catch(()=>{});
+      useProvider(deny);
+      const pending=guard.snapshot().session_seals.find(s=>s.slot===row.id&&s.status==='PENDING');
+      if(pending)guard.failSession(row.id,observedSessionId,'SESSION_VERIFICATION_FAILED');
+      if(!transportFault||!faultInjected)throw e;
+      const reserved=fault==='disconnect-reserved',missing=fault==='receipt-unavailable',frameFault=['progress-only','late-tool'].includes(fault),snap=guard.snapshot();
+      const reason=reserved?'WS_DISCONNECTED_RESERVED':missing||frameFault?'SESSION_VERIFICATION_FAILED':'WS_DISCONNECTED_SETTLED',n=reserved?4:guidedCount;
+      assert.equal(snap.halted,reason);assert.equal(snap.attempts.length,n);assert.equal(fixtureCalls,n);assert.equal(sessionCompleted,missing);
+      if(frameFault){assert.match(String(e.message??e),fault==='progress-only'?/TERMINAL_OUTPUT_REQUIRED/:/POST_COMPLETE_FRAME/);}else if(!missing){assert.equal(closedCode,1006);assert.match(String(e.message??e),/WS_INCOMPLETE|WS_ERROR/);}else{assert(receiptLoss);assert.equal(receiptLoss.delivered_status,404);assert.match(String(e.message??e),/404 !== 200/);}
+      assert.deepEqual(snap.session_seals.map(x=>({...x})),[{slot:row.id,session:observedSessionId,status:'FAILED',reason}]);
+      assert(snap.attempts.slice(0,reserved?n-1:n).every(a=>a.status==='RETURNED'&&a.charged!==null));
+      if(reserved){const last=snap.attempts.at(-1);assert.equal(last.status,'FAILED_OR_AMBIGUOUS');assert.equal(last.charged,null);assert(last.reserved>0);assert(last.response&&last.response_sha);assert.match(last.error,/HALTED_DURING_DISPATCH/);}
+      assert.equal(snap.slots[0].status,reserved?'FAILED_OR_AMBIGUOUS':'RETURNED');
+      assert.equal(snap.slots[0].result===null,reserved);assert.equal(snap.slots.filter(s=>s.status==='HELD').length,12);
+      assert(snap.slots.slice(1).every(s=>['PENDING','HELD'].includes(s.status)));
+      // Read the original gateway separately. A receipt absent at the
+      // verifier is not a claim that the gateway's stored record vanished.
+      const receipts=[];for(let i=1;i<=12;i++){const res=await request('/project/inference/'+i);if(res.status===404)break;assert.equal(res.status,200);receipts.push(await res.json());}
+      assert.equal(receipts.length,n,'TRANSPORT_RECEIPT_COUNT');
+      assert.deepEqual(receipts.map(r=>r.status),Array.from({length:n},(_,i)=>reserved&&i===n-1?'FAILED':'OK'),'TRANSPORT_RECEIPT_STATUS_SEQUENCE');
+      const receiptLinks=receipts.map((receipt,i)=>{
+       const a=snap.attempts[i],wire=JSON.parse(a.request),nested=a.kind==='engine';
+       assert.equal(receipt.request_bytes,Buffer.byteLength(a.request),'TRANSPORT_RECEIPT_BYTES');
+       assert.equal(createHash('sha256').update(a.request).digest('hex'),a.request_sha,'TRANSPORT_HOST_HASH');
+       if(a.status==='RETURNED'){
+        const call={wire,wire_sha256:a.request_sha,response:JSON.parse(a.response)};
+        assert.equal(createHash('sha256').update(a.response).digest('hex'),a.response_sha,'TRANSPORT_RESPONSE_HASH');
+        verifyCaptureReceipt(receipt,call,{nested,schema:wire.response_format?.json_schema});
+        return verifyThreeWayReceipt(a,call,receipt);
+       }
+       assert(nested&&reserved&&i===n-1);assert.equal(receipt.channel,'original-engine');assert.equal(receipt.reason,'AI_BINDING_EXCEPTION');assert.equal(receipt.usage,null);
+       assert.equal(receipt.request_sha256,a.request_sha);assert.equal(receipt.schema_sha256,createHash('sha256').update(JSON.stringify(wire.response_format.json_schema)).digest('hex'));assert(typeof receipt.invocation_id==='string'&&receipt.invocation_id.length>0);
+       return {status:'FAILED_ENGINE_RECEIPT_REQUEST_MATCH',request_sha256:a.request_sha,invocation_id:receipt.invocation_id};
+      });
+      const ids=receipts.filter(r=>r.channel==='original-engine').map(r=>r.invocation_id);assert.equal(new Set(ids).size,ids.length);
+      if(missing)assert.deepEqual(receiptLoss.actual_gateway_receipt,receipts[3]);
+      const reopen=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:true});try{assert.deepEqual(reopen.snapshot(),snap);}finally{reopen.close();}
+      // Attempt the next scheduled direct arm against the halted guard.
+      const next=ledger.rows[1];const before=guard.snapshot();let callbacks=0;
+      await assert.rejects(guard.dispatch({slotId:next.id,kind:'engine',wire:cases[next.caseId].candidates[next.arm].wire},()=>{callbacks++;throw Error('UNEXPECTED_CALLBACK');}),/PILOT_HALTED/);
+      assert.equal(callbacks,0);const after=guard.snapshot();assert.deepEqual(after.attempts,before.attempts);assert.deepEqual(after.session_seals,before.session_seals);assert.deepEqual(after.slots,before.slots);assert.equal(after.halted,reason);
+      report.status='PASS';report.transport_evidence={fault,reason,session_error:String(e.message??e),sessionCompleted,closedCode,receiptLoss,bindingCalls,fixtureCalls,boundary,receipts,receiptLinks,next_slot_callbacks:callbacks,prior_settled:reserved?n-1:n};save();
+      console.log('G1_TRANSPORT_NEGATIVE_PASS '+JSON.stringify({fault,reason,sessionCompleted,closedCode,bindingCalls,fixtureCalls,attempts:n,slot_status:snap.slots[0].status,receipt_statuses:receipts.map(x=>x.status),next_slot_callbacks:callbacks,live_provider_calls:0}));return report;
+     }
      if(!fault)throw e;
      assert(faultInjected,'EXPECTED_FAULT_NOT_REACHED');useProvider(deny);
      const snap=guard.snapshot(),pre=['foreign-history','foreign-all'].includes(fault),n=pre?2:fault==='wrong-action'?2:4;
@@ -100,6 +169,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
     const finalTool=JSON.parse(result.calls.at(-1).wire.messages.find(m=>m.role==='tool'&&m.tool_call_id===actionIds[2]).content);
     assert.equal(finalTool.feedbackInformationRequired,expectedFlag);assert(finalTool.textContent.includes(marker));
     assert(result.merlin.output.includes(final));assert.equal(JSON.parse(attempts.at(-1).response).choices[0].message.content,final);
+    if(transportExperiment){assert(sessionCompleted);assert.equal(result.merlin.terminal_verified,true);assert.equal(result.merlin.output,'<p>'+JSON.parse(attempts.at(-1).response).choices[0].message.content+'</p>\n');guard.sealSession(row.id,observedSessionId);}
     report.ws.push({actionIds,caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,receiptLinks,marker,final,flags,feedback_requests:result.requests.filter(m=>m.type==='feedback_request').length,terminality:{attempts:'RETURNED',slot:'RETURNED',session:'COMPLETED',feedbackInformationRequired:expectedFlag,evidence_resolution:expectedFlag?'UNRESOLVED_FEEDBACK':'NO_PENDING_FEEDBACK_FLAG',semantic_accuracy:'not_measured'}});offset+=guidedCount;
    }else{
     const packet=c.candidates[row.arm];
@@ -115,6 +185,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
   assert.equal(snap.preflight_rejections.length,0);assert.equal(snap.attempt_history.length,2*guidedCount);
   assert.equal((await request('/project/inference/'+(2*guidedCount+1))).status,404);
   assert.deepEqual(report.history.map(x=>x.linked_actions),[0,1,2,3,0,1,2,3]);
+  if(transportExperiment)assert.equal(snap.session_seals.filter(s=>s.status==='VERIFIED').length,2);
   report.status='PASS';save();
   console.log('C1_GUARDED_WS_PASS '+JSON.stringify({feedback_variant:feedbackVariant,dynamic_planner_ids:dynamicPlannerIds,ws_sessions:2,binding_calls:bindingCalls,fixture_calls:fixtureCalls,direct:4,slots:6,held:12,linked_actions:report.history.map(x=>x.linked_actions),engine_three_way_matches:report.ws.flatMap(x=>x.receiptLinks).filter(x=>x.status==='HOST_CAPTURE_ENGINE_RECEIPT_MATCH').length,planner_full_wire_matches:report.history.length,live_provider_calls:0}));
  }catch(e){report.status='FAIL';report.error=String(e.stack??e);save();throw e;}finally{useProvider(deny);guard.close();}

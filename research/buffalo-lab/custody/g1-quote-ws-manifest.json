@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "reviewed_head": "b5a6c69272af96e4cb5136fcbf088c6a14454f61",
+  "classification": "offline quoted broker and transport journal captures plus actual R2 isolated rehearsal; no production pilot claim or provider inference",
+  "artifacts": [
+    {
+      "file": "g1-4b2-quote-ws-15300682126.zip",
+      "artifact_id": 15300682126,
+      "run_id": 46237448861,
+      "pr": 124,
+      "head_sha": "b5a6c69272af96e4cb5136fcbf088c6a14454f61",
+      "artifact_name": "g1-quote-ws-broker-no-demand",
+      "sha256": "23b97e1f05dcb44a5dd87f4201d25540f297ba9f9cfbd48ea86c86eb2b75a531",
+      "size_bytes": 1668218,
+      "github_expires_at": "2026-12-29T07:20:24Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_QUOTE_WS_JOURNAL_PASS",
+      "key": "sha256/23b97e1f05dcb44a5dd87f4201d25540f297ba9f9cfbd48ea86c86eb2b75a531.zip"
+    },
+    {
+      "file": "g1-4b2-quote-ws-15300523383.zip",
+      "artifact_id": 15300523383,
+      "run_id": 46237448861,
+      "pr": 124,
+      "head_sha": "b5a6c69272af96e4cb5136fcbf088c6a14454f61",
+      "artifact_name": "g1-quote-ws-broker-unresolved",
+      "sha256": "fd9f9087ac2cb3f05b6f57ac43b594ee52a85bea5d8736e67afbed7e252de46e",
+      "size_bytes": 1765680,
+      "github_expires_at": "2026-12-29T07:20:27Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_QUOTE_WS_JOURNAL_PASS",
+      "key": "sha256/fd9f9087ac2cb3f05b6f57ac43b594ee52a85bea5d8736e67afbed7e252de46e.zip"
+    },
+    {
+      "file": "g1-4b2-quote-ws-15300089619.zip",
+      "artifact_id": 15300089619,
+      "run_id": 46237448861,
+      "pr": 124,
+      "head_sha": "b5a6c69272af96e4cb5136fcbf088c6a14454f61",
+      "artifact_name": "g1-quote-ws-broker-resolved",
+      "sha256": "44a6a4f689af4e242877627fd5bd3482c882a8a92a5299479575935525445655",
+      "size_bytes": 1765596,
+      "github_expires_at": "2026-12-29T07:20:15Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_QUOTE_WS_JOURNAL_PASS",
+      "key": "sha256/44a6a4f689af4e242877627fd5bd3482c882a8a92a5299479575935525445655.zip"
+    },
+    {
+      "file": "g1-4b2-quote-probes-15300513323.zip",
+      "artifact_id": 15300513323,
+      "run_id": 46237461990,
+      "pr": 124,
+      "head_sha": "b5a6c69272af96e4cb5136fcbf088c6a14454f61",
+      "artifact_name": "g1-quote-rehearsal",
+      "sha256": "0f9f0eb8e0cf4b297b5116eed67071c408e5e011ac22de8a902c843aec8b6728",
+      "size_bytes": 160156,
+      "github_expires_at": "2026-12-29T07:19:51Z",
+      "kind": "evidence_audit",
+      "disposition": "CONTROLLED_QUOTE_JOURNAL_PROBES_PASS",
+      "key": "sha256/0f9f0eb8e0cf4b297b5116eed67071c408e5e011ac22de8a902c843aec8b6728.zip"
+    },
+    {
+      "file": "g1-4b2-r2-claim-15300618087.zip",
+      "artifact_id": 15300618087,
+      "run_id": 46237632594,
+      "pr": 116,
+      "head_sha": "1c7eac9e8289fb9f6639c4e36e1593bc95665e76",
+      "artifact_name": "g1-r2-claim-rehearsal",
+      "sha256": "839199f09b31d61afa8c8ef721827a1320dc8ad0c31c2d7f36d60809ab227c4e",
+      "size_bytes": 515,
+      "github_expires_at": "2026-12-29T07:21:55Z",
+      "kind": "evidence_audit",
+      "disposition": "R2_LOCKED_REHEARSAL_CONDITIONAL_CREATE_PASS",
+      "key": "sha256/839199f09b31d61afa8c8ef721827a1320dc8ad0c31c2d7f36d60809ab227c4e.zip"
+    }
+  ]
+}

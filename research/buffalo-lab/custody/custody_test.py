@@ -150,6 +150,48 @@ class CustodyTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(custody.CustodyError, "CREDENTIALS_MISSING"):
             custody.R2()
 
+    def rest(self):
+        with patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN":"fake"}, clear=True):
+            return custody.RestR2()
+
+    def test_rest_requires_exact_enabled_lock_before_put(self):
+        store = self.rest()
+        r = self.rows[0]
+        lock = {"success":True,"result":{"rules":[{"id":"buffalo-content-addressed-retention",
+                    "enabled":True,"prefix":"sha256/","condition":{"type":"Indefinite"}}]}}
+        with patch.object(store, "request", side_effect=[(404,b""),(200,json.dumps(lock).encode()),(200,b'{"success":true}')]) as call:
+            self.assertTrue(store.put_new(r,self.input/r["file"]))
+            self.assertEqual([c.args[0] for c in call.call_args_list],["GET","GET","PUT"])
+            self.assertEqual(call.call_args.args[2],(self.input/r["file"]).read_bytes())
+        lock["result"]["rules"][0]["enabled"] = False
+        with patch.object(store,"request",side_effect=[(404,b""),(200,json.dumps(lock).encode())]) as call:
+            with self.assertRaisesRegex(custody.CustodyError,"LOCK_NOT_CONFIRMED"):
+                store.put_new(r,self.input/r["file"])
+            self.assertEqual(call.call_count,2)
+
+    def test_rest_existing_wrong_and_denied_get_never_put(self):
+        store = self.rest()
+        r = self.rows[0]
+        for status, body in [(200,b"wrong"),(403,b"")]:
+            with patch.object(store,"request",return_value=(status,body)) as call:
+                with self.assertRaises(custody.CustodyError):
+                    store.put_new(r,self.input/r["file"])
+                self.assertEqual(call.call_count,1)
+        with patch.object(store,"request",return_value=(200,(self.input/r["file"]).read_bytes())) as call:
+            self.assertFalse(store.put_new(r,self.input/r["file"]))
+            self.assertEqual(call.call_count,1)
+
+    def test_rest_denied_lock_never_put(self):
+        store = self.rest()
+        with patch.object(store,"request",side_effect=[(404,b""),(403,b"")]) as call:
+            with self.assertRaisesRegex(custody.CustodyError,"CF_LOCK_HTTP_403"):
+                store.put_new(self.rows[0],self.input/self.rows[0]["file"])
+            self.assertEqual(call.call_count,2)
+
+    def test_rest_missing_credentials(self):
+        with patch.dict(os.environ,{},clear=True), self.assertRaisesRegex(custody.CustodyError,"CF_TOKEN_MISSING"):
+            custody.RestR2()
+
 
 if __name__ == "__main__":
     unittest.main()

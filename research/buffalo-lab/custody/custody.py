@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.request
+import urllib.error
 
 ROOT = Path(__file__).resolve().parent
 BUCKET = "buffalo-research-custody"
@@ -105,6 +107,81 @@ class R2:
             raise CustodyError("R2_GET:" + row["file"])
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class RestR2:
+    """One-time migration using existing Cloudflare bearer token.
+    The REST PUT has no documented conditional-write guarantee; rely on
+    the pre-existing indefinite bucket lock, checked before each new PUT.
+    Never modify the lock, delete objects or follow redirects.
+    """
+    def __init__(self):
+        self.token = os.environ.get("CLOUDFLARE_API_TOKEN")
+        if not self.token:
+            raise CustodyError("CF_TOKEN_MISSING")
+        self.base = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/r2/buckets/{BUCKET}"
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    def request(self, method, suffix, data=None):
+        req = urllib.request.Request(self.base + suffix, data=data, method=method,
+            headers={"Authorization": "Bearer " + self.token,
+                     "Content-Type": "application/octet-stream" if data is not None else "application/json"})
+        try:
+            with self.opener.open(req, timeout=120) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, b""
+        except (OSError, urllib.error.URLError):
+            raise CustodyError("CF_TRANSPORT")
+
+    def lock_check(self):
+        status, body = self.request("GET", "/lock")
+        if status != 200:
+            raise CustodyError(f"CF_LOCK_HTTP_{status}")
+        doc = json.loads(body)
+        rules = doc.get("result", {}).get("rules", [])
+        if doc.get("success") is not True or not any(
+            r.get("id") == "buffalo-content-addressed-retention" and
+            r.get("enabled") is True and r.get("prefix") == "sha256/" and
+            r.get("condition", {}).get("type") == "Indefinite" for r in rules
+        ):
+            raise CustodyError("CF_LOCK_NOT_CONFIRMED")
+
+    def object_path(self, row):
+        if not HEX.fullmatch(row["sha256"]) or row["key"] != "sha256/" + row["sha256"] + ".zip":
+            raise CustodyError("MANIFEST_KEY")
+        return "/objects/" + row["key"]
+
+    def put_new(self, row, source):
+        suffix = self.object_path(row)
+        status, body = self.request("GET", suffix)
+        if status == 200:
+            if len(body) != row["size_bytes"] or hashlib.sha256(body).hexdigest() != row["sha256"]:
+                raise CustodyError("CF_EXISTING_WRONG_BYTES:" + row["file"])
+            return False
+        if status != 404:
+            raise CustodyError(f"CF_OBJECT_GET_HTTP_{status}")
+        verify(source, row)
+        self.lock_check()
+        status, body = self.request("PUT", suffix, source.read_bytes())
+        if status == 200:
+            if json.loads(body).get("success") is not True:
+                raise CustodyError("CF_PUT_ENVELOPE")
+            return True
+        # Even after ambiguous rejection, caller verifies remote bytes.
+        print(json.dumps({"action":"rest_put","status":status,"artifact_id":row["artifact_id"]}), flush=True)
+        return False
+
+    def get(self, row, dest):
+        status, body = self.request("GET", self.object_path(row))
+        if status != 200:
+            raise CustodyError(f"CF_OBJECT_GET_HTTP_{status}")
+        dest.write_bytes(body)
+
+
 def output_dir(path):
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
@@ -189,6 +266,7 @@ def main():
     parser.add_argument("--directory", required=True, type=Path)
     parser.add_argument("--local-dir", type=Path)
     parser.add_argument("--frozen-only", action="store_true")
+    parser.add_argument("--backend", choices=("s3", "rest"), default="s3")
     args = parser.parse_args()
     try:
         rows = read_manifest(args.manifest)
@@ -201,9 +279,9 @@ def main():
         if args.operation == "stage":
             stage(rows, args.directory, args.local_dir)
         elif args.operation == "publish":
-            publish(rows, args.directory, R2())
+            publish(rows, args.directory, RestR2() if args.backend == "rest" else R2())
         elif args.operation == "restore":
-            restore(rows, args.directory, R2())
+            restore(rows, args.directory, RestR2() if args.backend == "rest" else R2())
         else:
             for r in rows:
                 verify(args.directory / r["file"], r)

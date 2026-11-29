@@ -4,6 +4,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {Validator} from '@cfworker/json-schema';
 import {POLICY,sha,schedule,checkWire,validateGuidedPlanner} from './semantic-live-plan.mjs';
+import {verifyPlannerHistory,verifyFrozenPlannerWire} from './dispatch-history.mjs';
+import {performance} from 'node:perf_hooks';
 import {RUBRIC} from './intervention-families.mjs';
 import {comparisonHash} from '../../../agent/tools/builtin/c1ParityComparison.js';
 import {acceptedGemmaModel} from '../../../infra/private-merlin/gemma-response.mjs';
@@ -47,17 +49,20 @@ function validateResponse(raw,wire,nested){
  return {r,parsed,charge:charge(u.prompt_tokens,u.completion_tokens)};
 }
 export class FixtureDispatchGuard{
- #db;#rows;#auth;#active=false;
- constructor(path,ledger,authorization){
+ #db;#rows;#auth;#templates;#active=false;
+ constructor(path,ledger,authorization,{templates=null}={}){
   this.#rows=verifyDisabledLedger(ledger);
   exact(authorization,fixtureAuthorization(authorization?.budget_nano_usd));
-  this.#auth=structuredClone(authorization);
+  this.#auth=structuredClone(authorization);this.#templates=structuredClone(templates);
+  if(templates!==null){assert.deepEqual(Object.keys(templates).sort(),['A','E']);for(const [caseId,calls] of Object.entries(templates)){assert.equal(calls.length,6);const row=this.#rows.find(r=>r.caseId===caseId&&r.arm==='merlin_guided');assert.equal(sha(calls[0].wire),row.route_template_sha256);}}
   this.#db=new DatabaseSync(path);
-  this.#db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), auth TEXT NOT NULL, halted TEXT); CREATE TABLE IF NOT EXISTS slots (id TEXT PRIMARY KEY, status TEXT NOT NULL, result TEXT); CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, slot TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, request_sha TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER, started TEXT NOT NULL, ended TEXT, response TEXT, response_sha TEXT, error TEXT, UNIQUE(slot,seq));');
+  this.#db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), auth TEXT NOT NULL, halted TEXT); CREATE TABLE IF NOT EXISTS slots (id TEXT PRIMARY KEY, status TEXT NOT NULL, result TEXT); CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, slot TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, request_sha TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER, started TEXT NOT NULL, ended TEXT, response TEXT, response_sha TEXT, error TEXT, UNIQUE(slot,seq)); CREATE TABLE IF NOT EXISTS guard_config (id INTEGER PRIMARY KEY CHECK(id=1), template_sha TEXT NOT NULL); CREATE TABLE IF NOT EXISTS preflight_rejections (id INTEGER PRIMARY KEY, slot TEXT NOT NULL, kind TEXT NOT NULL, request TEXT, request_sha TEXT, error TEXT NOT NULL, at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS attempt_history (attempt TEXT PRIMARY KEY, evidence TEXT NOT NULL);');
   this.#tx(()=>{
    const existing=this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
    if(!existing){this.#db.prepare('INSERT INTO meta VALUES(1,?,NULL)').run(json(this.#auth));for(const row of this.#rows)this.#db.prepare('INSERT INTO slots VALUES(?,?,NULL)').run(row.id,row.phase==='pilot'?'PENDING':'HELD');}
    else exact(JSON.parse(existing.auth),this.#auth);
+   const config=this.#db.prepare('SELECT template_sha FROM guard_config WHERE id=1').get(),templateHash=sha(this.#templates);
+   if(config)assert.equal(config.template_sha,templateHash,'GUARD_MODE_MISMATCH');else this.#db.prepare('INSERT INTO guard_config VALUES(1,?)').run(templateHash);
    // A process restart with an outstanding reservation is ambiguous: never retry.
    if(this.#db.prepare("SELECT count(*) n FROM attempts WHERE status='RESERVED'").get().n)this.#halt('UNRESOLVED_RESERVATION_ON_OPEN');
   });
@@ -65,15 +70,18 @@ export class FixtureDispatchGuard{
  #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
  #halt(code){this.#db.prepare('UPDATE meta SET halted=coalesce(halted,?) WHERE id=1').run(code);}
  snapshot(){
-  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),live_provider_calls:0};
+  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
  }
  close(){assert(!this.#active);this.#db.close();}
- async dispatch({slotId,kind,wire,context},fixture){
+ async dispatch({slotId,kind,wire,context},fixture,{timeoutMs=30000,history=null}={}){
+  assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=30000,'INVALID_DEADLINE');
   assert(!this.#active,'DISPATCH_BUSY');assert(typeof fixture==='function');
-  const row=this.#rows.find(r=>r.id===slotId);assert(row&&row.phase==='pilot','PHASE_NOT_AUTHORIZED');
-  const guided=row.arm==='merlin_guided',nested=kind==='engine';
+  let row,guided,nested,request,requestHash,bound,reservation;
+  try{
+  row=this.#rows.find(r=>r.id===slotId);assert(row&&row.phase==='pilot','PHASE_NOT_AUTHORIZED');
+  guided=row.arm==='merlin_guided';nested=kind==='engine';
   assert(nested||kind==='planner');assert(guided||nested);
-  const request=json(wire),requestHash=hashText(request),bound=JSON.parse(request);
+  request=json(wire);requestHash=hashText(request);bound=JSON.parse(request);
   checkWire(bound,nested);assert(!request.includes('BUFFALO_INTERVENTION_REFERENCE_V1'),'REFERENCE_LEAK');
   if(guided){
    assert(context&&context.caseId===row.caseId&&context.evidence_sha256===row.evidence_sha256);
@@ -82,7 +90,7 @@ export class FixtureDispatchGuard{
    exact(context.ids,context.manifest.runs.map(r=>r.run_id));exact(context.names,context.manifest.variables);
    context=structuredClone(context);
   }else{assert.equal(requestHash,row.wire_sha256,'FROZEN_WIRE_MISMATCH');assert.equal(Buffer.byteLength(request),row.wire_bytes);}
-  const reservation=this.#tx(()=>{
+  reservation=this.#tx(()=>{
    assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'PILOT_HALTED');
    assert.equal(this.#db.prepare("SELECT count(*) n FROM attempts WHERE status='RESERVED'").get().n,0,'OUTSTANDING_RESERVATION');
    const next=this.#db.prepare("SELECT id FROM slots WHERE status='PENDING' ORDER BY rowid LIMIT 1").get();
@@ -103,31 +111,46 @@ export class FixtureDispatchGuard{
     if(seq===4)assert(!user.includes('"feedbackLoops"'),'PREMATURE_FEEDBACK');
     else assert(user.includes(JSON.stringify(context.feedbacks,null,2)),'PAIRED_FEEDBACK_MISSING');
    }
+   let linked=null;
+   if(guided&&this.#templates){
+    const template=this.#templates[row.caseId][seq-1];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
+    if(nested){assert.deepEqual(bound,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');linked={status:'FROZEN_ENGINE_WIRE_MATCH',wire_sha256:requestHash};}
+    else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...verifyFrozenPlannerWire(bound,template.wire,history.events)};}
+   }
    const totals=this.#db.prepare('SELECT count(*) n,coalesce(sum(coalesce(charged,reserved)),0) spend FROM attempts').get(),reserve=cap(bound);
    assert(totals.n<this.#auth.max_calls,'CALL_CAP');assert(totals.spend+reserve<=this.#auth.budget_nano_usd,'BUDGET_CAP');
    const id=slotId+':'+seq;
    this.#db.prepare('INSERT INTO attempts(id,slot,seq,kind,status,request,request_sha,reserved,started) VALUES(?,?,?,?,?,?,?,?,?)').run(id,slotId,seq,kind,'RESERVED',request,requestHash,reserve,new Date().toISOString());
-   return {id,seq,plannerStep,reserve};
+   if(linked)this.#db.prepare('INSERT INTO attempt_history VALUES(?,?)').run(id,json(linked));
+   return {id,seq,plannerStep,reserve,linked};
   });
+  }catch(e){
+   if(this.#templates)this.#tx(()=>{this.#db.prepare('INSERT INTO preflight_rejections(slot,kind,request,request_sha,error,at) VALUES(?,?,?,?,?,?)').run(String(slotId),String(kind),request??null,requestHash??null,String(e.message??e),new Date().toISOString());this.#db.prepare("UPDATE slots SET status='PRE_DISPATCH_REJECTED' WHERE id=? AND status='PENDING'").run(String(slotId));this.#halt('PRE_DISPATCH_REJECTED');});
+   throw e;
+  }
   this.#active=true;
-  let raw=null;
+  let raw=null,timer;
   try{
    // Host computes hash of exact bytes independently of caller. The fixture
    // receives a string, not a mutable object shared with the reservation.
-   const result=await fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id});
+   const started=performance.now();
+   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HOST_DISPATCH_DEADLINE')),timeoutMs);});
+   const result=await Promise.race([deadline,Promise.resolve().then(()=>fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id}))]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
+   assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const {r,parsed,charge:cost}=validateResponse(raw,bound,nested);assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
    if(!nested)validateGuidedPlanner(r,reservation.plannerStep,context);
+   assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const complete=!guided||reservation.plannerStep===3;
    this.#tx(()=>{
     assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'HALTED_DURING_DISPATCH');
     const updated=this.#db.prepare("UPDATE attempts SET status='RETURNED',charged=?,ended=?,response=?,response_sha=? WHERE id=? AND status='RESERVED'").run(cost,new Date().toISOString(),raw,hashText(raw),reservation.id);assert.equal(updated.changes,1);
     if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??null,origin:'controlled_fixture'}),slotId);
    });
-   return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r};
+   return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r,history:reservation.linked};
   }catch(e){
    this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
    throw e;
-  }finally{this.#active=false;}
+  }finally{clearTimeout(timer);this.#active=false;}
  }
 }

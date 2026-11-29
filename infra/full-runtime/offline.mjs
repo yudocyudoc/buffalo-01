@@ -30,6 +30,7 @@ import {seedNarrativeRuns, exerciseRunNarratives} from './test-run-narrative.mjs
 import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
+import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
 import {exerciseSemanticCapture} from '../../research/buffalo-lab/c1-parity/semantic-capture-ws.mjs';
 import {exerciseInterventionFamilies} from '../../research/buffalo-lab/c1-parity/intervention-families-run.mjs';
 import {exerciseComparisonSession} from '../../research/buffalo-lab/c1-parity/comparison-ws.mjs';
@@ -42,6 +43,8 @@ const parityPairFeedback=process.env.C1_PARITY_COMPARATIVE_FEEDBACK==='true';
 const parityInterventionReference=process.env.C1_PARITY_INTERVENTION_REFERENCE==='true';
 const parityFamilies=process.env.C1_PARITY_INTERVENTION_FAMILIES==='true';
 const semanticCase=process.env.C1_PARITY_SEMANTIC_CASE??null;
+const guardedInput=process.env.C1_PARITY_GUARDED_INPUT??null;
+if(guardedInput&&(!parityOnly||!parityPairFeedback||semanticCase||parityFamilies||parityInterventionReference))throw Error('GUARDED_WS_REQUIRES_EXCLUSIVE_PAIR');
 if(semanticCase&&(!parityPairFeedback||parityFamilies||parityInterventionReference||!process.env.C1_PARITY_ACCEPTED_SOURCE||!['A','B','C','D','E','F'].includes(semanticCase)))throw Error('PARITY_SEMANTIC_CAPTURE_REQUIRES_PAIR');
 if(parityFamilies&&(!parityOnly||parityAccumulate||parityStrict||parityCompare||parityPairFeedback||parityInterventionReference||process.env.C1_PARITY_FEEDBACK_DEMAND==='true'||process.env.C1_PARITY_LTM_DEMAND==='true'))throw Error('PARITY_FAMILIES_EXCLUSIVE');
 if(parityInterventionReference&&!parityPairFeedback)throw Error('PARITY_REFERENCE_REQUIRES_PAIR_FEEDBACK');
@@ -122,8 +125,10 @@ const simulationSteps=[
  ['read_file',null]
 ];
 let qualitative=false,seldon=null,bass=null;
-let engineFixture;
+let guardedBindingRequests=0;
+let engineFixture=guardedInput?()=>{throw Error('UNBOUND_FIXTURE_DISPATCH')}:undefined;
 function fixture(model,wire){
+  if(guardedInput)guardedBindingRequests++;
   if(engineFixture)return engineFixture(model,wire);
   if(bass)return bass.reply(model,wire);
   if(seldon)return seldon.reply(model,wire);
@@ -189,11 +194,12 @@ const proxy=createServer(async(req,res)=>{
 });
 try{
   if(parityOnly){
-    mf=new Miniflare(fixtureOptions(semanticCase?6:parityFamilies?1:parityPairFeedback?7:parityCompare?6:parityLtmDemand?6:parityDemand?7:parityStrict?9:parityAccumulate?7:6));await mf.ready;
+    mf=new Miniflare(fixtureOptions(guardedInput?12:semanticCase?6:parityFamilies?1:parityPairFeedback?7:parityCompare?6:parityLtmDemand?6:parityDemand?7:parityStrict?9:parityAccumulate?7:6));await mf.ready;
     proxy.listen(80,'127.0.0.1');await once(proxy,'listening');
     start(true);await rest(base,key);
     const request=(path,init={})=>mf.dispatchFetch('http://localhost'+path,init);
-    if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);
+    if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly);assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');assert.equal(guardedBindingRequests,12,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
+    else if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);
     else if(parityFamilies){engineFixture=()=>{throw Error('FAMILIES_INFERENCE_FORBIDDEN');};await exerciseInterventionFamilies(request,parityOnly);}
     else if(parityCompare)await exerciseComparisonSession(request,key,provider=>{engineFixture=provider;},parityOnly,{pairFeedback:parityPairFeedback,interventionReference:parityInterventionReference});
     else await exerciseParitySession(request,key,provider=>{engineFixture=provider;},parityOnly,{accumulate:parityAccumulate,strictCache:parityStrict,demand:parityDemand,ltmDemand:parityLtmDemand});

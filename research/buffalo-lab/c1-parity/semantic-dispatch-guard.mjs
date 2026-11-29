@@ -6,6 +6,7 @@ import {Validator} from '@cfworker/json-schema';
 import {POLICY,sha,schedule,checkWire,validateGuidedPlanner} from './semantic-live-plan.mjs';
 import {verifyPlannerHistory,verifyFrozenPlannerWire,verifyDynamicPlannerWire} from './dispatch-history.mjs';
 import {performance} from 'node:perf_hooks';
+import {QUOTE,quotedCharge,quotedReserve,quotedUsage} from './commercial-contract.mjs';
 import {RUBRIC} from './intervention-families.mjs';
 import {comparisonHash} from '../../../agent/tools/builtin/c1ParityComparison.js';
 import {acceptedGemmaModel} from '../../../infra/private-merlin/gemma-response.mjs';
@@ -52,6 +53,7 @@ export class FixtureDispatchGuard{
  #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#active=false;
  constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false,requireSessionSeal=false,admission=null}={}){
   if(admission!==null){assert(requireSessionSeal&&dynamicPlannerIds&&templates!==null,'BROKER_REQUIRES_STRICT_SESSION');assert(/^[a-f0-9]{64}$/.test(admission.digest)&&Number.isSafeInteger(admission.max_calls)&&admission.max_calls>=1&&admission.max_calls<=16&&Number.isSafeInteger(admission.not_before_ms)&&Number.isSafeInteger(admission.expires_ms)&&admission.not_before_ms<admission.expires_ms,'BROKER_ADMISSION_SHAPE');assert(Object.values(templates).every(c=>c.length===6),'BROKER_REQUIRES_FULL_ROUTE_TEMPLATES');}
+  if(admission?.billing!==undefined)assert.equal(admission.billing,QUOTE.contract,'BROKER_QUOTE_MODE');
   this.#admission=structuredClone(admission);
   assert(typeof requireSessionSeal==='boolean'&&(!requireSessionSeal||dynamicPlannerIds),'SESSION_SEAL_REQUIRES_DYNAMIC');this.#requireSessionSeal=requireSessionSeal;
   assert(typeof dynamicPlannerIds==='boolean'&&(!dynamicPlannerIds||templates!==null),'DYNAMIC_REQUIRES_TEMPLATES');this.#dynamicPlannerIds=dynamicPlannerIds;
@@ -77,7 +79,7 @@ export class FixtureDispatchGuard{
  #checkAdmission(){if(this.#admission){const now=Date.now();assert(now>=this.#admission.not_before_ms&&now<this.#admission.expires_ms,'BROKER_AUTHORIZATION_WINDOW');}}
  #halt(code){this.#db.prepare('UPDATE meta SET halted=coalesce(halted,?) WHERE id=1').run(code);}
  snapshot(){
-  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),...(this.#admission?{broker_admission:structuredClone(this.#admission)}:{}),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
+  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),...(this.#admission?{broker_admission:structuredClone(this.#admission),...(this.#admission.billing?{accounting_basis:this.#admission.billing,quote:QUOTE}:{})}:{}),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
  }
  // Called only by the trusted offline session verifier, not model or tool data.
  failSession(slotId,sessionId,reason){
@@ -156,7 +158,7 @@ export class FixtureDispatchGuard{
     if(nested){assert.deepEqual(bound,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');linked={status:'FROZEN_ENGINE_WIRE_MATCH',wire_sha256:requestHash};}
     else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:this.#dynamicPlannerIds?'DYNAMIC_PLANNER_WIRE_MATCH':'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...(this.#dynamicPlannerIds?verifyDynamicPlannerWire(bound,template.wire,prior,history.events,history.sessionId):verifyFrozenPlannerWire(bound,template.wire,history.events))};}
    }
-   const totals=this.#db.prepare('SELECT count(*) n,coalesce(sum(coalesce(charged,reserved)),0) spend FROM attempts').get(),reserve=cap(bound);
+   const totals=this.#db.prepare('SELECT count(*) n,coalesce(sum(coalesce(charged,reserved)),0) spend FROM attempts').get(),reserve=this.#admission?.billing===QUOTE.contract?quotedReserve(bound):cap(bound);
    assert(totals.n<this.#auth.max_calls,'CALL_CAP');if(this.#admission)assert(totals.n<this.#admission.max_calls,'BROKER_CALL_CAP');assert(totals.spend+reserve<=this.#auth.budget_nano_usd,'BUDGET_CAP');
    const id=slotId+':'+seq;
    this.#db.prepare('INSERT INTO attempts(id,slot,seq,kind,status,request,request_sha,reserved,started) VALUES(?,?,?,?,?,?,?,?,?)').run(id,slotId,seq,kind,'RESERVED',request,requestHash,reserve,new Date().toISOString());
@@ -178,7 +180,7 @@ export class FixtureDispatchGuard{
    const result=await Promise.race([deadline,Promise.resolve().then(()=>{this.#checkAdmission();return fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id});})]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
-   const {r,parsed,charge:cost}=validateResponse(raw,bound,nested);assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
+   const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested);const cost=this.#admission?.billing===QUOTE.contract?quotedUsage(r.usage,bound):fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
    if(!nested){validateGuidedPlanner(r,reservation.plannerStep,context);
     if(this.#dynamicPlannerIds&&r.choices[0].message.tool_calls?.length){const id=r.choices[0].message.tool_calls[0].id;const earlier=this.#db.prepare("SELECT response FROM attempts WHERE slot=? AND kind='planner' AND status='RETURNED'").all(slotId);assert(!earlier.some(x=>(JSON.parse(x.response).choices[0].message.tool_calls??[]).some(a=>a.id===id)),'DYNAMIC_ACTION_DUPLICATE');}
    }

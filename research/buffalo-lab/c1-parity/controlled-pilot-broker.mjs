@@ -27,7 +27,7 @@ export function verifyRehearsalPermit(envelope,{trustedPublicKey,expectedHead,ex
  assert(typeof envelope.signature==='string'&&/^[A-Za-z0-9_-]{86}$/.test(envelope.signature),'BROKER_SIGNATURE_ENCODING');
  const sig=Buffer.from(envelope.signature,'base64url');assert.equal(sig.toString('base64url'),envelope.signature,'BROKER_SIGNATURE_ENCODING');
  const bytes=authorizationBytes(p);assert(verify(null,bytes,key,sig),'BROKER_SIGNATURE_INVALID');
- return {payload:structuredClone(p),signature:envelope.signature,signer_sha256:createHash('sha256').update(key.export({type:'spki',format:'der'})).digest('hex'),digest:createHash('sha256').update(bytes).update(sig).update(key.export({type:'spki',format:'der'})).digest('hex')};
+ return {payload:structuredClone(p),signature:envelope.signature,signer_public_key_pem:key.export({type:'spki',format:'pem'}),signer_sha256:createHash('sha256').update(key.export({type:'spki',format:'der'})).digest('hex'),digest:createHash('sha256').update(bytes).update(sig).update(key.export({type:'spki',format:'der'})).digest('hex')};
 }
 export class ControlledPilotBroker{
  #guard;#permit;

@@ -18,7 +18,7 @@ BRG_ID = 434202504
 CUSTODY_ID = 434266908
 BRANCHES = frozenset(("research/buffalo-brg-0-1", "research/buffalo-brg-2-3a",
                       "research/buffalo-brg-3b", "research/buffalo-brg-3c",
-                      "research/buffalo-brg-4-terra", "research/buffalo-g1-ws-variants", "research/buffalo-g1-boundary", "research/buffalo-g1-transport", "research/buffalo-g1-evidence"))
+                      "research/buffalo-brg-4-terra", "research/buffalo-g1-ws-variants", "research/buffalo-g1-boundary", "research/buffalo-g1-transport", "research/buffalo-g1-evidence", "research/buffalo-g1-broker"))
 BRG_PATH = ".github/workflows/buffalo-brg.yml"
 CUSTODY_PATH = ".github/workflows/buffalo-custody.yml"
 FIXED = json.loads((custody.ROOT / "migration-receipt.json").read_text(encoding="utf-8"))

@@ -11,7 +11,8 @@ import {prepareAcceptedCase,SOURCE} from './semantic-packets.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-guard.mjs';
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
 import {verifyThreeWayReceipt} from './dispatch-history.mjs';
-export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false}={}){
+export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null}={}){
+ assert([null,'foreign-history','wrong-action','binding-exception'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
  assert(['no-demand','resolved','unresolved'].includes(feedbackVariant),'FEEDBACK_VARIANT');
  const demands=feedbackVariant!=='no-demand',nestedCount=demands?2:1,guidedCount=4+nestedCount,expectedFlag=feedbackVariant==='unresolved';
  mkdirSync(out,{recursive:true});
@@ -23,10 +24,10 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
  // Derive the five-call variant only by removing the retry engine template.
  // The final planner template stays pinned except actual observed tool texts.
  const templates=Object.fromEntries(Object.entries(cases).map(([id,c])=>[id,demands?c.calls:[...c.calls.slice(0,4),c.calls[5]]]));
- const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates});
- const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
+ const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds});
+ const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
  const save=()=>{report.ledger=guard.snapshot();writeFileSync(join(out,'guarded-ws-report.json'),JSON.stringify(report,null,2)+'\n');};save();
- let offset=0,bindingCalls=0,fixtureCalls=0;
+ let offset=0,bindingCalls=0,fixtureCalls=0,faultInjected=false;const boundary=[];
  // No implicit fallback at the binding boundary, including between sessions.
  const deny=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH')};useProvider(deny);
  try{
@@ -36,9 +37,10 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
    const context={caseId:p.caseId,evidence_sha256:p.evidence_sha256,question:p.question,ids:p.ids,names:p.names,manifest:p.manifest,behavior:p.behavior,feedbacks:p.feedbacks};
    if(row.arm==='merlin_guided'){
     const marker='GUARDED_ILE_'+randomUUID(),final='GUARDED_FINAL_'+randomUUID();
-    const toolEvents=[];
+    const toolEvents=[],actionIds=dynamicPlannerIds?Array.from({length:3},()=> 'g1-'+randomUUID()):['capture-1','capture-2','capture-3'];
     const runInfo={runs:p.selected.map(s=>({id:s.id,name:'Simlin revision '+s.run.revision,variables:Object.keys(s.run.series).filter(k=>k!=='time')}))};
-    const result=await exerciseSemanticCapture(request,key,provider=>{
+    let result;
+    try{result=await exerciseSemanticCapture(request,key,provider=>{
      useProvider(async(model,wire)=>{
       bindingCalls++;assert.equal(model,POLICY.model);
       const kind=wire.response_format?'engine':'planner';
@@ -49,13 +51,39 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
        // Wait only for this session's observed events, never replay old results.
        const until=Date.now()+2000;while(toolEvents.length<expected&&Date.now()<until)await new Promise(r=>setTimeout(r,5));
       }
-      const result=await guard.dispatch({slotId:row.id,kind,wire,context},async packet=>{
-       fixtureCalls++;const stored=guard.snapshot().attempts.find(a=>a.id===packet.attempt_id);assert.equal(stored.status,'RESERVED');assert.equal(stored.request,packet.request);assert.equal(stored.request_sha,packet.request_sha256);
-       return JSON.stringify(await provider(model,JSON.parse(packet.request)));
-      },{history:{runInfo,events:structuredClone(toolEvents)}});
-      if(kind==='planner')report.history.push({slot:row.id,seq:prior.length+1,...result.history});save();return result.response;
+      const entry={binding:bindingCalls,kind,prior:prior.length,callback:false};boundary.push(entry);
+      const events=structuredClone(toolEvents);
+      if(fault==='foreign-history'&&!faultInjected&&kind==='planner'&&prior.length===2){assert.equal(events.length,2);events[1].sessionId='sess_'+'0'.repeat(32);faultInjected=true;entry.injected=fault;}
+      try{const result=await guard.dispatch({slotId:row.id,kind,wire,context},async packet=>{
+       fixtureCalls++;entry.callback=true;const stored=guard.snapshot().attempts.find(a=>a.id===packet.attempt_id);assert.equal(stored.status,'RESERVED');assert.equal(stored.request,packet.request);assert.equal(stored.request_sha,packet.request_sha256);
+       if(fault==='binding-exception'&&!faultInjected&&kind==='engine'&&prior.length===3){faultInjected=true;entry.injected=fault;throw Error('G1_CONTROLLED_BINDING_EXCEPTION');}
+       const response=await provider(model,JSON.parse(packet.request));
+       if(fault==='wrong-action'&&!faultInjected&&kind==='planner'&&prior.length===1){faultInjected=true;entry.injected=fault;response.choices[0].message.tool_calls[0].function.name='get_run_info';}
+       return JSON.stringify(response);
+      },{history:{runInfo,events}});
+      if(kind==='planner')report.history.push({slot:row.id,seq:prior.length+1,...result.history});entry.status='RETURNED';save();return result.response;}catch(e){entry.status='REJECTED';entry.error=String(e.message??e);save();throw e;}
      });
-    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event)),feedbackVariant,guardedVariant:variantExperiment});
+    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event)),feedbackVariant,guardedVariant:variantExperiment,actionIds});
+    }catch(e){
+     if(!fault)throw e;
+     assert(faultInjected,'EXPECTED_FAULT_NOT_REACHED');useProvider(deny);
+     const snap=guard.snapshot(),pre=fault==='foreign-history',n=pre?2:fault==='wrong-action'?2:4;
+     const witness=pre?'WS_EVENT_SESSION_MISMATCH':fault==='wrong-action'?'get_run_info':'G1_CONTROLLED_BINDING_EXCEPTION';
+     const injected=boundary.find(x=>x.injected===fault);assert(injected&&injected.status==='REJECTED'&&injected.error.includes(witness),'EXPECTED_BOUNDARY_WITNESS');
+     assert.equal(injected.callback,!pre);assert.equal(fixtureCalls,n);assert.equal(snap.attempts.length,n);
+     assert.equal(snap.halted,pre?'PRE_DISPATCH_REJECTED':'DISPATCH_FAILED_OR_AMBIGUOUS');
+     assert.equal(snap.slots[0].status,pre?'PRE_DISPATCH_REJECTED':'FAILED_OR_AMBIGUOUS');
+     assert.equal(snap.slots[0].result,null);assert.equal(snap.slots.filter(s=>s.status==='HELD').length,12);assert.equal(snap.slots.filter(s=>s.status==='RETURNED').length,0);
+     assert(snap.attempts.slice(0,pre?n:n-1).every(a=>a.status==='RETURNED'&&a.charged!==null));
+     if(pre){assert(snap.preflight_rejections.some(r=>r.error.includes(witness)));}else{const last=snap.attempts.at(-1);assert.equal(last.status,'FAILED_OR_AMBIGUOUS');assert.equal(last.charged,null);assert(last.reserved>0);assert.equal(last.response===null,fault==='binding-exception');}
+     assert(boundary.slice(boundary.indexOf(injected)+1).every(x=>!x.callback),'CALLBACK_AFTER_HALT');
+     const receipts=[];for(let i=1;i<=12;i++){const r=await request('/project/inference/'+i);if(r.status===404)break;assert.equal(r.status,200);receipts.push(await r.json());}
+     assert.equal(receipts[injected.binding-1]?.status,'FAILED');assert(receipts.slice(injected.binding-1).every(r=>r.status!=='OK'));
+     const reopened=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds});try{assert.deepEqual(reopened.snapshot(),snap);}finally{reopened.close();}
+     report.status='PASS';report.fault_evidence={fault,witness,session_error:String(e.message??e),bindingCalls,fixtureCalls,boundary,receipts,prior_settled:pre?n:n-1,held:12};save();
+     console.log('G1_BOUNDARY_NEGATIVE_PASS '+JSON.stringify({fault,bindingCalls,fixtureCalls,attempts:n,halt:snap.halted,prior_settled:pre?n:n-1,receipt_statuses:receipts.map(x=>x.status),live_provider_calls:0}));return report;
+    }
+    assert(!fault,'EXPECTED_WS_FAILURE');
     useProvider(deny);
     const attempts=guard.snapshot().attempts.filter(a=>a.slot===row.id);
     assert.equal(attempts.length,guidedCount);
@@ -68,10 +96,10 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
     const flags=nestedAttempts.map(a=>JSON.parse(JSON.parse(a.response).choices[0].message.content).feedbackInformationRequired);
     assert.deepEqual(flags,demands?[true,expectedFlag]:[false]);
     const slot=guard.snapshot().slots.find(s=>s.id===row.id);assert.equal(slot.status,'RETURNED');assert.equal(JSON.parse(slot.result).feedbackInformationRequired,expectedFlag);
-    const finalTool=JSON.parse(result.calls.at(-1).wire.messages.find(m=>m.role==='tool'&&m.tool_call_id==='capture-3').content);
+    const finalTool=JSON.parse(result.calls.at(-1).wire.messages.find(m=>m.role==='tool'&&m.tool_call_id===actionIds[2]).content);
     assert.equal(finalTool.feedbackInformationRequired,expectedFlag);assert(finalTool.textContent.includes(marker));
     assert(result.merlin.output.includes(final));assert.equal(JSON.parse(attempts.at(-1).response).choices[0].message.content,final);
-    report.ws.push({caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,receiptLinks,marker,final,flags,feedback_requests:result.requests.filter(m=>m.type==='feedback_request').length,terminality:{attempts:'RETURNED',slot:'RETURNED',session:'COMPLETED',feedbackInformationRequired:expectedFlag,evidence_resolution:expectedFlag?'UNRESOLVED_FEEDBACK':'NO_PENDING_FEEDBACK_FLAG',semantic_accuracy:'not_measured'}});offset+=guidedCount;
+    report.ws.push({actionIds,caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,receiptLinks,marker,final,flags,feedback_requests:result.requests.filter(m=>m.type==='feedback_request').length,terminality:{attempts:'RETURNED',slot:'RETURNED',session:'COMPLETED',feedbackInformationRequired:expectedFlag,evidence_resolution:expectedFlag?'UNRESOLVED_FEEDBACK':'NO_PENDING_FEEDBACK_FLAG',semantic_accuracy:'not_measured'}});offset+=guidedCount;
    }else{
     const packet=c.candidates[row.arm];
     const result=await guard.dispatch({slotId:row.id,kind:'engine',wire:packet.wire,context},async reserved=>{
@@ -87,6 +115,6 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
   assert.equal((await request('/project/inference/'+(2*guidedCount+1))).status,404);
   assert.deepEqual(report.history.map(x=>x.linked_actions),[0,1,2,3,0,1,2,3]);
   report.status='PASS';save();
-  console.log('C1_GUARDED_WS_PASS '+JSON.stringify({feedback_variant:feedbackVariant,ws_sessions:2,binding_calls:bindingCalls,fixture_calls:fixtureCalls,direct:4,slots:6,held:12,linked_actions:report.history.map(x=>x.linked_actions),engine_three_way_matches:report.ws.flatMap(x=>x.receiptLinks).filter(x=>x.status==='HOST_CAPTURE_ENGINE_RECEIPT_MATCH').length,planner_full_wire_matches:report.history.length,live_provider_calls:0}));
+  console.log('C1_GUARDED_WS_PASS '+JSON.stringify({feedback_variant:feedbackVariant,dynamic_planner_ids:dynamicPlannerIds,ws_sessions:2,binding_calls:bindingCalls,fixture_calls:fixtureCalls,direct:4,slots:6,held:12,linked_actions:report.history.map(x=>x.linked_actions),engine_three_way_matches:report.ws.flatMap(x=>x.receiptLinks).filter(x=>x.status==='HOST_CAPTURE_ENGINE_RECEIPT_MATCH').length,planner_full_wire_matches:report.history.length,live_provider_calls:0}));
  }catch(e){report.status='FAIL';report.error=String(e.stack??e);save();throw e;}finally{useProvider(deny);guard.close();}
 }

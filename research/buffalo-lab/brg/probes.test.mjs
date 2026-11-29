@@ -19,7 +19,7 @@ test('BRG-01 engine digest required',()=>{
  const {a,c,r}=receiptFixture();
  for(const digest of [undefined,'wrong']){
   const bad={...r};if(digest===undefined)delete bad.request_sha256;else bad.request_sha256=digest;
-  assert.throws(()=>verifyThreeWayReceipt(a,c,bad),{message:'ENGINE_RECEIPT_HASH_MISMATCH'},'BRG_MUTATION_WITNESS_DIGEST');
+  assert.throws(()=>verifyThreeWayReceipt(a,c,bad),{code:'ERR_ASSERTION',message:/^ENGINE_RECEIPT_HASH_MISMATCH(?:\n|$)/},'BRG_MUTATION_WITNESS_DIGEST');
  }
 });
 test('BRG-01 planner optional digest and invocation boundary',()=>{
@@ -50,7 +50,7 @@ test('BRG-02 valid ordered history and wire',()=>{
 test('BRG-02 ordered pairs required',()=>{
  const f=historyFixture(),m=f.wire.messages;
  const reordered={...f.wire,messages:[...m.slice(2,4),...m.slice(0,2),...m.slice(4)]};
- assert.throws(()=>verifyPlannerHistory(reordered,f.prior,f.runInfo),{message:'PRIOR_ACTION_ORDER'},'BRG_MUTATION_WITNESS_ORDER');
+ assert.throws(()=>verifyPlannerHistory(reordered,f.prior,f.runInfo),{code:'ERR_ASSERTION',message:/^PRIOR_ACTION_ORDER(?:\n|$)/},'BRG_MUTATION_WITNESS_ORDER');
 });
 test('BRG-02 event identity count and shape',()=>{
  const f=historyFixture();
@@ -71,12 +71,12 @@ test('BRG-03 exact latest text required',()=>{
  const f=historyFixture();
  for(const text of ['historical-marker','<p>historical-marker</p>\n'+f.data[2].textContent,'prefix '+f.data[2].textContent,f.data[2].textContent+' suffix']){
   const w=structuredClone(f.wire);w.messages.at(-1).content=JSON.stringify({...f.data[2],textContent:text});
-  assert.throws(()=>verifyPlannerHistory(w,f.prior,f.runInfo),{message:'NESTED_OUTPUT_OR_FLAG_CHANGED'},'BRG_MUTATION_WITNESS_TEXT');
+  assert.throws(()=>verifyPlannerHistory(w,f.prior,f.runInfo),{code:'ERR_ASSERTION',message:/^NESTED_OUTPUT_OR_FLAG_CHANGED(?:\n|$)/},'BRG_MUTATION_WITNESS_TEXT');
  }
 });
 test('BRG-03 unresolved single response flag',()=>{
  const f=historyFixture({single:true,unresolved:true});
  assert.equal(verifyPlannerHistory(f.wire,f.prior,f.runInfo),3);
  const w=structuredClone(f.wire);w.messages.at(-1).content=JSON.stringify({...f.data[2],feedbackInformationRequired:false});
- assert.throws(()=>verifyPlannerHistory(w,f.prior,f.runInfo),{message:'NESTED_OUTPUT_OR_FLAG_CHANGED'});
+ assert.throws(()=>verifyPlannerHistory(w,f.prior,f.runInfo),{code:'ERR_ASSERTION',message:/^NESTED_OUTPUT_OR_FLAG_CHANGED(?:\n|$)/});
 });

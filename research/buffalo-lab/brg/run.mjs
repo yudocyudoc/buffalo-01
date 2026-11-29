@@ -80,7 +80,7 @@ try{
    result.execution=execute(dir,group);
    const e=result.execution;
    if(e.status==='PASS'){result.status='SURVIVED';result.reason='all named controls still pass';}
-   else if(e.status==='FAIL'&&e.failures.length===1&&e.failures[0]===m.failure&&e.cases.filter(c=>c.name!==m.failure).every(c=>c.observed==='PASS')&&e.stdout.includes(m.witness)&&e.stdout.includes('ERR_ASSERTION')){
+   else if(e.status==='FAIL'&&e.failures.length===1&&e.failures[0]===m.failure&&e.cases.filter(c=>c.name!==m.failure).every(c=>c.observed==='PASS')&&e.stdout.includes("error: 'Missing expected exception: "+m.witness+"'")&&e.stdout.includes("code: 'ERR_ASSERTION'")&&e.stdout.includes("operator: 'throws'")){
     result.status='KILLED';result.reason='designated negative control failed with expected assertion witness; other controls passed';
    }else{result.status='BLOCKED';result.reason='unexpected failure or missing semantic witness';}
   }catch(e){result.status='BLOCKED';result.reason=String(e.message);}

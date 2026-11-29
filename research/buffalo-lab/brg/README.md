@@ -23,3 +23,7 @@ Mutation preimages are exact unique anchors in the real dispatch-history module;
 ## Review protocol
 
 Give reviewers the exact HEAD, JSON report, source paths and counterexample provenance. Ask for a defect that survives the current tests, with expected and observed behavior, a valid control and reproducible input. Separate reproduced defect, inspection inference, coverage gap, infrastructure blocker and unknown. Do not conflate test input mutations with implementation mutations. Preserve negatives and require a versioned catalog change with regression before claiming new coverage. Independent review may remain partial if evidence is unavailable. No authorization to execute the live protocol.
+
+## First CI correction
+
+Run 46209061016 (initial HEAD 21c6179b, report artifact 15288946596) passed isolation and identity, BRG-02 and its order mutant. BRG-01 and BRG-03 failed in the new test oracle: Node assert.equal/deepEqual appends a structured diff to the assertion message, so literal-message equality rejected a valid contract rejection. The existing upstream receipt/history tests passed. Match the exact first-line invariant marker and assertion error code instead, preserving the original production checks. Require the mutant witness to be a missing expected exception, not merely an assertion mismatch. No production changes or weakened expected behavior.

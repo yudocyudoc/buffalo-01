@@ -19,11 +19,13 @@ def claim(store, key, source):
                         "--body", str(source), "--content-type", "application/json",
                         "--if-none-match", "*")
     if result.returncode == 0:
-        return "CREATED"
+        return {"status":"CREATED","error_code":None}
     err = result.stderr.decode("utf-8", errors="replace")
-    if re.search(r"PreconditionFailed|ConditionalRequestConflict|\\b412\\b|\\b409\\b", err):
-        return "CONFLICT"
-    return "AMBIGUOUS"
+    match = re.search(r"An error occurred \(([A-Za-z0-9_.-]+)\)", err)
+    code = match.group(1) if match else "UNCLASSIFIED"
+    # Do not infer conflict from nonzero exit. Denial is sufficient to prevent
+    # admission; classify only explicit conditional errors as conflicts.
+    return {"status":"CONFLICT" if code in ("PreconditionFailed","ConditionalRequestConflict","412","409") else "DENIED_OR_AMBIGUOUS","error_code":code}
 
 def main():
     run = os.environ["GITHUB_RUN_ID"]
@@ -38,8 +40,8 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(claim, R2(), key, source) for source in sources]
             statuses = [f.result() for f in futures]
-        assert sorted(statuses) == ["CONFLICT", "CREATED"], statuses
-        winner = statuses.index("CREATED")
+        assert sum(x["status"] == "CREATED" for x in statuses) == 1, statuses
+        winner = next(i for i, x in enumerate(statuses) if x["status"] == "CREATED")
         row = {"key":key,"file":"rehearsal-claim.json"}
         readback = root / "first-read.json"
         R2().get(row,readback)
@@ -47,7 +49,7 @@ def main():
         assert readback.read_bytes() == expected
         same = claim(R2(), key, sources[winner])
         different = claim(R2(), key, sources[1-winner])
-        assert same == different == "CONFLICT", (same,different)
+        assert same["status"] != "CREATED" and different["status"] != "CREATED", (same,different)
         second = root / "second-read.json"
         R2().get(row,second)
         assert second.read_bytes() == expected

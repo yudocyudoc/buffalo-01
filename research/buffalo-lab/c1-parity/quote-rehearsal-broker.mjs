@@ -75,7 +75,7 @@ export class QuoteRehearsalBroker{
   this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission});
   const verifiedTrust={expectedHead:trust.expectedHead,expectedRunId:trust.expectedRunId,accountId:trust.accountId,trustedPublicKey:trust.trustedPublicKey,templates};
   const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};
-  try{this.#journal=new TransportJournal(path,live?responder(p.account_id,trust.providerToken,{}):respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
+  try{this.#journal=new TransportJournal(path,live?responder(p.account_id,trust.providerToken,{}):respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,(r,options)=>this.#journal.send(r,options));}catch(e){this.#guard.close();throw e;}
  }
  async dispatch(request,options){const result=await this.#guard.dispatch(request,this.#transport,options);if(this.#directSlots.has(request.slotId))this.#guard.reconcileDirect(request.slotId);return result;}
  sealSession(slot,session,evidence){return this.#guard.sealSession(slot,session,evidence);}
@@ -89,15 +89,19 @@ export class QuoteRehearsalBroker{
 function responder(account,token,{request=httpsRequest,timeoutMs=25000,maxBytes=1024*1024}={}){
  const url=endpoint(account);assert(typeof token==='string'&&/^[A-Za-z0-9._~-]+$/.test(token),'PROVIDER_TOKEN_INVALID');
  assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=25000);assert(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=1024*1024);
- return packet=>{
+ return (packet,{signal}={})=>{
   assert.equal(packet.url,url,'HTTP_ENDPOINT_MISMATCH');assert.equal(packet.method,'POST');assert.equal(packet.redirect,'error');assert.equal(packet.retry,0);
   assert.equal(createHash('sha256').update(packet.body).digest('hex'),packet.body_sha256,'HTTP_BODY_HASH');
   return new Promise((resolve,reject)=>{
    let req,settled=false,timer,status=null,length=0,kept=0;const chunks=[],observed=createHash('sha256');
-   const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){const evidence={http_status:status,reason:error,observed_bytes:length,observed_sha256:observed.digest('hex'),prefix_base64:Buffer.concat(chunks).toString('base64'),body_complete:error==='HTTP_RESPONSE_NOT_UTF8'};req?.destroy();reject(Object.assign(Error(error),{transportEvidence:evidence}));}else resolve(value);};
+   const onAbort=()=>finish('HTTP_HOST_DISPATCH_DEADLINE');
+   const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',onAbort);if(error){const evidence={http_status:status,reason:error,observed_bytes:length,observed_sha256:observed.digest('hex'),prefix_base64:Buffer.concat(chunks).toString('base64'),body_complete:error==='HTTP_RESPONSE_NOT_UTF8'};try{req?.destroy();}finally{reject(Object.assign(Error(error),{transportEvidence:evidence}));}}else resolve(value);};
+   if(signal?.aborted){onAbort();return;}
+   signal?.addEventListener('abort',onAbort,{once:true});
    timer=setTimeout(()=>finish('HTTP_ABSOLUTE_TIMEOUT'),timeoutMs);
    try{
     req=request(url,{method:'POST',agent:false,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Accept':'application/json','Accept-Encoding':'identity','Content-Length':Buffer.byteLength(packet.body)}},res=>{
+     if(settled){res.destroy?.();return;}
      status=Number.isSafeInteger(res.statusCode)?res.statusCode:null;
      res.on('error',()=>finish('HTTP_RESPONSE_ERROR'));
      res.on('aborted',()=>finish('HTTP_RESPONSE_ABORTED'));

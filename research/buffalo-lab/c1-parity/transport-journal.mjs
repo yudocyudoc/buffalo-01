@@ -5,9 +5,9 @@ import {createHash} from 'node:crypto';
 import {POLICY,checkWire,sha} from './semantic-live-plan.mjs';
 import {QUOTE,endpoint,quotedReserve} from './commercial-contract.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
-const errors=new Set(['HTTP_ABSOLUTE_TIMEOUT','HTTP_RESPONSE_ERROR','HTTP_RESPONSE_ABORTED','HTTP_RESPONSE_OVER_CAP','HTTP_RESPONSE_NOT_UTF8','HTTP_REQUEST_ERROR']);
+const errors=new Set(['HTTP_ABSOLUTE_TIMEOUT','HTTP_RESPONSE_ERROR','HTTP_RESPONSE_ABORTED','HTTP_RESPONSE_OVER_CAP','HTTP_RESPONSE_NOT_UTF8','HTTP_REQUEST_ERROR','HTTP_HOST_DISPATCH_DEADLINE']);
 export class TransportJournal{
- #db;#respond;#admission;#validate;
+ #db;#respond;#admission;#validate;#active=false;
  constructor(path,respond,admission){
   assert(typeof respond==='function'&&admission&&typeof admission.validate==='function','TRANSPORT_ADMISSION_REQUIRED');
   this.#respond=respond;this.#validate=admission.validate;
@@ -19,7 +19,12 @@ export class TransportJournal{
    this.#db.prepare('INSERT INTO transport_admission VALUES(1,?)').run(JSON.stringify(this.#admission));
   }catch(e){this.#db.close();throw e;}
  }
- async send(r){
+ async send(r,{signal}={}){
+  assert(!this.#active,'TRANSPORT_JOURNAL_BUSY');this.#active=true;
+  try{return await this.#send(r,signal);}finally{this.#active=false;}
+ }
+ async #send(r,signal){
+  assert(!signal?.aborted,'TRANSPORT_CANCELLED_BEFORE_START');
   let packet;
   this.#db.exec('BEGIN IMMEDIATE');
   try{
@@ -43,7 +48,7 @@ export class TransportJournal{
    this.#db.exec('COMMIT');
   }catch(e){this.#db.exec('ROLLBACK');throw e;}
   let response;
-  try{response=await this.#respond(packet);}
+  try{response=await this.#respond(packet,{signal});}
   catch(e){
    const x=e?.transportEvidence;
    let failure=null;
@@ -51,7 +56,8 @@ export class TransportJournal{
     const prefix=Buffer.from(x.prefix_base64,'base64');
     if(prefix.length<=1048576&&prefix.length<=x.observed_bytes&&prefix.toString('base64')===x.prefix_base64)failure={http_status:Number.isSafeInteger(x.http_status)&&x.http_status>=100&&x.http_status<=599?x.http_status:null,reason:x.reason,observed_bytes:x.observed_bytes,observed_sha256:x.observed_sha256,prefix_base64:x.prefix_base64,body_complete:x.body_complete===true};
    }
-   this.#db.prepare("UPDATE transport_receipts SET status='AMBIGUOUS',http_status=?,reason=?,response_bytes=?,response_sha256=?,failure_evidence=? WHERE attempt_id=? AND status='STARTED'").run(failure?.http_status??null,failure?.reason??'RESPONDER_EXCEPTION',failure?.observed_bytes??null,failure?.observed_sha256??null,failure?JSON.stringify(failure):null,r.attempt_id);
+   const changed=this.#db.prepare("UPDATE transport_receipts SET status='AMBIGUOUS',http_status=?,reason=?,response_bytes=?,response_sha256=?,failure_evidence=? WHERE attempt_id=? AND status='STARTED'").run(failure?.http_status??null,failure?.reason??'RESPONDER_EXCEPTION',failure?.observed_bytes??null,failure?.observed_sha256??null,failure?JSON.stringify(failure):null,r.attempt_id);
+   assert.equal(changed.changes,1,'TRANSPORT_RECEIPT_SETTLEMENT');
    throw Error(failure?.reason??'TRANSPORT_RESPONDER_EXCEPTION');
   }
   const status=Number.isSafeInteger(response?.status)&&response.status>=100&&response.status<=599?response.status:null;
@@ -62,5 +68,5 @@ export class TransportJournal{
   return response;
  }
  snapshot(){return this.#db.prepare('SELECT * FROM transport_receipts ORDER BY rowid').all();}
- close(){this.#db.close();}
+ close(){assert(!this.#active,'TRANSPORT_JOURNAL_BUSY');this.#db.close();}
 }

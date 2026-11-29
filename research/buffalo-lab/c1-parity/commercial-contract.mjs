@@ -24,7 +24,7 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 // trusted rehearsal harness provides a local responder. G2 wiring is absent.
 export function rehearsalTransport(account,respond){
  const url=endpoint(account);assert(typeof respond==='function');
- return async packet=>{
+ return async (packet,{signal}={})=>{
   assert.equal(packet.model,POLICY.model,'TRANSPORT_MODEL');
   assert.equal(hash(packet.request),packet.request_sha256,'TRANSPORT_WIRE_HASH');
   const wire=JSON.parse(packet.request);checkWire(wire,!!wire.response_format);
@@ -32,7 +32,7 @@ export function rehearsalTransport(account,respond){
   assert(!Object.hasOwn(wire,'max_tokens')&&!Object.hasOwn(wire,'n')&&!Object.hasOwn(wire,'web_search_options'),'TRANSPORT_UNSUPPORTED_OVERRIDE');
   const body=JSON.stringify({...wire,model:POLICY.model});
   // Preserve both the original wire digest and the REST envelope digest.
-  const r=await respond({url,method:'POST',body,body_sha256:hash(body),request_sha256:packet.request_sha256,attempt_id:packet.attempt_id,redirect:'error',retry:0});
+  const r=await respond({url,method:'POST',body,body_sha256:hash(body),request_sha256:packet.request_sha256,attempt_id:packet.attempt_id,redirect:'error',retry:0},{signal});
   assert(r&&r.status===200,'TRANSPORT_HTTP_FAILURE');
   assert(typeof r.body==='string'&&Buffer.byteLength(r.body)<=1024*1024,'TRANSPORT_RESPONSE_BOUND');
   // Return bounded HTTP-200 bytes to the durable guard before validating

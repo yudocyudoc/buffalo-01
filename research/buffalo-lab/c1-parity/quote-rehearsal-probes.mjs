@@ -28,16 +28,16 @@ function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStat
  const registry=new LocalClaimRegistry(join(dir,'registry.sqlite')),keys=generateKeyPairSync('ed25519'),now=Date.now();
  const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'QUOTE_REHEARSAL_ONLY',plan_sha256:PLAN_HASH,implementation_head:'1'.repeat(40),account_id:account,run_id:'2'.repeat(32),model:POLICY.model,phase:'pilot',max_calls:maxCalls,budget_nano_usd:budget,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:now-1000,expires_ms:now+600000};
  const seal=p=>({payload:p,signature:sign(null,permitBytes(p),keys.privateKey).toString('base64url')});
- const calls=[];
- const trust={accountId:account,expectedHead:payload.implementation_head,expectedRunId:payload.run_id,templates,trustedPublicKey:keys.publicKey.export({type:'spki',format:'pem'}),registry,respond:async r=>{
+ const calls=[],http={requests:0,destroys:0,response:null,onObserved:null};
+ const trust={accountId:account,expectedHead:payload.implementation_head,expectedRunId:payload.run_id,templates,trustedPublicKey:keys.publicKey.export({type:'spki',format:'pem'}),registry,respond:async (r,{signal}={})=>{
   const db=new DatabaseSync(join(pilot,'pilot.sqlite'),{readOnly:true});try{const a=db.prepare('SELECT * FROM attempts WHERE id=?').get(r.attempt_id);assert.equal(a.status,'RESERVED');assert.equal(a.request_sha,r.request_sha256);assert.equal(a.reserved,quotedReserve(JSON.parse(a.request)));const w=JSON.parse(r.body);assert.equal(w.model,POLICY.model);delete w.model;assert.deepEqual(w,JSON.parse(a.request));}finally{db.close();}
   assert.equal(r.url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions');assert.equal(r.retry,0);assert.equal(r.redirect,'error');assert.equal(r.body_sha256,createHash('sha256').update(r.body).digest('hex'));
   calls.push(r);
-  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,request:(url,opts,cb)=>{const q=new EventEmitter();q.destroy=()=>{};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));res.emit(httpFault==='abort'?'aborted':'end');});return q;}});return respond(r);}
+  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,timeoutMs:5000,request:(url,opts,cb)=>{http.requests++;const q=new EventEmitter();q.destroy=()=>{http.destroys++;};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();http.response=res;res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));http.onObserved?.();if(httpFault!=='guard-deadline')res.emit(httpFault==='abort'?'aborted':'end');});return q;}});return respond(r,{signal});}
   const response=structuredClone(c.calls[calls.length-1].response);if(alter)alter(response);
   return {status:responseStatus,body:JSON.stringify(response)};
  }};
- return {dir,pilot,registry,trust,payload,seal,envelope:seal(payload),calls};
+ return {dir,pilot,registry,trust,payload,seal,envelope:seal(payload),calls,http};
 }
 async function scenario(name,settings,fn){const s=setup(settings);let b;try{b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);await fn(s,b);const snap=b.snapshot();assert.equal(snap.transport_receipts.length,s.calls.length);for(const [i,r] of snap.transport_receipts.entries()){assert.equal(r.attempt_id,s.calls[i].attempt_id);assert.equal(r.request_sha256,s.calls[i].request_sha256);assert.equal(r.body_sha256,s.calls[i].body_sha256);if(r.response!==null)assert.equal(r.response_sha256,createHash('sha256').update(r.response).digest('hex'));else if(r.failure_evidence){const f=JSON.parse(r.failure_evidence);assert.equal(r.response_sha256,f.observed_sha256);assert.equal(r.response_bytes,f.observed_bytes);}}records.push({name,status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:b.snapshot()});}finally{b?.close();s.registry.close();}}
 try{
@@ -65,6 +65,40 @@ try{
  for(const [fault,reason,bytes,prefix] of [['invalid','HTTP_RESPONSE_NOT_UTF8',Buffer.from([255]),Buffer.from([255])],['oversize','HTTP_RESPONSE_OVER_CAP',Buffer.from('abcde'),Buffer.from('abcd')],['abort','HTTP_RESPONSE_ABORTED',Buffer.from('ab'),Buffer.from('ab')]])await scenario('http-'+fault,{httpFault:fault},async(s,b)=>{
   await assert.rejects(b.dispatch(request(0),options(0)),new RegExp(reason));const snap=b.snapshot(),r=snap.transport_receipts[0],a=snap.attempts[0];assert.equal(r.status,'AMBIGUOUS');assert.equal(r.http_status,503);assert.equal(r.reason,reason);assert.equal(r.response_bytes,bytes.length);assert.equal(r.response_sha256,createHash('sha256').update(bytes).digest('hex'));assert.equal(JSON.parse(r.failure_evidence).prefix_base64,prefix.toString('base64'));assert.equal(a.charged,null);assert.equal(a.status,'FAILED_OR_AMBIGUOUS');await assert.rejects(b.dispatch(request(0),options(0)),/PILOT_HALTED/);assert.equal(s.calls.length,1);
  });
+ // Sol's counterexample: real broker, guard and journal, short host deadline,
+ // longer HTTP timeout, headers and bytes already observed, immediate close.
+ {
+  const s=setup({httpFault:'guard-deadline'});let b,closed=false;
+  try{
+   b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);
+   const observed=new Promise(resolve=>{s.http.onObserved=resolve;});
+   const dispatch=b.dispatch(request(0),{...options(0),timeoutMs:100});
+   // Attach the rejection handler before waiting for the emitter.
+   const rejected=assert.rejects(dispatch,/HOST_DISPATCH_DEADLINE/);
+   await Promise.race([observed,dispatch]);assert.equal(s.http.requests,1);
+   assert.throws(()=>b.close()); // no close while the transport is active
+   await rejected;
+   const snap=b.snapshot();
+   b.close();closed=true; // no wait for the HTTPS timer or late abort
+   assert.equal(s.http.destroys,1,'DEADLINE_DID_NOT_CANCEL_TRANSPORT');
+   // Late emitter events must neither reopen the receipt nor write to closed DB.
+   s.http.response.emit('data',Buffer.from('late'));s.http.response.emit('aborted');s.http.response.emit('end');
+   await new Promise(resolve=>setImmediate(resolve));
+   const db=new DatabaseSync(join(s.pilot,'pilot.sqlite'),{readOnly:true});
+   try{
+    const r=db.prepare('SELECT * FROM transport_receipts').all(),a=db.prepare('SELECT * FROM attempts').all();
+    assert.deepEqual(r,snap.transport_receipts);assert.deepEqual(a,snap.attempts);
+    assert.equal(r.length,1);assert.equal(a.length,1);assert.equal(r[0].status,'AMBIGUOUS');
+    assert.equal(r[0].http_status,503);assert.equal(r[0].reason,'HTTP_HOST_DISPATCH_DEADLINE');
+    assert.equal(r[0].response_bytes,2);assert.equal(r[0].response_sha256,createHash('sha256').update('ab').digest('hex'));
+    assert.deepEqual(JSON.parse(r[0].failure_evidence),{http_status:503,reason:'HTTP_HOST_DISPATCH_DEADLINE',observed_bytes:2,observed_sha256:r[0].response_sha256,prefix_base64:Buffer.from('ab').toString('base64'),body_complete:false});
+    assert.equal(a[0].status,'FAILED_OR_AMBIGUOUS');assert.equal(a[0].charged,null);assert.equal(a[0].reserved,26224000);assert.match(a[0].error,/HOST_DISPATCH_DEADLINE/);
+    assert.equal(db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,'DISPATCH_FAILED_OR_AMBIGUOUS');
+    assert.equal(s.calls.length,1);
+    records.push({name:'guard-deadline-immediate-close',status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,request_destroys:s.http.destroys,closed_immediately:true,late_events_ignored:true,sqlite_readback:true}});
+   }finally{db.close();}
+  }finally{if(!closed)b?.close();s.registry.close();}
+ }
  const s=setup();try{
   for(const [field,value] of Object.entries({mode:'LIVE',account_id:'0'.repeat(32),quote_sha256:'0'.repeat(64),plan_sha256:'0'.repeat(64),max_calls:17,expires_ms:0})){assert.throws(()=>verifyQuotePermit(s.seal({...s.payload,[field]:value}),s.trust),undefined,field);}
   assert.throws(()=>verifyQuotePermit({...s.envelope,payload:{...s.payload,budget_nano_usd:1}},s.trust),/SIGNATURE_INVALID/);

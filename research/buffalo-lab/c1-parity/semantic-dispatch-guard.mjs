@@ -192,13 +192,17 @@ export class FixtureDispatchGuard{
    throw e;
   }
   this.#active=true;
-  let raw=null,timer;
+  let raw=null,timer,transportTask;
+  // Only the quote/native path owns a cancellable transport journal. Preserve
+  // the historical fixture deadline contract (including noncooperative probes).
+  const cancellation=this.#admission?.billing===QUOTE.contract?new AbortController():null;
   try{
    // Host computes hash of exact bytes independently of caller. The fixture
    // receives a string, not a mutable object shared with the reservation.
    const started=performance.now();
-   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HOST_DISPATCH_DEADLINE')),timeoutMs);});
-   const result=await Promise.race([deadline,Promise.resolve().then(()=>{this.#checkAdmission();return fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id});})]);
+   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('HOST_DISPATCH_DEADLINE'));cancellation?.abort();},timeoutMs);});
+   transportTask=Promise.resolve().then(()=>{this.#checkAdmission();const packet={model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id};return cancellation?fixture(packet,{signal:cancellation.signal}):fixture(packet);});
+   const result=await Promise.race([deadline,transportTask]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound):null;
@@ -216,6 +220,10 @@ export class FixtureDispatchGuard{
    return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r,history:reservation.linked};
   }catch(e){
    this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
+   // The caller must not observe rejection or be able to close SQLite while
+   // the journal still owns a started send. Native cancellation is synchronous
+   // at the HTTP boundary; the promise then drains the durable settlement.
+   if(cancellation){cancellation.abort();if(transportTask)await transportTask.catch(()=>{});}
    throw e;
   }finally{clearTimeout(timer);this.#active=false;}
  }

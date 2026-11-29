@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "reviewed_head": "9dfc27f3f4e2c33d9189aaa226d1d13334f7ff8a",
+  "classification": "controlled fixture only; no provider attestation, no semantic scoring, no new simulation; original captures include only frozen accepted research evidence and synthetic responses",
+  "artifacts": [
+    {
+      "file": "g1-no-demand.zip",
+      "artifact_id": 15296956295,
+      "run_id": 46228300862,
+      "pr": 118,
+      "head_sha": "9dfc27f3f4e2c33d9189aaa226d1d13334f7ff8a",
+      "artifact_name": "g1-guarded-ws-no-demand",
+      "sha256": "601f83ef88b9904ad8e53003b9047d2ad71727bb9bdb16acc1b3ce70bad16bbd",
+      "size_bytes": 1404068,
+      "github_expires_at": "2026-12-29T05:15:59Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_G1_ROUTE_FIXTURE_PASS",
+      "key": "sha256/601f83ef88b9904ad8e53003b9047d2ad71727bb9bdb16acc1b3ce70bad16bbd.zip"
+    },
+    {
+      "file": "g1-resolved.zip",
+      "artifact_id": 15296872224,
+      "run_id": 46228300862,
+      "pr": 118,
+      "head_sha": "9dfc27f3f4e2c33d9189aaa226d1d13334f7ff8a",
+      "artifact_name": "g1-guarded-ws-resolved",
+      "sha256": "92ca4fb4283837eb6c98f03780e1e8ab15bfbe068601bc7349ebb41b06dd7403",
+      "size_bytes": 1461012,
+      "github_expires_at": "2026-12-29T05:15:54Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_G1_ROUTE_FIXTURE_PASS",
+      "key": "sha256/92ca4fb4283837eb6c98f03780e1e8ab15bfbe068601bc7349ebb41b06dd7403.zip"
+    },
+    {
+      "file": "g1-unresolved.zip",
+      "artifact_id": 15297295686,
+      "run_id": 46228300862,
+      "pr": 118,
+      "head_sha": "9dfc27f3f4e2c33d9189aaa226d1d13334f7ff8a",
+      "artifact_name": "g1-guarded-ws-unresolved",
+      "sha256": "692201f4ab172327835bf48d52e4f1aecceb03399d1ed4be0e45eea936a104bc",
+      "size_bytes": 1461019,
+      "github_expires_at": "2026-12-29T05:15:37Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_G1_ROUTE_FIXTURE_PASS",
+      "key": "sha256/692201f4ab172327835bf48d52e4f1aecceb03399d1ed4be0e45eea936a104bc.zip"
+    }
+  ]
+}

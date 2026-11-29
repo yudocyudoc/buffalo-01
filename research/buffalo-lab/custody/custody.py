@@ -38,7 +38,7 @@ def validate(m):
             raise CustodyError("MANIFEST_KEY")
         if any(type(r.get(k)) is not int or r[k] <= 0 for k in ("artifact_id", "run_id", "size_bytes")):
             raise CustodyError("MANIFEST_NUMERIC")
-        if r.get("kind") not in ("frozen", "brg_report", "custody_receipt"):
+        if r.get("kind") not in ("frozen", "brg_report", "custody_receipt", "controlled_ws"):
             raise CustodyError("MANIFEST_KIND")
     for field in ("file", "artifact_id", "key"):
         if len({r[field] for r in rows}) != len(rows):

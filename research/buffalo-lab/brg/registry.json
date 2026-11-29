@@ -282,7 +282,7 @@
     },
     {
       "id": "BRG-07",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         99,
@@ -294,64 +294,199 @@
         105
       ],
       "invariant": "Run/model/revision pair and cache lease remain bound.",
-      "scope": "Strict cache and comparative feedback.",
+      "scope": "Current controlled C1 evidence client, session-bound cache, ordered comparison and paired recovery; exact stored-byte reference loader.",
       "sources": [
         "agent/tools/builtin/c1ParityCache.js",
         "agent/tools/builtin/c1ParityComparison.js",
         "agent/tools/builtin/c1ParityComparativeFeedback.js",
-        "research/buffalo-lab/c1-parity/parity.test.mjs"
+        "research/buffalo-lab/c1-parity/parity.test.mjs",
+        "research/buffalo-lab/c1-parity/evidence-client.mjs",
+        "agent/tools/builtin/c1ParityDemand.js",
+        "agent/tools/builtin/discussModelWithSeldon.js",
+        "agent/tools/builtin/generateLtmNarrative.js",
+        "agent/tools/builtin/discussModelAcrossRuns.js",
+        "agent/tools/builtin/clientInteractionTools.js",
+        "utilities/LLMWrapper.js",
+        "research/buffalo-lab/c1-parity/intervention-reference.mjs",
+        "infra/full-runtime/provider-wire.mjs",
+        "infra/full-runtime/project-runs.mjs",
+        "infra/full-runtime/run-narrative.mjs",
+        "research/buffalo-lab/brg/scientific-probes.test.mjs",
+        "research/buffalo-lab/c1-parity/evidence-client.test.mjs",
+        "research/buffalo-lab/c1-parity/cache-bound.test.mjs",
+        "research/buffalo-lab/c1-parity/cache-demand.test.mjs",
+        "research/buffalo-lab/c1-parity/comparison-bound.test.mjs",
+        "research/buffalo-lab/c1-parity/comparative-feedback.test.mjs",
+        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs",
+        "infra/full-runtime/run-narrative.test.mjs"
       ],
       "oracles": [
         "loadBoundCache",
         "validatePairData",
-        "recoverComparativeFeedback"
+        "recoverComparativeFeedback",
+        "recordCache",
+        "comparisonManifest",
+        "loadComparisonCache",
+        "createEvidenceClient",
+        "recoverBoundFeedback",
+        "loadInterventionReference"
       ],
       "positive_controls": [
-        "matching lease and pair"
+        "registered file and session",
+        "ordered matching run pair",
+        "single bounded correlated recovery",
+        "exact immutable bytes"
       ],
       "negative_controls": [
-        "foreign ID",
-        "stale cache",
-        "reversed pair"
+        "foreign ID or session",
+        "reversed pair",
+        "stale valid-shaped payload",
+        "model or context drift during await",
+        "omitted or changed columns",
+        "detached receipt"
       ],
-      "gap": "Map complete regression set before promotion.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "Controlled clients and stored-byte tests, not independent attestation against a dishonest client or a new live WS run.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/evidence-client.test.mjs",
+          "names": [
+            "successive requests retain prior columns on identical sample indices",
+            "wrong or implicit run, unknown variable, changed resolution/model and alias collision fail without cache mutation",
+            "source identity and exact payload checks fail closed",
+            "overlapping requests cannot overwrite columns or establish a different first grid",
+            "failed in-flight request releases guard without committing columns",
+            "model or source changes during await do not commit stale evidence"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/cache-bound.test.mjs",
+          "names": [
+            "bound cache uses registered file, not lexically latest file",
+            "unregistered, invalidated, changed model or modified file fails closed",
+            "bad provenance, wrong behavior run, invalid grid and invalid columns cannot register",
+            "lease rejects overlap and releases after exit",
+            "both actual handlers reject mismatched or missing cache before any engine call"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/cache-demand.test.mjs",
+          "names": [
+            "synchronous reply is correlated, recorded and not retried on a cache hit",
+            "wrong run, model change, send failure and timeout leave no registered feedback",
+            "real Seldon handler holds lease across engine await and bounded feedback recovery",
+            "model edit during first engine call consumes one controlled call but discards output and does not recover"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/comparison-bound.test.mjs",
+          "names": [
+            "ordered pair preserves each historical model, exact payload and current ID",
+            "reject incompatible settings, missing columns, divergent grid and modified payload",
+            "model/context drift and invalidated receipt cannot be consumed",
+            "real comparison handler denies reversed pair or wrong current before engine or client",
+            "manifest allowlist, byte cap, distinct revisions and both model schemas fail closed",
+            "comparison acquisition rejects wrong variables or sampling before client request",
+            "real ILE handler ignores planted feedback and planner metadata, preserves literal dollar sequences and feedback-needed flag without retry",
+            "comparison lease holds during motor await; model drift discards one spent invocation"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/comparative-feedback.test.mjs",
+          "names": [
+            "exact ordered native feedback documents remain separate even with identical loop IDs",
+            "pair feedback rejects reversed or missing documents and every identity mismatch",
+            "score mutation, dangling period, cross-partition reference and different grids fail",
+            "invalid valid flag, oversized document, duplicate loop, out-of-range period and score are rejected even with refreshed client hashes",
+            "comparative manifest must pin two document digests",
+            "real ILE does not recover when unnecessary; at most one recovery and two engine calls per invocation",
+            "bounded recovery handles timeout, stalled send after reply, send failure, client rejection and late reply",
+            "real handler rejects wrong order, copied identity and payload with zero retry and clears pending",
+            "real handler holds lease during feedback wait and rejects model or context drift without retry",
+            "model and context drift during second engine call discards output without additional acquisition"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/intervention-reference.test.mjs",
+          "names": [
+            "reference loader binds exact stored bytes, rejects tamper and retains originals separately"
+          ]
+        },
+        {
+          "path": "infra/full-runtime/run-narrative.test.mjs",
+          "names": [
+            "a detached feedback receipt from another run or trajectory cannot trigger inference"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/scientific-probes.test.mjs",
+          "names": [
+            "BRG-07 valid registered cache and independent session",
+            "BRG-07 shape-valid changed cache is rejected"
+          ]
+        }
+      ]
     },
     {
       "id": "BRG-08",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         106,
         107
       ],
       "invariant": "Directed cycle rotation and identical score denominators required.",
-      "scope": "Native reference on saved grid.",
+      "scope": "Directed cycles and equal member-set denominators on saved full grid; existing reference projector and comparator only.",
       "sources": [
         "research/buffalo-lab/c1-parity/intervention-reference.mjs",
-        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs"
+        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs",
+        "research/buffalo-lab/brg/scientific-probes.test.mjs",
+        "infra/full-runtime/dominance-evidence.mjs",
+        "infra/full-runtime/project-runs.mjs",
+        "infra/full-runtime/run-narrative.mjs",
+        "agent/tools/builtin/c1ParityComparison.js"
       ],
       "oracles": [
         "cycleKey",
-        "compareNativeRecords"
+        "compareNativeRecords",
+        "projectNativeRecord"
       ],
       "positive_controls": [
-        "rotation and identical group"
+        "cycle rotation",
+        "renamed IDs and partitions with identical members",
+        "matched amplitude vs relative score"
       ],
       "negative_controls": [
         "reversed cycle",
-        "changed denominator"
+        "removed cycle",
+        "shared cycle in changed denominator",
+        "uncontrolled model change"
       ],
-      "gap": "No equivalence to all Stella outputs.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "No equivalence to all Stella outputs, new simulation, absolute effect, or real-world causal identification.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/intervention-reference.test.mjs",
+          "names": [
+            "directed cycle rotation is invariant; reversal, delimiter and repeated vertex not conflated",
+            "exact full-grid reference separates amplitude change from unchanged relative scores and dominance despite ID/partition renaming",
+            "group changes never produce relative-score deltas across different denominators"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/scientific-probes.test.mjs",
+          "names": [
+            "BRG-08 identical member set survives partition rename",
+            "BRG-08 shared cycle is not a shared denominator"
+          ]
+        }
+      ]
     },
     {
       "id": "BRG-09",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         98,
@@ -359,26 +494,75 @@
         107
       ],
       "invariant": "Inactivity, missing score, sign and dominance are distinct.",
-      "scope": "Native saved-grid evidence; historical F1–F3/P0 pending mapping.",
+      "scope": "Native PySimlin 0.8.5 saved-grid selection, whole-model score majority checks, F1–F3 factual checker and eight archived runs; structured claims only.",
       "sources": [
         "infra/full-runtime/dominance-evidence.mjs",
-        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs"
+        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs",
+        "research/buffalo-lab/brg/scientific-probes.test.mjs",
+        "infra/full-runtime/ltm-fidelity.mjs",
+        "infra/full-runtime/ltm-fidelity-baseline.mjs",
+        "infra/full-runtime/evidence/ltm-fidelity/annotations.mjs",
+        "infra/full-runtime/evidence/ltm-fidelity/corpus.json.gz",
+        "infra/full-runtime/run-narrative.mjs",
+        "infra/full-runtime/run-narrative.test.mjs",
+        "infra/full-runtime/ltm-fidelity.test.mjs"
       ],
       "oracles": [
         "nativeSelection",
-        "assessDominance"
+        "assessDominance",
+        "computeLtmFacts",
+        "checkLtmClaim",
+        "fidelityBaseline",
+        "projectNativeRecord"
       ],
       "positive_controls": [
-        "valid comparable group"
+        "observed zero",
+        "valid normalized native coalition",
+        "native tie policy separate from whole-model half-threshold",
+        "archived factual annotations"
       ],
       "negative_controls": [
-        "missing group",
-        "invalid partition"
+        "missing score",
+        "unnormalized mass",
+        "mixed signs or nonminimal majority",
+        "false B1 period",
+        "invalid partition or grid"
       ],
-      "gap": "Map historical P0 and linter separately.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "P0 #98 inventory not in current tree and not executed here; no free-prose or universal LTM/Stella semantic certification; no solver reruns.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/intervention-reference.test.mjs",
+          "names": [
+            "full-grid projection rejects non-normalized scores, invalid partitions, overlapping periods and corrupt sample projection",
+            "null partitions are separate singleton groups; inactive samples retained"
+          ]
+        },
+        {
+          "path": "infra/full-runtime/run-narrative.test.mjs",
+          "names": [
+            "accepts joint dominance, rejects ambiguous IDs, unknown loops and misaligned evidence",
+            "a structurally valid essay can reverse Bass dominance; only score-derived facts are supported",
+            "joint dominance requires a same-sign minimal majority; incomplete, tied and set-relative evidence stays unverified"
+          ]
+        },
+        {
+          "path": "infra/full-runtime/ltm-fidelity.test.mjs",
+          "names": [
+            "eight historical runs retain two independently annotated output surfaces",
+            "reconstructed coalitions agree with the archived accepted feedback at every saved sample",
+            "ties, missing scores, inactive cycles, ambiguous times and unsupported interpretations"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/scientific-probes.test.mjs",
+          "names": [
+            "BRG-09 native zero and normalized coalition controls",
+            "BRG-09 missing score is not inactive"
+          ]
+        }
+      ]
     },
     {
       "id": "BRG-10",
@@ -474,5 +658,5 @@
       "tests": []
     }
   ],
-  "catalog_version": 2
+  "catalog_version": 3
 }

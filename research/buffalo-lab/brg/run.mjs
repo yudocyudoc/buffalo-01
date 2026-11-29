@@ -16,7 +16,7 @@ if(!/^[0-9a-f]{40}$/.test(opts['--head']??'')||!opts['--report']||!['quick','dee
 const out=resolve(opts['--report']),outParent=realpathSync(dirname(out));
 function within(base,p){const rel=relative(base,p);return rel===''||(!rel.startsWith('..'+(process.platform==='win32'?'\\':'/'))&&rel!=='..'&&!isAbsolute(rel));}
 if(within(root,join(outParent, out.split(/[\\/]/).at(-1))))throw Error('BRG_REPORT_MUST_BE_OUTSIDE_TREE');
-const started=Date.now(),report={schema_version:1,run_id:randomUUID(),profile:opts['--profile']??'quick',requested_head:opts['--head'],head_sha:null,tree_sha:null,dirty:null,environment:{node:process.version,os:platform(),release:release(),arch:arch()},catalog_sha256:null,sources:{},rules:[],preflight:[],mutations:[],limits:{provider:'not_configured',commercial_calls:'not_measured_no_provider_path',simulation:'not_invoked_by_selected_tests',scope:'synthetic contract tests only'}};
+const started=Date.now(),report={schema_version:1,run_id:randomUUID(),profile:opts['--profile']??'quick',requested_head:opts['--head'],head_sha:null,tree_sha:null,dirty:null,environment:{node:process.version,os:platform(),release:release(),arch:arch()},catalog_sha256:null,sources:{},rules:[],preflight:[],mutations:[],limits:{provider:'not_configured',commercial_calls:'not_measured_no_provider_path',simulation:'not_invoked_by_selected_tests',scope:'controlled contract tests and read-only historical evidence; no free-prose adjudication'}};
 let artifactDir=null;const env={PATH:process.env.PATH??'',HOME:tmpdir(),LANG:'C',CI:'true',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'};
 const git=(...a)=>execFileSync('git',['-C',root,...a],{encoding:'utf8',env,timeout:15000}).trim();
 function safe(base,p){const full=resolve(base,p);if(!within(base,full)||realpathSync(full)!==full||!lstatSync(full).isFile())throw Error('BRG_UNSAFE_SOURCE:'+p);return full;}
@@ -35,11 +35,28 @@ function execute(base,group){
  const status=r.error||r.signal||!complete?'ERROR':r.status===0&&cases.every(c=>c.observed==='PASS')?'PASS':r.status===1&&failures.length&&failures.every(n=>cases.some(c=>c.name===n&&c.observed==='FAIL'))?'FAIL':'ERROR';
  return {path:group.path,command:[process.execPath,...command],exit_code:r.status,signal:r.signal,error:r.error?.message??null,duration_ms:Date.now()-t,status,cases,failures,stdout,stderr};
 }
+// Bind a semantic witness to the designated failing TAP block, not arbitrary
+// output from another control. Accept only the exact known AssertionError
+// operator and first-line diagnostic. Syntax/import/infrastructure failures
+// and arbitrary errors cannot kill a mutant.
+function hasWitness(execution,m){
+ const lines=execution.stdout.split('\n'),index=lines.findIndex(l=>/^not ok \d+ - /.test(l)&&l.replace(/^not ok \d+ - /,'')===m.failure);
+ if(index<0)return false;
+ const end=lines.findIndex((l,i)=>i>index&&l==='  ...');
+ if(end<0)return false;
+ const block=lines.slice(index,end+1);
+ if(!block.includes("  code: 'ERR_ASSERTION'")||!block.includes("  operator: '"+(m.operator??'throws')+"'")||!block.includes("  failureType: 'testCodeFailure'"))return false;
+ if(m.witness_type==='assertion_message'){
+  const i=block.indexOf('  error: |-');
+  return (i>=0&&block[i+1]==='    '+m.witness)||block.includes("  error: '"+m.witness+"'");
+ }
+ return block.includes("  error: 'Missing expected "+(m.operator==='rejects'?'rejection':'exception')+": "+m.witness+"'");
+}
 let catalog;
 try{
  catalog=JSON.parse(load(brg+'registry.json'));
- report.catalog_sha256=hashPath(brg+'registry.json');
- check('catalog',()=>{assert.equal(catalog.schema_version,1);assert.equal(catalog.rules.length,12);assert.deepEqual(catalog.rules.map(r=>r.id),Array.from({length:12},(_,i)=>'BRG-'+String(i+1).padStart(2,'0')));assert.equal(catalog.catalog_version,2);assert.deepEqual(catalog.rules.filter(r=>r.integration==='executable').map(r=>r.id),['BRG-01','BRG-02','BRG-03','BRG-04','BRG-05','BRG-06']);for(const r of catalog.rules){assert(r.scope&&r.oracles.length&&r.positive_controls.length&&r.negative_controls.length&&r.sources.length);if(r.integration==='executable')assert(r.tests.length);}return catalog.rules.length;});
+ report.catalog_sha256=hashPath(brg+'registry.json');report.catalog_version=catalog.catalog_version;
+ check('catalog',()=>{assert.equal(catalog.schema_version,1);assert.equal(catalog.rules.length,12);assert.deepEqual(catalog.rules.map(r=>r.id),Array.from({length:12},(_,i)=>'BRG-'+String(i+1).padStart(2,'0')));assert.equal(catalog.catalog_version,3);assert.deepEqual(catalog.rules.filter(r=>r.integration==='executable').map(r=>r.id),['BRG-01','BRG-02','BRG-03','BRG-04','BRG-05','BRG-06','BRG-07','BRG-08','BRG-09']);for(const r of catalog.rules){assert(r.scope&&r.oracles.length&&r.positive_controls.length&&r.negative_controls.length&&r.sources.length);if(r.integration==='executable')assert(r.tests.length);}return catalog.rules.length;});
  check('identity',()=>{report.head_sha=git('rev-parse','HEAD');report.tree_sha=git('rev-parse','HEAD^{tree}');report.dirty=git('status','--porcelain','--untracked-files=all')!=='';assert.equal(report.head_sha,report.requested_head);assert.equal(report.dirty,false);return report.tree_sha;});
  check('profile',()=>{if(report.profile==='deep'){assert(opts['--artifact-dir'],'deep requires --artifact-dir');artifactDir=realpathSync(opts['--artifact-dir']);assert(!within(root,artifactDir),'artifact dir must be external');}else assert(!opts['--artifact-dir'],'quick does not consume artifacts');return report.profile;});
  if(report.profile==='deep')check('archives',()=>{const pins=JSON.parse(load(brg+'artifacts.json'));assert.deepEqual(pins.map(p=>p.file),['plan.zip','A.zip','E.zip','guarded-ws.zip']);report.artifacts=[];for(const p of pins){const path=safe(artifactDir,p.file);const observed=sha(readFileSync(path));report.artifacts.push({...p,observed_sha256:observed});assert.equal(observed,p.sha256,'BRG_ARCHIVE_HASH:'+p.file);}return report.artifacts.length;});
@@ -92,7 +109,7 @@ try{
    result.execution=execute(dir,group);
    const e=result.execution;
    if(e.status==='PASS'){result.status='SURVIVED';result.reason='all named controls still pass';}
-   else if(e.status==='FAIL'&&e.failures.length===1&&e.failures[0]===m.failure&&e.cases.filter(c=>c.name!==m.failure).every(c=>c.observed==='PASS')&&e.stdout.includes("error: 'Missing expected "+(m.operator==='rejects'?'rejection':'exception')+": "+m.witness+"'")&&e.stdout.includes("code: 'ERR_ASSERTION'")&&e.stdout.includes("operator: '"+(m.operator??'throws')+"'")){
+   else if(e.status==='FAIL'&&e.failures.length===1&&e.failures[0]===m.failure&&e.cases.filter(c=>c.name!==m.failure).every(c=>c.observed==='PASS')&&hasWitness(e,m)){
     result.status='KILLED';result.reason='designated negative control failed with expected assertion witness; other controls passed';
    }else{result.status='BLOCKED';result.reason='unexpected failure or missing semantic witness';}
   }catch(e){result.status='BLOCKED';result.reason=String(e.message);}
@@ -104,7 +121,7 @@ finally{
  report.counts=Object.fromEntries(['PASS','FAIL','BLOCKED','NOT_APPLICABLE','ERROR','UNVERIFIED'].map(s=>[s,report.rules.filter(r=>r.status===s).length]));
  report.mutation_counts=Object.fromEntries(['KILLED','SURVIVED','INVALID','BLOCKED'].map(s=>[s,report.mutations.filter(m=>m.status===s).length]));
  report.duration_ms=Date.now()-started;
- report.status=!report.fatal&&!checks.length&&report.counts.PASS===(report.profile==='deep'?6:3)&&report.mutations.length===(report.profile==='deep'?4:3)&&report.mutations.every(m=>m.status==='KILLED')?'PASS':'NOT_PASSED';
+ report.status=!report.fatal&&!checks.length&&report.counts.PASS===(report.profile==='deep'?9:6)&&report.mutations.length===(report.profile==='deep'?7:3)&&report.mutations.every(m=>m.status==='KILLED')?'PASS':'NOT_PASSED';
  // Exclusive creation prevents replacing a prior report or following an existing symlink.
  writeFileSync(out,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
  console.log('BRG_RESULT '+JSON.stringify({profile:report.profile,status:report.status,counts:report.counts,mutations:report.mutation_counts,duration_ms:report.duration_ms}));

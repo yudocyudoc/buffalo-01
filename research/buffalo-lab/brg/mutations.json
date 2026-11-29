@@ -44,5 +44,45 @@
     "failure": "BRG-04 synchronous deadline rejects and retains reservation",
     "witness": "BRG_MUTATION_WITNESS_DEADLINE",
     "operator": "rejects"
+  },
+  {
+    "rule": "BRG-07",
+    "id": "accept-changed-cache-payload",
+    "source": "agent/tools/builtin/c1ParityCache.js",
+    "probe": "research/buffalo-lab/brg/scientific-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "require(hash(data)===r.payloadHash,'C1_CACHE_PAYLOAD_CHANGED');",
+    "replacement": "/* BRG: skip bound payload hash */",
+    "failure": "BRG-07 shape-valid changed cache is rejected",
+    "witness": "BRG_MUTATION_WITNESS_CACHE_PAYLOAD"
+  },
+  {
+    "rule": "BRG-08",
+    "id": "compare-overlapping-denominators",
+    "source": "research/buffalo-lab/c1-parity/intervention-reference.mjs",
+    "probe": "research/buffalo-lab/brg/scientific-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "const h=b.groupMap.get(signature);",
+    "replacement": "const h=b.groupMap.get(signature)??[...b.groupMap.values()].find(h=>g.members.every(k=>h.members.includes(k)));",
+    "failure": "BRG-08 shared cycle is not a shared denominator",
+    "witness": "BRG_MUTATION_WITNESS_DENOMINATOR",
+    "operator": "strictEqual",
+    "witness_type": "assertion_message"
+  },
+  {
+    "rule": "BRG-09",
+    "id": "coerce-missing-score-to-inactive",
+    "source": "infra/full-runtime/dominance-evidence.mjs",
+    "probe": "research/buffalo-lab/brg/scientific-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "if (ranked.some(l => !Number.isFinite(l.score))) return null;",
+    "replacement": "if (ranked.some(l => !Number.isFinite(l.score))) return [];",
+    "failure": "BRG-09 missing score is not inactive",
+    "witness": "BRG_MUTATION_WITNESS_MISSING_SCORE",
+    "operator": "strictEqual",
+    "witness_type": "assertion_message"
   }
 ]

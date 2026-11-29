@@ -24,6 +24,7 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
     case 'session_created':
      check(stage==='created'&&/^sess_[a-f0-9]{32}$/.test(m.sessionId),'EXPECTED_SESSION');
      id=m.sessionId;stage='initializing';
+     if(scenario?.onSessionCreated)await scenario.onSessionCreated(id);
      send('initialize_session',{authenticationKey:key,clientProduct:'SD-AI integration',clientVersion:'1.0',clientId:'full-runtime-test',mode,model,tools:[],...(scenario?.capabilities??{}),...(historicalMessages?{historicalMessages}:{})});break;
     case 'session_ready':{
      check(stage==='initializing','EXPECTED_READY');

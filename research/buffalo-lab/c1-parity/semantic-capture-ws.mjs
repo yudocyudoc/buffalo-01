@@ -7,7 +7,7 @@ import {LLMWrapper} from '../../../utilities/LLMWrapper.js';
 import {SOURCE,CONTRACT,prepareAcceptedCase,matchedSingleCallWires,blindPacket,verifyCaptureReceipt} from './semantic-packets.mjs';
 const schema=LLMWrapper.prototype.generateSeldonResponseSchema(true).toJSONSchema();
 const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
-export async function exerciseSemanticCapture(request,key,useProvider,file,sourcePath,caseId,{receiptOffset=0,marker='CONTROLLED_NESTED_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',final='CONTROLLED_FINAL_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',onToolCompleted=()=>{},feedbackVariant='resolved',guardedVariant=false,actionIds=['capture-1','capture-2','capture-3']}={}){
+export async function exerciseSemanticCapture(request,key,useProvider,file,sourcePath,caseId,{receiptOffset=0,marker='CONTROLLED_NESTED_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',final='CONTROLLED_FINAL_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',onToolCompleted=()=>{},feedbackVariant='resolved',guardedVariant=false,actionIds=['capture-1','capture-2','capture-3'],onSessionCreated=()=>{}}={}){
  assert.equal(actionIds.length,3);assert.equal(new Set(actionIds).size,3);
  assert(['no-demand','resolved','unresolved'].includes(feedbackVariant),'FEEDBACK_VARIANT');
  const demands=feedbackVariant!=='no-demand',expectedNested=demands?2:1,expectedCalls=4+expectedNested,latestFlag=feedbackVariant==='unresolved';
@@ -42,7 +42,7 @@ export async function exerciseSemanticCapture(request,key,useProvider,file,sourc
    call.response=response;save();return response;
   });
   const result=await session({key,mode:'sfd',agent:'merlin',edit:true,deadline:Date.now()+180000,model:b.model,scenario:{
-   readOnly:true,message:p.question,capabilities:{context:{c1Comparison:p.manifest}},
+   readOnly:true,message:p.question,onSessionCreated,capabilities:{context:{c1Comparison:p.manifest}},
    async clientRequest(m,current){
     assert.deepEqual(current,b.model);report.requests.push(m);save();
     if(m.type==='get_run_info')return {runs:p.selected.map(s=>({id:s.id,name:'Simlin revision '+s.run.revision,variables:Object.keys(s.run.series).filter(k=>k!=='time')}))};

@@ -118,7 +118,7 @@ export class FixtureDispatchGuard{
     if(seq===5)assert.equal(templates.length,expected==='engine'?6:5,'FROZEN_VARIANT_LENGTH_MISMATCH');
     const template=templates[seq-1];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
     if(nested){assert.deepEqual(bound,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');linked={status:'FROZEN_ENGINE_WIRE_MATCH',wire_sha256:requestHash};}
-    else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:this.#dynamicPlannerIds?'DYNAMIC_PLANNER_WIRE_MATCH':'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...(this.#dynamicPlannerIds?verifyDynamicPlannerWire(bound,template.wire,prior,history.events):verifyFrozenPlannerWire(bound,template.wire,history.events))};}
+    else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:this.#dynamicPlannerIds?'DYNAMIC_PLANNER_WIRE_MATCH':'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...(this.#dynamicPlannerIds?verifyDynamicPlannerWire(bound,template.wire,prior,history.events,history.sessionId):verifyFrozenPlannerWire(bound,template.wire,history.events))};}
    }
    const totals=this.#db.prepare('SELECT count(*) n,coalesce(sum(coalesce(charged,reserved)),0) spend FROM attempts').get(),reserve=cap(bound);
    assert(totals.n<this.#auth.max_calls,'CALL_CAP');assert(totals.spend+reserve<=this.#auth.budget_nano_usd,'BUDGET_CAP');

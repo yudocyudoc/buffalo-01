@@ -17,6 +17,7 @@ jobs:
           - {scenario: dynamic-resolved, variant: resolved}
           - {scenario: dynamic-unresolved, variant: unresolved}
           - {scenario: foreign-history, variant: resolved, fault: foreign-history}
+          - {scenario: foreign-all, variant: resolved, fault: foreign-all}
           - {scenario: wrong-action, variant: resolved, fault: wrong-action}
           - {scenario: binding-exception, variant: resolved, fault: binding-exception}
     steps:

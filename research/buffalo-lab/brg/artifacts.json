@@ -1,0 +1,26 @@
+[
+  {
+    "file": "plan.zip",
+    "artifact_id": 15282040149,
+    "sha256": "b1bf12f78993c3374eaa54cd26c8a202d3adb776fbd0298c945e7e02519cb1cf",
+    "origin": "PR109 CI 46190900628"
+  },
+  {
+    "file": "A.zip",
+    "artifact_id": 15277399617,
+    "sha256": "4fedfedfeae839de8f8c4f44ed50c75f6051dec1e6866a41ef322433b138020a",
+    "origin": "PR108 CI 46182918429"
+  },
+  {
+    "file": "E.zip",
+    "artifact_id": 15278980085,
+    "sha256": "95f47e11111288ccb2905bd01894bb0904fd23fd1b64ff41302cb6fd3e4f2223",
+    "origin": "PR108 CI 46182918429"
+  },
+  {
+    "file": "guarded-ws.zip",
+    "artifact_id": 15287372436,
+    "sha256": "4100db72ccdd21b8ad1e4e17adf97ddcf2dc527d22f40961ada9f57cedb7fcad",
+    "origin": "PR111 CI 46205268909 HEAD fca55594fd4bfc92062cd6633d90b56465eed09e"
+  }
+]

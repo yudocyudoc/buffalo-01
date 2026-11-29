@@ -5,7 +5,10 @@
     "anchor": "assert.equal(receipt.request_sha256,rawHash,'ENGINE_RECEIPT_HASH_MISMATCH');",
     "replacement": "/* BRG: omitted engine request digest check */",
     "failure": "BRG-01 engine digest required",
-    "witness": "BRG_MUTATION_WITNESS_DIGEST"
+    "witness": "BRG_MUTATION_WITNESS_DIGEST",
+    "source": "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+    "probe": "research/buffalo-lab/brg/probes.test.mjs",
+    "occurrences": 1
   },
   {
     "rule": "BRG-02",
@@ -13,7 +16,10 @@
     "anchor": "assert(matching[0].index>previous,'PRIOR_ACTION_ORDER');",
     "replacement": "/* BRG: omitted prior action ordering */",
     "failure": "BRG-02 ordered pairs required",
-    "witness": "BRG_MUTATION_WITNESS_ORDER"
+    "witness": "BRG_MUTATION_WITNESS_ORDER",
+    "source": "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+    "probe": "research/buffalo-lab/brg/probes.test.mjs",
+    "occurrences": 1
   },
   {
     "rule": "BRG-03",
@@ -21,6 +27,22 @@
     "anchor": "assert.deepEqual(data,{textContent:text,feedbackInformationRequired:parsed.feedbackInformationRequired},'NESTED_OUTPUT_OR_FLAG_CHANGED');",
     "replacement": "assert(typeof data.textContent==='string' && data.textContent.includes(text) && data.feedbackInformationRequired===parsed.feedbackInformationRequired,'NESTED_OUTPUT_OR_FLAG_CHANGED');",
     "failure": "BRG-03 exact latest text required",
-    "witness": "BRG_MUTATION_WITNESS_TEXT"
+    "witness": "BRG_MUTATION_WITNESS_TEXT",
+    "source": "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+    "probe": "research/buffalo-lab/brg/probes.test.mjs",
+    "occurrences": 1
+  },
+  {
+    "rule": "BRG-04",
+    "id": "remove-both-monotonic-deadline-checks",
+    "source": "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+    "probe": "research/buffalo-lab/brg/guard-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 2,
+    "anchor": "assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');",
+    "replacement": "/* BRG: removed monotonic deadline check; timer alone remains */",
+    "failure": "BRG-04 synchronous deadline rejects and retains reservation",
+    "witness": "BRG_MUTATION_WITNESS_DEADLINE",
+    "operator": "rejects"
   }
 ]

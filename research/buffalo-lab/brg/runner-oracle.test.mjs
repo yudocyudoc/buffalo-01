@@ -9,7 +9,7 @@ const group=names=>({path:'research/buffalo-lab/brg/fixture.test.mjs',names});
 function actual(body,pattern='.*'){
  const dir=mkdtempSync(join(tmpdir(),'brg-meta-'));
  try{const p=join(dir,'fixture.test.mjs');writeFileSync(p,"import test from 'node:test';import assert from 'node:assert/strict';\n"+body);
- return spawnSync(process.execPath,['--test','--test-reporter=tap','--test-name-pattern='+pattern,p],{encoding:'utf8',timeout:10000});}
+ return spawnSync(process.execPath,['--test','--test-reporter=tap','--test-name-pattern='+pattern,p],{encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH??'',HOME:tmpdir(),LANG:'C',CI:'true'}});}
  finally{rmSync(dir,{recursive:true,force:true});}
 }
 test('BRG meta empty selection rejected even with zero exit and skipped file',()=>{
@@ -44,6 +44,7 @@ test('BRG meta exact failure and witness, not a different test or infrastructure
 });
 test('BRG meta inconsistent TAP counts and duplicated results cannot pass',()=>{
  const r=actual("test('positive',()=>{});");
+ assert.equal(classifySelection(group(['positive']),r).status,'PASS');
  for(const stdout of [r.stdout.replace('# pass 1','# pass 0'),r.stdout.replace('# skipped 0','# skipped 1'),r.stdout.replace('1..1','1..0'),r.stdout.replace('ok 1 - positive','ok 1 - positive\nok 2 - positive')]){
   assert.equal(classifySelection(group(['positive']),{...r,stdout}).status,'ERROR');
  }

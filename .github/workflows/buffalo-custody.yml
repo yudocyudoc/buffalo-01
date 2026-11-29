@@ -32,9 +32,9 @@ jobs:
           python -B research/buffalo-lab/custody/custody.py stage --directory "$RUNNER_TEMP/custody-stage"
           python -B research/buffalo-lab/custody/custody.py verify --directory "$RUNNER_TEMP/custody-stage"
   publish:
-    # Never expose R2 credentials to pull_request jobs. Explicit opt-in and a
-    # protected environment on the exact trusted migration branch are required.
-    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name != 'pull_request' && github.ref == 'refs/heads/research/buffalo-custody' && vars.BUFFALO_CUSTODY_ENABLED == 'true'
+    # Explicit user-authorized one-time push, protected environment, no PR secrets.
+    # The exact commit message gate prevents ordinary subsequent pushes from publishing.
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody' && github.event.head_commit.message == 'Run authorized one-time Buffalo S3 custody migration'
     needs: verify
     environment: buffalo-custody
     runs-on: ubuntu-latest

@@ -161,7 +161,7 @@ export class FixtureDispatchGuard{
    return {id,seq,plannerStep,reserve,linked,latestNestedFlag:latestNested?.feedbackInformationRequired??null};
   });
   }catch(e){
-   if(this.#templates)this.#tx(()=>{this.#db.prepare('INSERT INTO preflight_rejections(slot,kind,request,request_sha,error,at) VALUES(?,?,?,?,?,?)').run(String(slotId),String(kind),request??null,requestHash??null,String(e.message??e),new Date().toISOString());this.#db.prepare("UPDATE slots SET status='PRE_DISPATCH_REJECTED' WHERE id=? AND status='PENDING'").run(String(slotId));this.#halt('PRE_DISPATCH_REJECTED');});
+   if(this.#templates)this.#tx(()=>{this.#db.prepare('INSERT INTO preflight_rejections(slot,kind,request,request_sha,error,at) VALUES(?,?,?,?,?,?)').run(String(slotId),String(kind),request??null,requestHash??null,String(e.message??e),new Date().toISOString());if(!this.#requireSessionSeal||(!this.#db.prepare("SELECT halted FROM meta WHERE id=1").get().halted&&!String(e.message??e).includes("PREVIOUS_SESSION_UNSEALED")))this.#db.prepare("UPDATE slots SET status='PRE_DISPATCH_REJECTED' WHERE id=? AND status='PENDING'").run(String(slotId));this.#halt('PRE_DISPATCH_REJECTED');});
    throw e;
   }
   this.#active=true;

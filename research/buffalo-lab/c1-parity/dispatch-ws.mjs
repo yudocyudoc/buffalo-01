@@ -93,7 +93,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
       const reason=reserved?'WS_DISCONNECTED_RESERVED':missing?'SESSION_VERIFICATION_FAILED':'WS_DISCONNECTED_SETTLED',n=reserved?4:guidedCount;
       assert.equal(snap.halted,reason);assert.equal(snap.attempts.length,n);assert.equal(fixtureCalls,n);assert.equal(sessionCompleted,missing);
       if(!missing){assert.equal(closedCode,1006);assert.match(String(e.message??e),/WS_INCOMPLETE|WS_ERROR/);}else{assert(receiptLoss);assert.equal(receiptLoss.delivered_status,404);assert.match(String(e.message??e),/404 !== 200/);}
-      assert.deepEqual(snap.session_seals,[{slot:row.id,session:observedSessionId,status:'FAILED',reason}]);
+      assert.deepEqual(snap.session_seals.map(x=>({...x})),[{slot:row.id,session:observedSessionId,status:'FAILED',reason}]);
       assert(snap.attempts.slice(0,reserved?n-1:n).every(a=>a.status==='RETURNED'&&a.charged!==null));
       if(reserved){const last=snap.attempts.at(-1);assert.equal(last.status,'FAILED_OR_AMBIGUOUS');assert.equal(last.charged,null);assert(last.reserved>0);assert(last.response&&last.response_sha);assert.match(last.error,/HALTED_DURING_DISPATCH/);}
       assert.equal(snap.slots[0].status,reserved?'FAILED_OR_AMBIGUOUS':'RETURNED');
@@ -106,7 +106,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
       // Attempt the next scheduled direct arm against the halted guard.
       const next=ledger.rows[1];const before=guard.snapshot();let callbacks=0;
       await assert.rejects(guard.dispatch({slotId:next.id,kind:'engine',wire:cases[next.caseId].candidates[next.arm].wire},()=>{callbacks++;throw Error('UNEXPECTED_CALLBACK');}),/PILOT_HALTED/);
-      assert.equal(callbacks,0);const after=guard.snapshot();assert.deepEqual(after.attempts,before.attempts);assert.deepEqual(after.session_seals,before.session_seals);assert.equal(after.halted,reason);
+      assert.equal(callbacks,0);const after=guard.snapshot();assert.deepEqual(after.attempts,before.attempts);assert.deepEqual(after.session_seals,before.session_seals);assert.deepEqual(after.slots,before.slots);assert.equal(after.halted,reason);
       report.status='PASS';report.transport_evidence={fault,reason,session_error:String(e.message??e),sessionCompleted,closedCode,receiptLoss,bindingCalls,fixtureCalls,boundary,receipts,next_slot_callbacks:callbacks,prior_settled:reserved?n-1:n};save();
       console.log('G1_TRANSPORT_NEGATIVE_PASS '+JSON.stringify({fault,reason,sessionCompleted,closedCode,bindingCalls,fixtureCalls,attempts:n,slot_status:snap.slots[0].status,receipt_statuses:receipts.map(x=>x.status),next_slot_callbacks:callbacks,live_provider_calls:0}));return report;
      }

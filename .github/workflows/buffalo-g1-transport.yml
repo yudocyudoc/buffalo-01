@@ -37,6 +37,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs --test infra/full-runtime/gateway.test.mjs research/buffalo-lab/c1-parity/*.test.mjs
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/dispatch-faults.mjs "$RUNNER_TEMP/dispatch-input"
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/session-seal-probes.mjs "$RUNNER_TEMP/dispatch-input"
       - run: npm install --prefix "$RUNNER_TEMP/full-tools" --no-audit --no-fund miniflare@5.20261119.0-beta esbuild@0.28.2
       - uses: actions/setup-python@v5
         with:

@@ -54,7 +54,7 @@ export class FixtureDispatchGuard{
   this.#rows=verifyDisabledLedger(ledger);
   exact(authorization,fixtureAuthorization(authorization?.budget_nano_usd));
   this.#auth=structuredClone(authorization);this.#templates=structuredClone(templates);
-  if(templates!==null){assert.deepEqual(Object.keys(templates).sort(),['A','E']);for(const [caseId,calls] of Object.entries(templates)){assert.equal(calls.length,6);const row=this.#rows.find(r=>r.caseId===caseId&&r.arm==='merlin_guided');assert.equal(sha(calls[0].wire),row.route_template_sha256);}}
+  if(templates!==null){assert.deepEqual(Object.keys(templates).sort(),['A','E']);for(const [caseId,calls] of Object.entries(templates)){assert([5,6].includes(calls.length),'FROZEN_VARIANT_LENGTH');const row=this.#rows.find(r=>r.caseId===caseId&&r.arm==='merlin_guided');assert.equal(sha(calls[0].wire),row.route_template_sha256);}}
   this.#db=new DatabaseSync(path);
   this.#db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), auth TEXT NOT NULL, halted TEXT); CREATE TABLE IF NOT EXISTS slots (id TEXT PRIMARY KEY, status TEXT NOT NULL, result TEXT); CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, slot TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, request_sha TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER, started TEXT NOT NULL, ended TEXT, response TEXT, response_sha TEXT, error TEXT, UNIQUE(slot,seq)); CREATE TABLE IF NOT EXISTS guard_config (id INTEGER PRIMARY KEY CHECK(id=1), template_sha TEXT NOT NULL); CREATE TABLE IF NOT EXISTS preflight_rejections (id INTEGER PRIMARY KEY, slot TEXT NOT NULL, kind TEXT NOT NULL, request TEXT, request_sha TEXT, error TEXT NOT NULL, at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS attempt_history (attempt TEXT PRIMARY KEY, evidence TEXT NOT NULL);');
   this.#tx(()=>{
@@ -113,7 +113,9 @@ export class FixtureDispatchGuard{
    }
    let linked=null;
    if(guided&&this.#templates){
-    const template=this.#templates[row.caseId][seq-1];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
+    const templates=this.#templates[row.caseId];
+    if(seq===5)assert.equal(templates.length,expected==='engine'?6:5,'FROZEN_VARIANT_LENGTH_MISMATCH');
+    const template=templates[seq-1];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
     if(nested){assert.deepEqual(bound,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');linked={status:'FROZEN_ENGINE_WIRE_MATCH',wire_sha256:requestHash};}
     else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...verifyFrozenPlannerWire(bound,template.wire,history.events)};}
    }
@@ -122,7 +124,8 @@ export class FixtureDispatchGuard{
    const id=slotId+':'+seq;
    this.#db.prepare('INSERT INTO attempts(id,slot,seq,kind,status,request,request_sha,reserved,started) VALUES(?,?,?,?,?,?,?,?,?)').run(id,slotId,seq,kind,'RESERVED',request,requestHash,reserve,new Date().toISOString());
    if(linked)this.#db.prepare('INSERT INTO attempt_history VALUES(?,?)').run(id,json(linked));
-   return {id,seq,plannerStep,reserve,linked};
+   const latestNested=guided&&plannerStep===3?JSON.parse(JSON.parse(prior.filter(a=>a.kind==='engine').at(-1).response).choices[0].message.content):null;
+   return {id,seq,plannerStep,reserve,linked,latestNestedFlag:latestNested?.feedbackInformationRequired??null};
   });
   }catch(e){
    if(this.#templates)this.#tx(()=>{this.#db.prepare('INSERT INTO preflight_rejections(slot,kind,request,request_sha,error,at) VALUES(?,?,?,?,?,?)').run(String(slotId),String(kind),request??null,requestHash??null,String(e.message??e),new Date().toISOString());this.#db.prepare("UPDATE slots SET status='PRE_DISPATCH_REJECTED' WHERE id=? AND status='PENDING'").run(String(slotId));this.#halt('PRE_DISPATCH_REJECTED');});
@@ -145,7 +148,7 @@ export class FixtureDispatchGuard{
    this.#tx(()=>{
     assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'HALTED_DURING_DISPATCH');
     const updated=this.#db.prepare("UPDATE attempts SET status='RETURNED',charged=?,ended=?,response=?,response_sha=? WHERE id=? AND status='RESERVED'").run(cost,new Date().toISOString(),raw,hashText(raw),reservation.id);assert.equal(updated.changes,1);
-    if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??null,origin:'controlled_fixture'}),slotId);
+    if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??reservation.latestNestedFlag,origin:'controlled_fixture'}),slotId);
    });
    return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r,history:reservation.linked};
   }catch(e){

@@ -99,6 +99,10 @@ export function verifyCaptureReceipt(receipt,call,{nested,schema}){
  assert.equal(receipt.usage.completion_tokens,call.response.usage.completion_tokens);
  assert(receipt.predicates&&Object.keys(receipt.predicates).length>0&&Object.values(receipt.predicates).every(v=>v===true),'RECEIPT_PREDICATES');
  if(nested){
+  // The engine gateway records all three usage counts. Missing/null totals
+  // are not evidence of equality, even if absent on both sides.
+  assert(Number.isSafeInteger(call.response.usage.total_tokens)&&call.response.usage.total_tokens>=0,'ENGINE_RESPONSE_TOTAL_TOKENS_REQUIRED');
+  assert.equal(receipt.usage.total_tokens,call.response.usage.total_tokens,'ENGINE_RECEIPT_TOTAL_TOKENS_MISMATCH');
   assert.equal(receipt.channel,'original-engine');assert.equal(receipt.request_sha256,hash,'ENGINE_RECEIPT_HASH_MISMATCH');
   assert.equal(receipt.schema_sha256,createHash('sha256').update(JSON.stringify(schema)).digest('hex'));
   assert(typeof receipt.invocation_id==='string'&&receipt.invocation_id.length>0);

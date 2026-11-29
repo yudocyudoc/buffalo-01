@@ -38,10 +38,12 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/artifacts/15275418147/zip" > "$RUNNER_TEMP/dispatch-input/families.zip"
           gh api "repos/${{ github.repository }}/actions/artifacts/15277399617/zip" > "$RUNNER_TEMP/dispatch-input/A.zip"
           gh api "repos/${{ github.repository }}/actions/artifacts/15278980085/zip" > "$RUNNER_TEMP/dispatch-input/E.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15298375507/zip" > "$RUNNER_TEMP/dispatch-input/sol-progress-only.zip"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs --test infra/full-runtime/gateway.test.mjs infra/full-runtime/session-terminal.test.mjs research/buffalo-lab/c1-parity/*.test.mjs
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/dispatch-faults.mjs "$RUNNER_TEMP/dispatch-input"
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/session-seal-probes.mjs "$RUNNER_TEMP/dispatch-input"
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/receipt-total-probe.mjs "$RUNNER_TEMP/dispatch-input/sol-progress-only.zip"
       - run: npm install --prefix "$RUNNER_TEMP/full-tools" --no-audit --no-fund miniflare@5.20261119.0-beta esbuild@0.28.2
       - uses: actions/setup-python@v5
         with:

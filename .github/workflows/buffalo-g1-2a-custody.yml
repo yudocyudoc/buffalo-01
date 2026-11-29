@@ -1,0 +1,52 @@
+name: Buffalo G1.2a pinned controlled evidence custody
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preserve:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody' && github.event.head_commit.message == 'Preserve G1.2a controlled boundary archive sets'
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Custody contract tests without credentials
+        run: python -B -m unittest discover -s research/buffalo-lab/custody -p '*_test.py' -v
+      - name: Stage explicitly pinned G1.2a archives (GH only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py stage --manifest research/buffalo-lab/custody/g1-2a-manifest.json --directory "$RUNNER_TEMP/g1-stage"
+      - name: Publish exact ZIP bytes and independent S3 readback (R2 only)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py publish --manifest research/buffalo-lab/custody/g1-2a-manifest.json --directory "$RUNNER_TEMP/g1-stage" | tee "$RUNNER_TEMP/g1-publish.jsonl"
+      - name: Independently restore and verify all thirteen originals
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g1-2a-manifest.json --directory "$RUNNER_TEMP/g1-restored" | tee "$RUNNER_TEMP/g1-restore.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-2a-custody-receipts
+          path: |
+            ${{ runner.temp }}/g1-publish.jsonl
+            ${{ runner.temp }}/g1-restore.jsonl
+          if-no-files-found: warn
+          retention-days: 30

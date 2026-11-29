@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,mkdirSync,rmSync,writeFileSync,copyFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash,generateKeyPairSync,sign,verify,createPublicKey} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
+import {PINS,POLICY,sha} from './semantic-live-plan.mjs';
+import {PLAN_HASH} from './semantic-dispatch-guard.mjs';
+import {QUOTE,quotedCharge,quotedReserve} from './commercial-contract.mjs';
+import {permitBytes,verifyQuotePermit,LocalClaimRegistry,QuoteRehearsalBroker,claimIdentity} from './quote-rehearsal-broker.mjs';
+const [input,out]=process.argv.slice(2);assert(input&&out);
+const read=(file,digest,entry)=>{const p=join(input,file);assert.equal(createHash('sha256').update(readFileSync(p)).digest('hex'),digest);return JSON.parse(execFileSync('unzip',['-p',p,entry],{maxBuffer:32*1024*1024}));};
+const ledger=read('plan.zip','b1bf12f78993c3374eaa54cd26c8a202d3adb776fbd0298c945e7e02519cb1cf','ledger.json');
+const cases=Object.fromEntries(PINS.filter(p=>['A','E'].includes(p.caseId)).map(p=>[p.caseId,read(p.caseId+'.zip',p.archive_sha256,'semantic-capture-'+p.caseId+'.json')]));
+const templates={A:cases.A.calls,E:cases.E.calls},c=cases.A,row=ledger.rows[0],session='sess_'+'1'.repeat(32);
+const context={caseId:c.caseId,evidence_sha256:c.evidence_sha256,question:c.question,ids:c.manifest.runs.map(r=>r.run_id),names:c.manifest.variables,manifest:c.manifest,behavior:c.behavior,feedbacks:c.feedback};
+const runInfo=JSON.parse(c.calls[1].wire.messages.find(m=>m.role==='tool').content);delete runInfo.count;
+const action=c.calls[0].response.choices[0].message.tool_calls[0],event={type:'tool_call_completed',sessionId:session,callId:action.id,toolName:action.function.name,isError:false,result:[{type:'text',text:c.calls[1].wire.messages.find(m=>m.role==='tool').content}]};
+const request=i=>({slotId:row.id,kind:'planner',wire:c.calls[i].wire,context}),options=i=>({history:{sessionId:session,runInfo,events:i===0?[]:[event]}});
+const root=mkdtempSync(join(tmpdir(),'quote-broker-')),records=[];
+let i=0;
+function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStatus=200,alter=null}={}){
+ const dir=join(root,String(++i));mkdirSync(dir);const pilot=join(dir,'pilot');mkdirSync(pilot);
+ const registry=new LocalClaimRegistry(join(dir,'registry.sqlite')),keys=generateKeyPairSync('ed25519'),now=Date.now();
+ const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'QUOTE_REHEARSAL_ONLY',plan_sha256:PLAN_HASH,implementation_head:'1'.repeat(40),account_id:account,run_id:'2'.repeat(32),model:POLICY.model,phase:'pilot',max_calls:maxCalls,budget_nano_usd:budget,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:now-1000,expires_ms:now+600000};
+ const seal=p=>({payload:p,signature:sign(null,permitBytes(p),keys.privateKey).toString('base64url')});
+ const calls=[];
+ const trust={accountId:account,expectedHead:payload.implementation_head,expectedRunId:payload.run_id,templates,trustedPublicKey:keys.publicKey.export({type:'spki',format:'pem'}),registry,respond:async r=>{
+  const db=new DatabaseSync(join(pilot,'pilot.sqlite'),{readOnly:true});try{const a=db.prepare('SELECT * FROM attempts WHERE id=?').get(r.attempt_id);assert.equal(a.status,'RESERVED');assert.equal(a.request_sha,r.request_sha256);assert.equal(a.reserved,quotedReserve(JSON.parse(a.request)));const w=JSON.parse(r.body);assert.equal(w.model,POLICY.model);delete w.model;assert.deepEqual(w,JSON.parse(a.request));}finally{db.close();}
+  assert.equal(r.url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions');assert.equal(r.retry,0);assert.equal(r.redirect,'error');assert.equal(r.body_sha256,createHash('sha256').update(r.body).digest('hex'));
+  calls.push(r);const response=structuredClone(c.calls[calls.length-1].response);if(alter)alter(response);
+  return {status:responseStatus,body:JSON.stringify(response)};
+ }};
+ return {dir,pilot,registry,trust,payload,seal,envelope:seal(payload),calls};
+}
+async function scenario(name,settings,fn){const s=setup(settings);let b;try{b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);await fn(s,b);records.push({name,status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:b.snapshot()});}finally{b?.close();s.registry.close();}}
+try{
+ assert.equal(quotedReserve(c.calls[0].wire),26224000);
+ assert.equal(quotedCharge(50,20),22000);
+ await scenario('exact-boundary-and-one-shot',{budget:26224000},async(s,b)=>{
+  await b.dispatch(request(0),options(0));assert.equal(b.snapshot().attempts[0].charged,22000);assert.equal(s.calls.length,1);
+  await assert.rejects(b.dispatch(request(1),options(1)),/BUDGET_CAP/);assert.equal(s.calls.length,1);
+  const p=b.snapshot().quote_broker.permit;assert(verify(null,permitBytes(p.payload),createPublicKey(p.public_key_pem),Buffer.from(p.signature,'base64url')));
+  // Same permit across independent pilot root and separate registry connection.
+  const other=join(s.dir,'other');mkdirSync(other);const copy=join(s.dir,'copy');mkdirSync(copy);copyFileSync(join(s.pilot,'pilot.sqlite'),join(copy,'pilot.sqlite'));
+  const shared=new LocalClaimRegistry(join(s.dir,'registry.sqlite'));
+  try{
+   assert.throws(()=>new QuoteRehearsalBroker(other,ledger,s.envelope,{...s.trust,registry:shared}),/PILOT_ALREADY_CLAIMED/);
+   const newRun='3'.repeat(32);assert.throws(()=>new QuoteRehearsalBroker(other,ledger,s.seal({...s.payload,run_id:newRun}),{...s.trust,expectedRunId:newRun,registry:shared}),/PILOT_ALREADY_CLAIMED/);
+   assert.throws(()=>new QuoteRehearsalBroker(copy,ledger,s.envelope,{...s.trust,registry:shared}),/FRESH_PILOT_REQUIRED/);
+  }finally{shared.close();}
+  assert.equal(s.calls.length,1);
+ });
+ await scenario('below-reserve',{budget:26223999},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/BUDGET_CAP/);assert.equal(s.calls.length,0);assert.equal(b.snapshot().attempts.length,0);});
+ await scenario('call-ceiling',{maxCalls:1},async(s,b)=>{await b.dispatch(request(0),options(0));await assert.rejects(b.dispatch(request(1),options(1)),/BROKER_CALL_CAP/);assert.equal(s.calls.length,1);});
+ await scenario('http-429-no-retry',{responseStatus:429},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/TRANSPORT_HTTP_FAILURE/);await assert.rejects(b.dispatch(request(0),options(0)),/PILOT_HALTED/);assert.equal(s.calls.length,1);assert.equal(b.snapshot().attempts[0].charged,null);});
+ await scenario('unknown-usage',{alter:r=>{r.usage.cached_tokens=2;}},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/QUOTE_USAGE_FIELDS/);assert.equal(s.calls.length,1);const a=b.snapshot().attempts[0];assert.equal(a.reserved,26224000);assert.equal(a.charged,null);assert.equal(a.status,'FAILED_OR_AMBIGUOUS');assert.equal(JSON.parse(a.response).usage.cached_tokens,2);assert.equal(a.response_sha,createHash('sha256').update(a.response).digest('hex'));});
+ await scenario('contradictory-total',{alter:r=>{r.usage.total_tokens++;}},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/QUOTE_TOTAL_MISMATCH/);const a=b.snapshot().attempts[0];assert.equal(a.status,'FAILED_OR_AMBIGUOUS');assert.equal(a.charged,null);assert.equal(JSON.parse(a.response).usage.total_tokens,71);assert.equal(a.response_sha,createHash('sha256').update(a.response).digest('hex'));assert.equal(s.calls.length,1);});
+ const s=setup();try{
+  for(const [field,value] of Object.entries({mode:'LIVE',account_id:'0'.repeat(32),quote_sha256:'0'.repeat(64),plan_sha256:'0'.repeat(64),max_calls:17,expires_ms:0})){assert.throws(()=>verifyQuotePermit(s.seal({...s.payload,[field]:value}),s.trust),undefined,field);}
+  assert.throws(()=>verifyQuotePermit({...s.envelope,payload:{...s.payload,budget_nano_usd:1}},s.trust),/SIGNATURE_INVALID/);
+  assert.equal(s.calls.length,0);records.push({name:'signed-scope',status:'PASS',calls:[]});
+ }finally{s.registry.close();}
+ writeFileSync(out,JSON.stringify({contract:'BUFFALO_G1_4B_QUOTE_REHEARSAL_V1',status:'PASS',quote:QUOTE,records,live_provider_calls:0,invoice_verified:false,registry_scope:'shared local SQLite; remote immutable conditional claim not exercised'},null,2)+'\n');
+ console.log('G1_QUOTE_REHEARSAL_PASS '+JSON.stringify({scenarios:records.length,callbacks:records.reduce((n,r)=>n+r.calls.length,0),live_provider_calls:0}));
+}finally{rmSync(root,{recursive:true,force:true});}

@@ -1,0 +1,61 @@
+// One-shot quote/transport rehearsal, deliberately not a live provider adapter.
+import assert from 'node:assert/strict';
+import {createHash,createPublicKey,verify} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {realpathSync,lstatSync,existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {POLICY,sha} from './semantic-live-plan.mjs';
+import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
+import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
+const fields=['contract','mode','plan_sha256','implementation_head','account_id','run_id','model','phase','max_calls','budget_nano_usd','quote_sha256','template_sha256','not_before_ms','expires_ms'];
+export const permitBytes=p=>Buffer.from(JSON.stringify(fields.map(k=>p[k])));
+const digest=x=>createHash('sha256').update(x).digest('hex');
+const hex=(x,n)=>typeof x==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(x);
+export function verifyQuotePermit(envelope,trust,now=Date.now()){
+ assert(envelope&&Object.keys(envelope).sort().join(',')==='payload,signature','QUOTE_PERMIT_SHAPE');
+ const p=envelope.payload;
+ assert(p&&Object.keys(p).sort().join(',')===[...fields].sort().join(','),'QUOTE_PERMIT_FIELDS');
+ assert.equal(p.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');assert.equal(p.mode,'QUOTE_REHEARSAL_ONLY','LIVE_DISABLED');
+ assert.equal(p.plan_sha256,PLAN_HASH);assert.equal(p.model,POLICY.model);assert.equal(p.phase,'pilot');
+ assert(hex(trust.expectedHead,40)&&p.implementation_head===trust.expectedHead,'HEAD_MISMATCH');
+ assert(hex(trust.expectedRunId,32)&&p.run_id===trust.expectedRunId,'RUN_MISMATCH');
+ endpoint(trust.accountId);assert.equal(p.account_id,trust.accountId,'ACCOUNT_MISMATCH');
+ assert(Number.isSafeInteger(p.max_calls)&&p.max_calls>0&&p.max_calls<=16,'CALL_CEILING');
+ assert(Number.isSafeInteger(p.budget_nano_usd)&&p.budget_nano_usd>0,'BUDGET_INVALID');
+ assert.equal(p.quote_sha256,sha(QUOTE),'QUOTE_MISMATCH');assert.equal(p.template_sha256,sha(trust.templates),'TEMPLATE_MISMATCH');
+ assert(Number.isSafeInteger(p.not_before_ms)&&Number.isSafeInteger(p.expires_ms)&&p.expires_ms>p.not_before_ms&&p.expires_ms-p.not_before_ms<=3600000&&now>=p.not_before_ms&&now<p.expires_ms,'PERMIT_WINDOW');
+ const key=createPublicKey(trust.trustedPublicKey);assert.equal(key.asymmetricKeyType,'ed25519');
+ assert(typeof envelope.signature==='string'&&/^[A-Za-z0-9_-]{86}$/.test(envelope.signature),'SIGNATURE_ENCODING');
+ const sig=Buffer.from(envelope.signature,'base64url');assert.equal(sig.toString('base64url'),envelope.signature,'SIGNATURE_ENCODING');
+ assert(verify(null,permitBytes(p),key,sig),'SIGNATURE_INVALID');
+ const der=key.export({type:'spki',format:'der'});
+ return {payload:structuredClone(p),signature:envelope.signature,public_key_pem:key.export({type:'spki',format:'pem'}),signer_sha256:digest(der),digest:digest(Buffer.concat([permitBytes(p),sig,der]))};
+}
+// Trusted shared registry for local tests. One claim per account/plan/phase,
+// independent of run ID, key, permit and pilot DB path. No reset/release.
+export class LocalClaimRegistry{
+ #db;
+ constructor(path){this.#db=new DatabaseSync(path);this.#db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS claims (claim_key TEXT PRIMARY KEY, body TEXT NOT NULL)');}
+ claim(key,body){const r=this.#db.prepare('INSERT OR IGNORE INTO claims VALUES(?,?)').run(key,body);assert.equal(r.changes,1,'PILOT_ALREADY_CLAIMED');assert.equal(this.#db.prepare('SELECT body FROM claims WHERE claim_key=?').get(key).body,body,'CLAIM_READBACK');}
+ close(){this.#db.close();}
+}
+export function claimIdentity(p){return 'sha256/pilot-claims/'+sha([p.account_id,p.plan_sha256,p.phase])+'.json';}
+export class QuoteRehearsalBroker{
+ #guard;#permit;#claim;#transport;
+ constructor(root,ledger,envelope,trust){
+  verifyDisabledLedger(ledger);
+  const templates=structuredClone(trust.templates);this.#permit=verifyQuotePermit(envelope,{...trust,templates});const p=this.#permit.payload;
+  const dir=realpathSync(root),path=join(dir,'pilot.sqlite');assert(lstatSync(dir).isDirectory()&&!existsSync(path),'FRESH_PILOT_REQUIRED');
+  this.#transport=rehearsalTransport(p.account_id,trust.respond);
+  const key=claimIdentity(p),body=JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key,permit:this.#permit});
+  // Claim before creation of any dispatch state. Failed/ambiguous claim or
+  // later initialization consumes the pilot conservatively. No resume path.
+  trust.registry.claim(key,body);this.#claim={key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
+  this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission:{digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract}});
+ }
+ dispatch(request,options){return this.#guard.dispatch(request,this.#transport,options);}
+ sealSession(slot,session){return this.#guard.sealSession(slot,session);}
+ failSession(slot,session,reason){return this.#guard.failSession(slot,session,reason);}
+ snapshot(){return {...this.#guard.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
+ close(){this.#guard.close();}
+}

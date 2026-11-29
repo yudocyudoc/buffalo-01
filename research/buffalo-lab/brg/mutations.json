@@ -121,5 +121,43 @@
     "failure": "BRG-12 rehashed nested reference marker is rejected",
     "witness": "BRG_MUTATION_WITNESS_REFERENCE_LEAK",
     "operator": "rejects"
+  },
+  {
+    "rule": "BRG-03",
+    "id": "reparse-existing-ile-html",
+    "source": "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+    "probe": "research/buffalo-lab/brg/html-probes.test.mjs",
+    "profile": "quick",
+    "occurrences": 1,
+    "anchor": "/<[a-z/][^>]*>/i.test(parsed.response)?parsed.response:marked.parse(parsed.response,{async:false})",
+    "replacement": "false?parsed.response:marked.parse(parsed.response,{async:false})",
+    "failure": "BRG-03 HTML is preserved exactly across one and two nested results",
+    "witness": "BRG_MUTATION_WITNESS_HTML"
+  },
+  {
+    "rule": "BRG-05",
+    "id": "halve-synthetic-budget-reserve",
+    "source": "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+    "probe": "research/buffalo-lab/brg/guard-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "const cap=wire=>charge(FIXTURE_TARIFF.max_input_tokens,wire.max_completion_tokens);",
+    "replacement": "const cap=wire=>Math.floor(charge(FIXTURE_TARIFF.max_input_tokens,wire.max_completion_tokens)/2);",
+    "failure": "BRG-05 exact synthetic reservation and cumulative budget boundary",
+    "witness": "BRG_MUTATION_WITNESS_RESERVE",
+    "operator": "rejects"
+  },
+  {
+    "rule": "BRG-05",
+    "id": "max-instead-of-sum-settled-spend",
+    "source": "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+    "probe": "research/buffalo-lab/brg/budget-prefix.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "sum(coalesce(charged,reserved))",
+    "replacement": "max(coalesce(charged,reserved))",
+    "failure": "BRG-05 sum of settled charges gates every reachable prefix",
+    "witness": "BRG_MUTATION_WITNESS_SUM_SPEND",
+    "operator": "rejects"
   }
 ]

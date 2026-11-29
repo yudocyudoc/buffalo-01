@@ -7,13 +7,13 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {PINS,POLICY} from './semantic-live-plan.mjs';
-import {prepareAcceptedCase,SOURCE} from './semantic-packets.mjs';
+import {prepareAcceptedCase,SOURCE,verifyCaptureReceipt} from './semantic-packets.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-guard.mjs';
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
 import {verifyThreeWayReceipt} from './dispatch-history.mjs';
 export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null,transportExperiment=false}={}){
- const transportFault=['disconnect-reserved','disconnect-settled','receipt-unavailable'].includes(fault);assert(!transportFault||transportExperiment,'TRANSPORT_MODE_REQUIRED');assert(!transportExperiment||dynamicPlannerIds,'TRANSPORT_REQUIRES_DYNAMIC');
- assert([null,'foreign-history','foreign-all','wrong-action','binding-exception','disconnect-reserved','disconnect-settled','receipt-unavailable'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
+ const transportFault=['disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault);assert(!transportFault||transportExperiment,'TRANSPORT_MODE_REQUIRED');assert(!transportExperiment||dynamicPlannerIds,'TRANSPORT_REQUIRES_DYNAMIC');
+ assert([null,'foreign-history','foreign-all','wrong-action','binding-exception','disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
  assert(['no-demand','resolved','unresolved'].includes(feedbackVariant),'FEEDBACK_VARIANT');
  const demands=feedbackVariant!=='no-demand',nestedCount=demands?2:1,guidedCount=4+nestedCount,expectedFlag=feedbackVariant==='unresolved';
  mkdirSync(out,{recursive:true});
@@ -40,7 +40,13 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
     const marker='GUARDED_ILE_'+randomUUID(),final='GUARDED_FINAL_'+randomUUID();
     let observedSessionId=null,socket=null,sessionCompleted=false,closedCode=null,receiptLoss=null,inFlight=null;const toolEvents=[],actionIds=dynamicPlannerIds?Array.from({length:3},()=> 'g1-'+randomUUID()):['capture-1','capture-2','capture-3'];
     const runInfo={runs:p.selected.map(s=>({id:s.id,name:'Simlin revision '+s.run.revision,variables:Object.keys(s.run.series).filter(k=>k!=='time')}))};
-    let result;
+    let result,lastTool=null;
+    const fixtureFrameTransform=['progress-only','late-tool'].includes(fault)?frame=>{
+     if(frame.type==='tool_call_completed')lastTool=structuredClone(frame);
+     if(fault==='progress-only'&&frame.type==='agent_text'&&!frame.isThinking&&!frame.isProgress){assert(typeof frame.content==='string');faultInjected=true;return [{...frame,isProgress:true}];}
+     if(fault==='late-tool'&&frame.type==='agent_complete'){assert(lastTool);faultInjected=true;return [frame,structuredClone(lastTool)];}
+     return [frame];
+    }:null;
     const stopSocket=async(reason)=>{
      assert(socket&&socket.readyState===1,'EXPECTED_OPEN_WS');
      const close=new Promise(resolve=>socket.once('close',code=>{closedCode=code;guard.failSession(row.id,observedSessionId,reason);resolve();}));
@@ -80,19 +86,20 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
       return result.response;}catch(e){entry.status='REJECTED';entry.error=String(e.message??e);save();throw e;}
       })();inFlight=task;return task;
      });
-    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event)),feedbackVariant,guardedVariant:variantExperiment,actionIds,onSessionCreated:id=>{assert.equal(observedSessionId,null);observedSessionId=id;},onSocket:ws=>{socket=ws;},onSessionCompleted:()=>{sessionCompleted=true;}});
+    },join(out,'ws-'+row.caseId+'.json'),familiesFile,row.caseId,{receiptOffset:offset,marker,final,onToolCompleted:event=>toolEvents.push(structuredClone(event)),feedbackVariant,guardedVariant:variantExperiment,actionIds,onSessionCreated:id=>{assert.equal(observedSessionId,null);observedSessionId=id;},onSocket:ws=>{socket=ws;},onSessionCompleted:()=>{sessionCompleted=true;},fixtureFrameTransform});
     }catch(e){
      if(transportExperiment){
       // Closing the client can reject the session while a callback is still
       // settling. Drain that callback before reading or closing SQLite.
       if(inFlight)await inFlight.catch(()=>{});
       useProvider(deny);
-      if(fault==='receipt-unavailable'&&faultInjected)guard.failSession(row.id,observedSessionId,'SESSION_VERIFICATION_FAILED');
+      const pending=guard.snapshot().session_seals.find(s=>s.slot===row.id&&s.status==='PENDING');
+      if(pending)guard.failSession(row.id,observedSessionId,'SESSION_VERIFICATION_FAILED');
       if(!transportFault||!faultInjected)throw e;
-      const reserved=fault==='disconnect-reserved',missing=fault==='receipt-unavailable',snap=guard.snapshot();
-      const reason=reserved?'WS_DISCONNECTED_RESERVED':missing?'SESSION_VERIFICATION_FAILED':'WS_DISCONNECTED_SETTLED',n=reserved?4:guidedCount;
+      const reserved=fault==='disconnect-reserved',missing=fault==='receipt-unavailable',frameFault=['progress-only','late-tool'].includes(fault),snap=guard.snapshot();
+      const reason=reserved?'WS_DISCONNECTED_RESERVED':missing||frameFault?'SESSION_VERIFICATION_FAILED':'WS_DISCONNECTED_SETTLED',n=reserved?4:guidedCount;
       assert.equal(snap.halted,reason);assert.equal(snap.attempts.length,n);assert.equal(fixtureCalls,n);assert.equal(sessionCompleted,missing);
-      if(!missing){assert.equal(closedCode,1006);assert.match(String(e.message??e),/WS_INCOMPLETE|WS_ERROR/);}else{assert(receiptLoss);assert.equal(receiptLoss.delivered_status,404);assert.match(String(e.message??e),/404 !== 200/);}
+      if(frameFault){assert.match(String(e.message??e),fault==='progress-only'?/TERMINAL_OUTPUT_REQUIRED/:/POST_COMPLETE_FRAME/);}else if(!missing){assert.equal(closedCode,1006);assert.match(String(e.message??e),/WS_INCOMPLETE|WS_ERROR/);}else{assert(receiptLoss);assert.equal(receiptLoss.delivered_status,404);assert.match(String(e.message??e),/404 !== 200/);}
       assert.deepEqual(snap.session_seals.map(x=>({...x})),[{slot:row.id,session:observedSessionId,status:'FAILED',reason}]);
       assert(snap.attempts.slice(0,reserved?n-1:n).every(a=>a.status==='RETURNED'&&a.charged!==null));
       if(reserved){const last=snap.attempts.at(-1);assert.equal(last.status,'FAILED_OR_AMBIGUOUS');assert.equal(last.charged,null);assert(last.reserved>0);assert(last.response&&last.response_sha);assert.match(last.error,/HALTED_DURING_DISPATCH/);}
@@ -102,12 +109,30 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
       // Read the original gateway separately. A receipt absent at the
       // verifier is not a claim that the gateway's stored record vanished.
       const receipts=[];for(let i=1;i<=12;i++){const res=await request('/project/inference/'+i);if(res.status===404)break;assert.equal(res.status,200);receipts.push(await res.json());}
+      assert.equal(receipts.length,n,'TRANSPORT_RECEIPT_COUNT');
+      assert.deepEqual(receipts.map(r=>r.status),Array.from({length:n},(_,i)=>reserved&&i===n-1?'FAILED':'OK'),'TRANSPORT_RECEIPT_STATUS_SEQUENCE');
+      const receiptLinks=receipts.map((receipt,i)=>{
+       const a=snap.attempts[i],wire=JSON.parse(a.request),nested=a.kind==='engine';
+       assert.equal(receipt.request_bytes,Buffer.byteLength(a.request),'TRANSPORT_RECEIPT_BYTES');
+       assert.equal(createHash('sha256').update(a.request).digest('hex'),a.request_sha,'TRANSPORT_HOST_HASH');
+       if(a.status==='RETURNED'){
+        const call={wire,wire_sha256:a.request_sha,response:JSON.parse(a.response)};
+        assert.equal(createHash('sha256').update(a.response).digest('hex'),a.response_sha,'TRANSPORT_RESPONSE_HASH');
+        verifyCaptureReceipt(receipt,call,{nested,schema:wire.response_format?.json_schema});
+        return verifyThreeWayReceipt(a,call,receipt);
+       }
+       assert(nested&&reserved&&i===n-1);assert.equal(receipt.channel,'original-engine');assert.equal(receipt.reason,'AI_BINDING_EXCEPTION');assert.equal(receipt.usage,null);
+       assert.equal(receipt.request_sha256,a.request_sha);assert.equal(receipt.schema_sha256,createHash('sha256').update(JSON.stringify(wire.response_format.json_schema)).digest('hex'));assert(typeof receipt.invocation_id==='string'&&receipt.invocation_id.length>0);
+       return {status:'FAILED_ENGINE_RECEIPT_REQUEST_MATCH',request_sha256:a.request_sha,invocation_id:receipt.invocation_id};
+      });
+      const ids=receipts.filter(r=>r.channel==='original-engine').map(r=>r.invocation_id);assert.equal(new Set(ids).size,ids.length);
+      if(missing)assert.deepEqual(receiptLoss.actual_gateway_receipt,receipts[3]);
       const reopen=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:true});try{assert.deepEqual(reopen.snapshot(),snap);}finally{reopen.close();}
       // Attempt the next scheduled direct arm against the halted guard.
       const next=ledger.rows[1];const before=guard.snapshot();let callbacks=0;
       await assert.rejects(guard.dispatch({slotId:next.id,kind:'engine',wire:cases[next.caseId].candidates[next.arm].wire},()=>{callbacks++;throw Error('UNEXPECTED_CALLBACK');}),/PILOT_HALTED/);
       assert.equal(callbacks,0);const after=guard.snapshot();assert.deepEqual(after.attempts,before.attempts);assert.deepEqual(after.session_seals,before.session_seals);assert.deepEqual(after.slots,before.slots);assert.equal(after.halted,reason);
-      report.status='PASS';report.transport_evidence={fault,reason,session_error:String(e.message??e),sessionCompleted,closedCode,receiptLoss,bindingCalls,fixtureCalls,boundary,receipts,next_slot_callbacks:callbacks,prior_settled:reserved?n-1:n};save();
+      report.status='PASS';report.transport_evidence={fault,reason,session_error:String(e.message??e),sessionCompleted,closedCode,receiptLoss,bindingCalls,fixtureCalls,boundary,receipts,receiptLinks,next_slot_callbacks:callbacks,prior_settled:reserved?n-1:n};save();
       console.log('G1_TRANSPORT_NEGATIVE_PASS '+JSON.stringify({fault,reason,sessionCompleted,closedCode,bindingCalls,fixtureCalls,attempts:n,slot_status:snap.slots[0].status,receipt_statuses:receipts.map(x=>x.status),next_slot_callbacks:callbacks,live_provider_calls:0}));return report;
      }
      if(!fault)throw e;
@@ -144,7 +169,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
     const finalTool=JSON.parse(result.calls.at(-1).wire.messages.find(m=>m.role==='tool'&&m.tool_call_id===actionIds[2]).content);
     assert.equal(finalTool.feedbackInformationRequired,expectedFlag);assert(finalTool.textContent.includes(marker));
     assert(result.merlin.output.includes(final));assert.equal(JSON.parse(attempts.at(-1).response).choices[0].message.content,final);
-    if(transportExperiment){assert(sessionCompleted);guard.sealSession(row.id,observedSessionId);}
+    if(transportExperiment){assert(sessionCompleted);assert.equal(result.merlin.terminal_verified,true);assert.equal(result.merlin.output,'<p>'+JSON.parse(attempts.at(-1).response).choices[0].message.content+'</p>\n');guard.sealSession(row.id,observedSessionId);}
     report.ws.push({actionIds,caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,receiptLinks,marker,final,flags,feedback_requests:result.requests.filter(m=>m.type==='feedback_request').length,terminality:{attempts:'RETURNED',slot:'RETURNED',session:'COMPLETED',feedbackInformationRequired:expectedFlag,evidence_resolution:expectedFlag?'UNRESOLVED_FEEDBACK':'NO_PENDING_FEEDBACK_FLAG',semantic_accuracy:'not_measured'}});offset+=guidedCount;
    }else{
     const packet=c.candidates[row.arm];

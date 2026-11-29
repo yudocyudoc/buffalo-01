@@ -17,6 +17,10 @@ jobs:
           - {scenario: disconnect-reserved, variant: resolved, fault: disconnect-reserved}
           - {scenario: disconnect-settled, variant: resolved, fault: disconnect-settled}
           - {scenario: receipt-unavailable, variant: resolved, fault: receipt-unavailable}
+          - {scenario: progress-only, variant: resolved, fault: progress-only}
+          - {scenario: late-tool, variant: resolved, fault: late-tool}
+          - {scenario: sealed-no-demand, variant: no-demand}
+          - {scenario: sealed-unresolved, variant: unresolved}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +39,7 @@ jobs:
           gh api "repos/${{ github.repository }}/actions/artifacts/15277399617/zip" > "$RUNNER_TEMP/dispatch-input/A.zip"
           gh api "repos/${{ github.repository }}/actions/artifacts/15278980085/zip" > "$RUNNER_TEMP/dispatch-input/E.zip"
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs --test infra/full-runtime/gateway.test.mjs research/buffalo-lab/c1-parity/*.test.mjs
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs --test infra/full-runtime/gateway.test.mjs infra/full-runtime/session-terminal.test.mjs research/buffalo-lab/c1-parity/*.test.mjs
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/dispatch-faults.mjs "$RUNNER_TEMP/dispatch-input"
       - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/session-seal-probes.mjs "$RUNNER_TEMP/dispatch-input"
       - run: npm install --prefix "$RUNNER_TEMP/full-tools" --no-audit --no-fund miniflare@5.20261119.0-beta esbuild@0.28.2

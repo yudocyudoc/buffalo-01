@@ -1,0 +1,43 @@
+name: Buffalo G1.3 evidence availability (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/buffalo-lab/c1-parity/evidence-availability*'
+      - '.github/workflows/buffalo-g1-evidence.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Download exact frozen inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/audit-input"
+          node -e 'for(const p of require("./research/buffalo-lab/brg/artifacts.json").filter(p=>p.file!=="guarded-ws.zip"))console.log(p.artifact_id+" "+p.file)' | while read -r id file; do
+            gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > "$RUNNER_TEMP/audit-input/$file"
+          done
+      - name: Isolated availability audit and controls
+        run: |
+          set -euo pipefail
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/evidence-availability.test.mjs
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/c1-parity/evidence-availability.mjs "$RUNNER_TEMP/audit-input" "$RUNNER_TEMP/g1-evidence-audit.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-evidence-audit
+          path: ${{ runner.temp }}/g1-evidence-audit.json
+          if-no-files-found: warn
+          retention-days: 30

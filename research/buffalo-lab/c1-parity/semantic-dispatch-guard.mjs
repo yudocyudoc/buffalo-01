@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {Validator} from '@cfworker/json-schema';
 import {POLICY,sha,schedule,checkWire,validateGuidedPlanner} from './semantic-live-plan.mjs';
-import {verifyPlannerHistory,verifyFrozenPlannerWire} from './dispatch-history.mjs';
+import {verifyPlannerHistory,verifyFrozenPlannerWire,verifyDynamicPlannerWire} from './dispatch-history.mjs';
 import {performance} from 'node:perf_hooks';
 import {RUBRIC} from './intervention-families.mjs';
 import {comparisonHash} from '../../../agent/tools/builtin/c1ParityComparison.js';
@@ -49,8 +49,9 @@ function validateResponse(raw,wire,nested){
  return {r,parsed,charge:charge(u.prompt_tokens,u.completion_tokens)};
 }
 export class FixtureDispatchGuard{
- #db;#rows;#auth;#templates;#active=false;
- constructor(path,ledger,authorization,{templates=null}={}){
+ #db;#rows;#auth;#templates;#dynamicPlannerIds;#active=false;
+ constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false}={}){
+  assert(typeof dynamicPlannerIds==='boolean'&&(!dynamicPlannerIds||templates!==null),'DYNAMIC_REQUIRES_TEMPLATES');this.#dynamicPlannerIds=dynamicPlannerIds;
   this.#rows=verifyDisabledLedger(ledger);
   exact(authorization,fixtureAuthorization(authorization?.budget_nano_usd));
   this.#auth=structuredClone(authorization);this.#templates=structuredClone(templates);
@@ -61,7 +62,7 @@ export class FixtureDispatchGuard{
    const existing=this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
    if(!existing){this.#db.prepare('INSERT INTO meta VALUES(1,?,NULL)').run(json(this.#auth));for(const row of this.#rows)this.#db.prepare('INSERT INTO slots VALUES(?,?,NULL)').run(row.id,row.phase==='pilot'?'PENDING':'HELD');}
    else exact(JSON.parse(existing.auth),this.#auth);
-   const config=this.#db.prepare('SELECT template_sha FROM guard_config WHERE id=1').get(),templateHash=sha(this.#templates);
+   const config=this.#db.prepare('SELECT template_sha FROM guard_config WHERE id=1').get(),templateHash=sha(this.#dynamicPlannerIds?{mode:'DYNAMIC_PLANNER_IDS_V1',templates:this.#templates}:this.#templates);
    if(config)assert.equal(config.template_sha,templateHash,'GUARD_MODE_MISMATCH');else this.#db.prepare('INSERT INTO guard_config VALUES(1,?)').run(templateHash);
    // A process restart with an outstanding reservation is ambiguous: never retry.
    if(this.#db.prepare("SELECT count(*) n FROM attempts WHERE status='RESERVED'").get().n)this.#halt('UNRESOLVED_RESERVATION_ON_OPEN');
@@ -117,7 +118,7 @@ export class FixtureDispatchGuard{
     if(seq===5)assert.equal(templates.length,expected==='engine'?6:5,'FROZEN_VARIANT_LENGTH_MISMATCH');
     const template=templates[seq-1];assert(template,'FROZEN_CALL_TEMPLATE_MISSING');
     if(nested){assert.deepEqual(bound,template.wire,'FROZEN_ENGINE_WIRE_MISMATCH');linked={status:'FROZEN_ENGINE_WIRE_MATCH',wire_sha256:requestHash};}
-    else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...verifyFrozenPlannerWire(bound,template.wire,history.events)};}
+    else{assert(history&&Array.isArray(history.events),'WS_HISTORY_REQUIRED');const n=verifyPlannerHistory(bound,prior,history.runInfo);linked={status:this.#dynamicPlannerIds?'DYNAMIC_PLANNER_WIRE_MATCH':'FROZEN_PLANNER_WIRE_MATCH',linked_actions:n,...(this.#dynamicPlannerIds?verifyDynamicPlannerWire(bound,template.wire,prior,history.events,history.sessionId):verifyFrozenPlannerWire(bound,template.wire,history.events))};}
    }
    const totals=this.#db.prepare('SELECT count(*) n,coalesce(sum(coalesce(charged,reserved)),0) spend FROM attempts').get(),reserve=cap(bound);
    assert(totals.n<this.#auth.max_calls,'CALL_CAP');assert(totals.spend+reserve<=this.#auth.budget_nano_usd,'BUDGET_CAP');
@@ -142,7 +143,9 @@ export class FixtureDispatchGuard{
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const {r,parsed,charge:cost}=validateResponse(raw,bound,nested);assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
-   if(!nested)validateGuidedPlanner(r,reservation.plannerStep,context);
+   if(!nested){validateGuidedPlanner(r,reservation.plannerStep,context);
+    if(this.#dynamicPlannerIds&&r.choices[0].message.tool_calls?.length){const id=r.choices[0].message.tool_calls[0].id;const earlier=this.#db.prepare("SELECT response FROM attempts WHERE slot=? AND kind='planner' AND status='RETURNED'").all(slotId);assert(!earlier.some(x=>(JSON.parse(x.response).choices[0].message.tool_calls??[]).some(a=>a.id===id)),'DYNAMIC_ACTION_DUPLICATE');}
+   }
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const complete=!guided||reservation.plannerStep===3;
    this.#tx(()=>{

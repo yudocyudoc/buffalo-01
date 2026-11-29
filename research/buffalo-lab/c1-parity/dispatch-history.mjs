@@ -47,6 +47,26 @@ export function verifyFrozenPlannerWire(wire,template,events){
  assert.deepEqual(wire,expected,'FROZEN_PLANNER_WIRE_MISMATCH');
  return {wire_sha256:hash(wire),tool_event_sha256:events.map(hash),linked_tools:toolMessages.length};
 }
+// Dynamic IDs and actual event text only. Static wire fields remain pinned.
+export function verifyDynamicPlannerWire(wire,template,prior,events,sessionId){
+ const expected=structuredClone(template);
+ const actions=prior.filter(a=>a.kind==='planner').flatMap(a=>JSON.parse(a.response).choices[0].message.tool_calls??[]);
+ const pairs=expected.messages.flatMap((m,i)=>m.role==='assistant'&&m.tool_calls?.length?[i]:[]);
+ assert.equal(pairs.length,actions.length,'DYNAMIC_ACTION_COUNT');
+ assert.equal(events.length,actions.length,'WS_TOOL_EVENT_COUNT');
+ assert.equal(new Set(actions.map(a=>a.id)).size,actions.length,'DYNAMIC_ACTION_DUPLICATE');
+ assert(typeof sessionId==='string'&&/^sess_[a-f0-9]{32}$/.test(sessionId),'WS_EVENT_SESSION_REQUIRED');
+ assert(events.every(e=>e.sessionId===sessionId),'WS_EVENT_SESSION_MISMATCH');
+ for(const [j,i] of pairs.entries()){
+  const a=actions[j],m=expected.messages[i],t=expected.messages[i+1],event=events[j];
+  assert.equal(m.tool_calls.length,1);assert.equal(t.role,'tool');assert.equal(t.tool_call_id,m.tool_calls[0].id);
+  assert.equal(a.function.name,m.tool_calls[0].function.name,'DYNAMIC_ACTION_NAME');
+  assert.deepEqual(JSON.parse(a.function.arguments),JSON.parse(m.tool_calls[0].function.arguments),'DYNAMIC_ACTION_ARGUMENTS');
+  assert.equal(event.toolName,a.function.name,'WS_TOOL_NAME_MISMATCH');
+  m.tool_calls=[structuredClone(a)];t.tool_call_id=a.id;
+ }
+ return verifyFrozenPlannerWire(wire,expected,events);
+}
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 export function verifyThreeWayReceipt(attempt,call,receipt){
  const rawHash=createHash('sha256').update(attempt.request).digest('hex');

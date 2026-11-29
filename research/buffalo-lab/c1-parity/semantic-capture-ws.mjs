@@ -7,7 +7,8 @@ import {LLMWrapper} from '../../../utilities/LLMWrapper.js';
 import {SOURCE,CONTRACT,prepareAcceptedCase,matchedSingleCallWires,blindPacket,verifyCaptureReceipt} from './semantic-packets.mjs';
 const schema=LLMWrapper.prototype.generateSeldonResponseSchema(true).toJSONSchema();
 const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
-export async function exerciseSemanticCapture(request,key,useProvider,file,sourcePath,caseId,{receiptOffset=0,marker='CONTROLLED_NESTED_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',final='CONTROLLED_FINAL_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',onToolCompleted=()=>{},feedbackVariant='resolved',guardedVariant=false}={}){
+export async function exerciseSemanticCapture(request,key,useProvider,file,sourcePath,caseId,{receiptOffset=0,marker='CONTROLLED_NESTED_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',final='CONTROLLED_FINAL_OUTPUT_NOT_SCIENTIFIC_EVIDENCE',onToolCompleted=()=>{},feedbackVariant='resolved',guardedVariant=false,actionIds=['capture-1','capture-2','capture-3'],onSessionCreated=()=>{}}={}){
+ assert.equal(actionIds.length,3);assert.equal(new Set(actionIds).size,3);
  assert(['no-demand','resolved','unresolved'].includes(feedbackVariant),'FEEDBACK_VARIANT');
  const demands=feedbackVariant!=='no-demand',expectedNested=demands?2:1,expectedCalls=4+expectedNested,latestFlag=feedbackVariant==='unresolved';
  const report={contract:guardedVariant?'BUFFALO_CONTROLLED_WS_VARIANT_V1':CONTRACT,source:SOURCE,caseId,...(guardedVariant?{feedback_variant:feedbackVariant}:{}),status:'PENDING',origin:'controlled_fixture',semantic_accuracy:'not_measured',live_provider_calls:0,calls:[],requests:[],receipts:[],tool_results:[]};
@@ -33,15 +34,15 @@ export async function exerciseSemanticCapture(request,key,useProvider,file,sourc
     message.content=JSON.stringify({response:demands&&nested===1?'Feedback is needed.':marker,feedbackInformationRequired:demands&&nested===1||latestFlag});
    }else if(turn<actions.length){
     const [name,args]=actions[turn++];assert(wire.tools.some(t=>t.function.name===name));assert(wire.tools.every(t=>['get_run_info','get_variable_data','discuss_model_across_runs'].includes(t.function.name)));
-    message.tool_calls=[{type:'function',id:'capture-'+turn,function:{name,arguments:JSON.stringify(args)}}];
+    message.tool_calls=[{type:'function',id:actionIds[turn-1],function:{name,arguments:JSON.stringify(args)}}];
    }else{
-    assert.equal(nested,expectedNested);const tool=wire.messages.find(m=>m.role==='tool'&&m.tool_call_id==='capture-3');assert(tool);const data=JSON.parse(tool.content);assert(data.textContent.includes(marker));assert.equal(data.feedbackInformationRequired,latestFlag);message.content=final;
+    assert.equal(nested,expectedNested);const tool=wire.messages.find(m=>m.role==='tool'&&m.tool_call_id===actionIds[2]);assert(tool);const data=JSON.parse(tool.content);assert(data.textContent.includes(marker));assert.equal(data.feedbackInformationRequired,latestFlag);message.content=final;
    }
    const response={model,usage:{prompt_tokens:50,completion_tokens:20,total_tokens:70},choices:[{index:0,finish_reason:message.tool_calls?'tool_calls':'stop',message}]};
    call.response=response;save();return response;
   });
   const result=await session({key,mode:'sfd',agent:'merlin',edit:true,deadline:Date.now()+180000,model:b.model,scenario:{
-   readOnly:true,message:p.question,capabilities:{context:{c1Comparison:p.manifest}},
+   readOnly:true,message:p.question,onSessionCreated,capabilities:{context:{c1Comparison:p.manifest}},
    async clientRequest(m,current){
     assert.deepEqual(current,b.model);report.requests.push(m);save();
     if(m.type==='get_run_info')return {runs:p.selected.map(s=>({id:s.id,name:'Simlin revision '+s.run.revision,variables:Object.keys(s.run.series).filter(k=>k!=='time')}))};

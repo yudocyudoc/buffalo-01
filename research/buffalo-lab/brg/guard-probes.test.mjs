@@ -27,10 +27,10 @@ const context={caseId:a.caseId,evidence_sha256:a.evidence_sha256,question:a.ques
 const call={slotId:ledger.rows[0].id,kind:'planner',wire:a.calls[0].wire,context};
 const response=JSON.stringify(a.calls[0].response);
 const strict={templates:{A:a.calls,E:e.calls}},history={events:[],runInfo:{runs:[]}};
-async function withGuard(fn,options){
+async function withGuard(fn,options,budget=500000000){
  const dir=mkdtempSync(join(tmpdir(),'brg-dispatch-')),path=join(dir,'fixture.sqlite');
  let g;
- try{g=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(),options);await fn(g,path);}
+ try{g=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(budget),options);await fn(g,path);}
  finally{try{g?.close()}catch{}rmSync(dir,{recursive:true,force:true});}
 }
 test('BRG-04 synchronous deadline rejects and retains reservation',async()=>{
@@ -135,4 +135,43 @@ test('BRG-06 historical WS evidence reconciles with SQLite',()=>{
   }finally{db.close();}
  }finally{rmSync(dir,{recursive:true,force:true});}
  console.log('BRG_HISTORICAL_WS_RECEIPTS '+JSON.stringify({ws:2,attempts:16,guided:12,direct:4,engine_three_way:engines,current_ws_executed:false}));
+});
+
+test('BRG-05 exact synthetic reservation and cumulative budget boundary',async()=>{
+ // Independent arithmetic oracle from the frozen tariff and archived request.
+ const inputCeiling=256000,inputRate=100,outputRate=300;
+ const reserve=inputCeiling*inputRate+call.wire.max_completion_tokens*outputRate;
+ assert.equal(reserve,26214400);
+ const insufficient=async(g,next,reply)=>{
+  let n=0;
+  await assert.rejects(g.dispatch(next,()=>{n++;return reply}),/BUDGET_CAP/,'BRG_MUTATION_WITNESS_RESERVE');
+  assert.equal(n,0);
+ };
+ // First exercise the discriminating negative: reduced cap admits the callback.
+ await withGuard(async g=>{await insufficient(g,call,response);assert.equal(g.snapshot().attempts.length,0);},undefined,reserve-1);
+ await withGuard(async g=>{await insufficient(g,call,response);assert.equal(g.snapshot().attempts.length,0);},undefined,20000000);
+ const cost=a.calls[0].response.usage.prompt_tokens*inputRate+a.calls[0].response.usage.completion_tokens*outputRate;
+ assert.equal(cost,11000);
+ const observe=(g,path,reply,expectedCharge,expectedReserve)=>packet=>{
+  const db=new DatabaseSync(path,{readOnly:true});
+  try{const row=db.prepare('SELECT status,reserved,charged FROM attempts WHERE id=?').get(packet.attempt_id);assert.equal(row.status,'RESERVED');assert.equal(row.reserved,expectedReserve);assert.equal(row.charged,null);}finally{db.close();}
+  return reply;
+ };
+ for(const budget of [reserve,reserve+1]){
+  await withGuard(async(g,path)=>{
+   let n=0;const result=await g.dispatch(call,p=>{n++;return observe(g,path,response,cost,reserve)(p);});
+   assert.equal(n,1);assert.equal(result.status,'RETURNED');
+   const row=g.snapshot().attempts[0];assert.equal(row.reserved,reserve);assert.equal(row.charged,cost);
+  },undefined,budget);
+ }
+ const second={...call,wire:a.calls[1].wire},reply=JSON.stringify(a.calls[1].response);
+ const reserve2=inputCeiling*inputRate+second.wire.max_completion_tokens*outputRate;
+ for(const delta of [-1,0,1]){
+  await withGuard(async(g,path)=>{
+   await g.dispatch(call,observe(g,path,response,cost,reserve));
+   const before=g.snapshot().attempts;
+   if(delta<0){await insufficient(g,second,reply);assert.deepEqual(g.snapshot().attempts,before);}
+   else{const r=await g.dispatch(second,observe(g,path,reply,cost,reserve2));assert.equal(r.status,'RETURNED');const rows=g.snapshot().attempts;assert.equal(rows.length,2);assert.deepEqual(rows[0],before[0]);assert.equal(rows[1].reserved,reserve2);}
+  },undefined,cost+reserve2+delta);
+ }
 });

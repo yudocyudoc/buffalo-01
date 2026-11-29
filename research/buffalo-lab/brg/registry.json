@@ -108,28 +108,33 @@
     },
     {
       "id": "BRG-03",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         111
       ],
       "invariant": "Latest nested ILE projection and feedback flag must match exactly.",
-      "scope": "Controlled guided ILE history, one or two nested responses.",
+      "scope": "Controlled guided ILE history, one or two nested responses. Exact HTML/Markdown/plain projections in both nested counts and flags.",
       "sources": [
         "research/buffalo-lab/c1-parity/dispatch-history.mjs",
-        "research/buffalo-lab/c1-parity/dispatch-history.test.mjs"
+        "research/buffalo-lab/c1-parity/dispatch-history.test.mjs",
+        "engines/seldon-ile-user/SeldonILEUserBrain.js"
       ],
       "oracles": [
         "verifyPlannerHistory"
       ],
       "positive_controls": [
         "latest response",
-        "one response with unresolved feedback prefix"
+        "one response with unresolved feedback prefix",
+        "pre-existing HTML preserved",
+        "plain and Markdown exact conversion"
       ],
       "negative_controls": [
         "historical concatenation",
         "padded text",
-        "inverted flag"
+        "inverted flag",
+        "reparsed HTML wrapper",
+        "unconverted plain/Markdown"
       ],
       "gap": "Not proof of real WS variants or semantic dependence.",
       "integration": "executable",
@@ -147,6 +152,13 @@
             "BRG-03 valid latest response and flag",
             "BRG-03 exact latest text required",
             "BRG-03 unresolved single response flag"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/html-probes.test.mjs",
+          "names": [
+            "BRG-03 HTML is preserved exactly across one and two nested results",
+            "BRG-03 plain and Markdown project to exact HTML"
           ]
         }
       ]
@@ -193,13 +205,13 @@
     },
     {
       "id": "BRG-05",
-      "version": 2,
+      "version": 3,
       "kind": "contract",
       "origin": [
         110,
         111
       ],
-      "invariant": "Durable reservation precedes dispatch; ambiguity is retained.",
+      "invariant": "Durable reservation precedes dispatch; ambiguity is retained. Exact synthetic maximum reserve and cumulative budget admission.",
       "scope": "Pinned A/E fixture and local SQLite; 17 historical fault probes including crash, outstanding and settled reservations; reopen full attempts/history and precedence.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
@@ -215,12 +227,17 @@
         "C1_STRICT_REJECTION_PRESERVES_OUTSTANDING_PASS"
       ],
       "positive_controls": [
-        "valid reservation"
+        "valid reservation",
+        "reserve and reserve+1",
+        "SQLite exact committed reservation before callback",
+        "settled charge plus second reserve"
       ],
       "negative_controls": [
         "crash",
         "duplicate",
-        "prior settled/outstanding rejection"
+        "prior settled/outstanding rejection",
+        "reserve-1 and 20M reject before callback",
+        "cumulative budget one unit short"
       ],
       "gap": "Not distributed durability or real tariffs.",
       "integration": "executable",
@@ -231,7 +248,8 @@
           "names": [
             "BRG-05 existing pinned dispatch fault suite",
             "BRG-05 settled attempt and history survive full reopen",
-            "BRG-05 outstanding reservation precedes invalid history"
+            "BRG-05 outstanding reservation precedes invalid history",
+            "BRG-05 exact synthetic reservation and cumulative budget boundary"
           ]
         }
       ],
@@ -752,5 +770,5 @@
       "profile": "deep"
     }
   ],
-  "catalog_version": 4
+  "catalog_version": 5
 }

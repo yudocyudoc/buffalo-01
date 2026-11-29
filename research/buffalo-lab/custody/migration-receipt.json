@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "scope": "initial 15 exact ZIPs only; no scientific acceptance",
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "source_manifest_git_blob": "a44ebe11707267f6e36d2bc766b01673948f14f0",
+  "migration_head": "acef81a1cea3df96fc5e56ea37d46fb5babf61ad",
+  "reviewed_brg_head": "74951bf05bca47e535710425f0df5960632d15b4",
+  "run_id": 46223778480,
+  "job_id": 141224180603,
+  "archive": {
+    "artifact_id": 15294429212,
+    "name": "buffalo-custody-receipts",
+    "size_bytes": 22945,
+    "sha256": "ba99d34e1c4fbb266999b5d34304a85d8c81bb71c25764d56cd247dfef7d2027",
+    "key": "sha256/ba99d34e1c4fbb266999b5d34304a85d8c81bb71c25764d56cd247dfef7d2027.zip"
+  },
+  "publication": {
+    "status": "PASS",
+    "created_verified": 15,
+    "bytes": 3445335
+  },
+  "restore": {
+    "status": "PASS",
+    "verified": 15
+  },
+  "independent_cloudflare_rest_readback": {
+    "verified": 15,
+    "sha256_matches": 15,
+    "missing": 0,
+    "unexpected": 0
+  },
+  "brg_deep": {
+    "status": "PASS",
+    "rules_pass": 12,
+    "mutations_killed": 10,
+    "pinned_archives": 9,
+    "duration_ms": 33550,
+    "tree_sha": "9f9337900980e79d29ae326ae0119d1cdb2b3770",
+    "scope": "existing BRG v4, Terra REJECT unchanged"
+  },
+  "limits": [
+    "No inference or simulation; no merge.",
+    "R2 retention rule can be changed by an administrator.",
+    "This receipt is migration evidence, not an acceptance of BRG or an attestation of provider origin."
+  ]
+}

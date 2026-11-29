@@ -38,7 +38,7 @@ def validate(m):
             raise CustodyError("MANIFEST_KEY")
         if any(type(r.get(k)) is not int or r[k] <= 0 for k in ("artifact_id", "run_id", "size_bytes")):
             raise CustodyError("MANIFEST_NUMERIC")
-        if r.get("kind") not in ("frozen", "brg_report"):
+        if r.get("kind") not in ("frozen", "brg_report", "custody_receipt"):
             raise CustodyError("MANIFEST_KIND")
     for field in ("file", "artifact_id", "key"):
         if len({r[field] for r in rows}) != len(rows):
@@ -99,7 +99,7 @@ class R2:
     def put_new(self, row, source):
         # R2 evaluates If-None-Match atomically; never use unconditional PUT.
         p = self.call("put-object", "--bucket", BUCKET, "--key", row["key"],
-                      "--body", str(source), "--content-type", "application/zip", "--if-none-match", "*")
+                      "--body", str(source), "--content-type", row.get("content_type", "application/zip"), "--if-none-match", "*")
         return p.returncode == 0
 
     def get(self, row, dest):

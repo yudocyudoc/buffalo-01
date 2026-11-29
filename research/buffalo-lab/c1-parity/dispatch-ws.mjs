@@ -11,7 +11,9 @@ import {prepareAcceptedCase,SOURCE,verifyCaptureReceipt} from './semantic-packet
 import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-guard.mjs';
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
 import {verifyThreeWayReceipt} from './dispatch-history.mjs';
-export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null,transportExperiment=false}={}){
+import {fixtureBroker} from './controlled-broker-fixture.mjs';
+export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null,transportExperiment=false,brokerHead=null}={}){
+ assert(!brokerHead||(transportExperiment&&dynamicPlannerIds&&variantExperiment&&!fault),'BROKER_REHEARSAL_POSITIVE_ONLY');
  const transportFault=['disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault);assert(!transportFault||transportExperiment,'TRANSPORT_MODE_REQUIRED');assert(!transportExperiment||dynamicPlannerIds,'TRANSPORT_REQUIRES_DYNAMIC');
  assert([null,'foreign-history','foreign-all','wrong-action','binding-exception','disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
  assert(['no-demand','resolved','unresolved'].includes(feedbackVariant),'FEEDBACK_VARIANT');
@@ -24,9 +26,9 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
  const cases=Object.fromEntries(PINS.filter(p=>['A','E'].includes(p.caseId)).map(p=>[p.caseId,read(p.caseId+'.zip',p.archive_sha256,'semantic-capture-'+p.caseId+'.json')]));
  // Derive the five-call variant only by removing the retry engine template.
  // The final planner template stays pinned except actual observed tool texts.
- const templates=Object.fromEntries(Object.entries(cases).map(([id,c])=>[id,demands?c.calls:[...c.calls.slice(0,4),c.calls[5]]]));
- const db=join(out,'pilot.sqlite'),guard=new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:transportExperiment});
- const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,transport_experiment:transportExperiment,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
+ const templates=Object.fromEntries(Object.entries(cases).map(([id,c])=>[id,brokerHead||demands?c.calls:[...c.calls.slice(0,4),c.calls[5]]]));
+ const db=join(out,'pilot.sqlite'),guard=brokerHead?fixtureBroker(out,ledger,templates,brokerHead):new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:transportExperiment});
+ const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,transport_experiment:transportExperiment,broker_rehearsal:brokerHead!==null,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
  const save=()=>{report.ledger=guard.snapshot();writeFileSync(join(out,'guarded-ws-report.json'),JSON.stringify(report,null,2)+'\n');};save();
  let offset=0,bindingCalls=0,fixtureCalls=0,faultInjected=false;const boundary=[];
  // No implicit fallback at the binding boundary, including between sessions.

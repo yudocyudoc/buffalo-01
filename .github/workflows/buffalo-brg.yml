@@ -9,6 +9,7 @@ on:
       - 'package-lock.json'
 permissions:
   contents: read
+  actions: read
 jobs:
   brg:
     runs-on: ubuntu-latest
@@ -22,15 +23,32 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Execute isolated BRG
+      - name: Download pinned BRG archives (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/brg-input"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15282040149/zip" > "$RUNNER_TEMP/brg-input/plan.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15277399617/zip" > "$RUNNER_TEMP/brg-input/A.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15278980085/zip" > "$RUNNER_TEMP/brg-input/E.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15287372436/zip" > "$RUNNER_TEMP/brg-input/guarded-ws.zip"
+      - name: Execute isolated BRG quick
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/brg/run.mjs --head "$EXPECTED_HEAD" --profile quick --report "$RUNNER_TEMP/brg-report.json"
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/brg/run.mjs --head "$EXPECTED_HEAD" --profile quick --report "$RUNNER_TEMP/brg-quick.json"
+      - name: Execute isolated BRG deep
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/brg/run.mjs --head "$EXPECTED_HEAD" --profile deep --artifact-dir "$RUNNER_TEMP/brg-input" --report "$RUNNER_TEMP/brg-deep.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: buffalo-brg-report
-          path: ${{ runner.temp }}/brg-report.json
+          path: |
+            ${{ runner.temp }}/brg-quick.json
+            ${{ runner.temp }}/brg-deep.json
           if-no-files-found: error
           retention-days: 30

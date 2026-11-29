@@ -153,16 +153,18 @@
     },
     {
       "id": "BRG-04",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         111
       ],
       "invariant": "Late completion cannot settle an expired attempt.",
-      "scope": "Fixture deadline only.",
+      "scope": "Pinned A/E fixture; host monotonic deadline, timer rejection and reservation retention.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
-        "research/buffalo-lab/c1-parity/dispatch-faults.mjs"
+        "research/buffalo-lab/c1-parity/dispatch-faults.mjs",
+        "research/buffalo-lab/brg/guard-probes.test.mjs",
+        "research/buffalo-lab/brg/artifacts.json"
       ],
       "oracles": [
         "FixtureDispatchGuard",
@@ -174,25 +176,38 @@
       "negative_controls": [
         "late completion"
       ],
-      "gap": "Requires pinned integration inputs; no remote cancellation.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "No claim about cancellation of remote providers or arbitrary blocking I/O.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/brg/guard-probes.test.mjs",
+          "names": [
+            "BRG-04 synchronous deadline rejects and retains reservation",
+            "BRG-04 valid dispatch settles",
+            "BRG-04 async late completion cannot settle"
+          ]
+        }
+      ],
+      "profile": "deep"
     },
     {
       "id": "BRG-05",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         110,
         111
       ],
       "invariant": "Durable reservation precedes dispatch; ambiguity is retained.",
-      "scope": "SQLite fixture ledger.",
+      "scope": "Pinned A/E fixture and local SQLite; 17 historical fault probes including crash, outstanding and settled reservations; reopen full attempts/history and precedence.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.test.mjs",
-        "research/buffalo-lab/c1-parity/dispatch-faults.mjs"
+        "research/buffalo-lab/c1-parity/dispatch-faults.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+        "research/buffalo-lab/brg/guard-probes.test.mjs",
+        "research/buffalo-lab/brg/artifacts.json"
       ],
       "oracles": [
         "FixtureDispatchGuard",
@@ -207,37 +222,63 @@
         "duplicate",
         "prior settled/outstanding rejection"
       ],
-      "gap": "Terra reopening full fields and precedence extension pending; no distributed claim.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "Not distributed durability or real tariffs.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/brg/guard-probes.test.mjs",
+          "names": [
+            "BRG-05 existing pinned dispatch fault suite",
+            "BRG-05 settled attempt and history survive full reopen",
+            "BRG-05 outstanding reservation precedes invalid history"
+          ]
+        }
+      ],
+      "profile": "deep"
     },
     {
       "id": "BRG-06",
-      "version": 1,
+      "version": 2,
       "kind": "contract",
       "origin": [
         111
       ],
-      "invariant": "Guarded mode cannot fall back to default dispatch.",
-      "scope": "Controlled loopback fixture.",
+      "invariant": "Strict fixture preflight must deny callback; archived #111 boundary evidence must reconcile with stored attempts and original WS captures.",
+      "scope": "Current strict fixture rejects before callback; historical #111 WS report reconciled with original capture receipts and SQLite. Historical archive audit is not a new WS execution.",
       "sources": [
         "research/buffalo-lab/c1-parity/dispatch-ws.mjs",
-        "research/buffalo-lab/c1-parity/dispatch-faults.mjs"
+        "research/buffalo-lab/c1-parity/dispatch-faults.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+        "research/buffalo-lab/brg/guard-probes.test.mjs",
+        "research/buffalo-lab/brg/artifacts.json"
       ],
       "oracles": [
-        "exerciseGuardedWs"
+        "exerciseGuardedWs",
+        "verifyThreeWayReceipt",
+        "SQLite and archive reconciliation"
       ],
       "positive_controls": [
-        "binding route"
+        "historical paired receipt and stored attempt",
+        "strict successful dispatch covered by BRG-05"
       ],
       "negative_controls": [
-        "fallback bypass"
+        "missing history",
+        "tampered archive/digest or mismatch between attempts and captures"
       ],
-      "gap": "Pinned WS artifacts and external isolation not integrated.",
-      "integration": "inventory_only",
-      "severity": "advisory",
-      "tests": []
+      "gap": "Full current WS fallback/listener boundary remains UNVERIFIED; no live or new simulation.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/brg/guard-probes.test.mjs",
+          "names": [
+            "BRG-06 strict rejection does not invoke fixture",
+            "BRG-06 historical WS evidence reconciles with SQLite"
+          ]
+        }
+      ],
+      "profile": "deep"
     },
     {
       "id": "BRG-07",
@@ -432,5 +473,6 @@
       "severity": "advisory",
       "tests": []
     }
-  ]
+  ],
+  "catalog_version": 2
 }

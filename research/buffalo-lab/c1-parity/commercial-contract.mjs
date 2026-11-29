@@ -35,7 +35,8 @@ export function rehearsalTransport(account,respond){
   const r=await respond({url,method:'POST',body,body_sha256:hash(body),request_sha256:packet.request_sha256,attempt_id:packet.attempt_id,redirect:'error',retry:0});
   assert(r&&r.status===200,'TRANSPORT_HTTP_FAILURE');
   assert(typeof r.body==='string'&&Buffer.byteLength(r.body)<=1024*1024,'TRANSPORT_RESPONSE_BOUND');
-  quotedUsage(JSON.parse(r.body).usage,wire);
+  // Return bounded HTTP-200 bytes to the durable guard before validating
+  // usage, so rejected accounting evidence is not discarded.
   return r.body;
  };
 }

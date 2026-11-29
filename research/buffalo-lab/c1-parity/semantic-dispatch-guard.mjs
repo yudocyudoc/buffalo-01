@@ -6,7 +6,7 @@ import {Validator} from '@cfworker/json-schema';
 import {POLICY,sha,schedule,checkWire,validateGuidedPlanner} from './semantic-live-plan.mjs';
 import {verifyPlannerHistory,verifyFrozenPlannerWire,verifyDynamicPlannerWire} from './dispatch-history.mjs';
 import {performance} from 'node:perf_hooks';
-import {QUOTE,quotedCharge,quotedReserve,quotedUsage} from './commercial-contract.mjs';
+import {QUOTE,quotedReserve,quotedUsage} from './commercial-contract.mjs';
 import {RUBRIC} from './intervention-families.mjs';
 import {comparisonHash} from '../../../agent/tools/builtin/c1ParityComparison.js';
 import {acceptedGemmaModel} from '../../../infra/private-merlin/gemma-response.mjs';
@@ -180,7 +180,8 @@ export class FixtureDispatchGuard{
    const result=await Promise.race([deadline,Promise.resolve().then(()=>{this.#checkAdmission();return fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id});})]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
-   const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested);const cost=this.#admission?.billing===QUOTE.contract?quotedUsage(r.usage,bound):fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
+   const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound):null;
+   const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested);const cost=quoteCost??fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
    if(!nested){validateGuidedPlanner(r,reservation.plannerStep,context);
     if(this.#dynamicPlannerIds&&r.choices[0].message.tool_calls?.length){const id=r.choices[0].message.tool_calls[0].id;const earlier=this.#db.prepare("SELECT response FROM attempts WHERE slot=? AND kind='planner' AND status='RETURNED'").all(slotId);assert(!earlier.some(x=>(JSON.parse(x.response).choices[0].message.tool_calls??[]).some(a=>a.id===id)),'DYNAMIC_ACTION_DUPLICATE');}
    }

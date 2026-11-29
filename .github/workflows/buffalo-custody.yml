@@ -1,0 +1,85 @@
+name: Buffalo custody (private R2)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+  pull_request:
+    paths:
+      - 'research/buffalo-lab/custody/**'
+      - '.github/workflows/buffalo-custody.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Local custody contract tests (no credentials)
+        run: python -B -m unittest discover -s research/buffalo-lab/custody -p 'custody_test.py' -v
+      - name: Stage historical ZIPs from GitHub and verify bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py stage --directory "$RUNNER_TEMP/custody-stage"
+          python -B research/buffalo-lab/custody/custody.py verify --directory "$RUNNER_TEMP/custody-stage"
+  publish:
+    # Never expose R2 credentials to pull_request jobs. Explicit opt-in and a
+    # protected environment on the exact trusted migration branch are required.
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name != 'pull_request' && github.ref == 'refs/heads/research/buffalo-custody' && vars.BUFFALO_CUSTODY_ENABLED == 'true'
+    needs: verify
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage originals (GitHub credential only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B research/buffalo-lab/custody/custody.py stage --directory "$RUNNER_TEMP/custody-stage"
+      - name: Publish immutable ZIPs and verify independent readback
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          aws --version
+          python -B research/buffalo-lab/custody/custody.py publish --directory "$RUNNER_TEMP/custody-stage" | tee "$RUNNER_TEMP/custody-publish.jsonl"
+      - name: Restore all fifteen originals independently from R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py restore --directory "$RUNNER_TEMP/brg-input" | tee "$RUNNER_TEMP/custody-restore.jsonl"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Execute existing BRG Deep against R2-restored bytes (offline)
+        run: |
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/brg/run.mjs --head "$GITHUB_SHA" --profile deep --artifact-dir "$RUNNER_TEMP/brg-input" --report "$RUNNER_TEMP/brg-r2-deep.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: buffalo-custody-receipts
+          path: |
+            ${{ runner.temp }}/custody-publish.jsonl
+            ${{ runner.temp }}/custody-restore.jsonl
+            ${{ runner.temp }}/brg-r2-deep.json
+          if-no-files-found: warn
+          retention-days: 30

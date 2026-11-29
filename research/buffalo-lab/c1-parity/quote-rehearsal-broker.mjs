@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {POLICY,sha} from './semantic-live-plan.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
 import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
+import {TransportJournal} from './transport-journal.mjs';
 const fields=['contract','mode','plan_sha256','implementation_head','account_id','run_id','model','phase','max_calls','budget_nano_usd','quote_sha256','template_sha256','not_before_ms','expires_ms'];
 export const permitBytes=p=>Buffer.from(JSON.stringify(fields.map(k=>p[k])));
 const digest=x=>createHash('sha256').update(x).digest('hex');
@@ -41,21 +42,22 @@ export class LocalClaimRegistry{
 }
 export function claimIdentity(p){return 'sha256/pilot-claims/'+sha([p.account_id,p.plan_sha256,p.phase])+'.json';}
 export class QuoteRehearsalBroker{
- #guard;#permit;#claim;#transport;
+ #guard;#permit;#claim;#transport;#journal;
  constructor(root,ledger,envelope,trust){
   verifyDisabledLedger(ledger);
   const templates=structuredClone(trust.templates);this.#permit=verifyQuotePermit(envelope,{...trust,templates});const p=this.#permit.payload;
   const dir=realpathSync(root),path=join(dir,'pilot.sqlite');assert(lstatSync(dir).isDirectory()&&!existsSync(path),'FRESH_PILOT_REQUIRED');
-  this.#transport=rehearsalTransport(p.account_id,trust.respond);
+  assert(typeof trust.respond==='function','REHEARSAL_RESPONDER_REQUIRED');
   const key=claimIdentity(p),body=JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key,permit:this.#permit});
   // Claim before creation of any dispatch state. Failed/ambiguous claim or
   // later initialization consumes the pilot conservatively. No resume path.
   trust.registry.claim(key,body);this.#claim={key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
   this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission:{digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract}});
+  try{this.#journal=new TransportJournal(path,trust.respond);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
  }
  dispatch(request,options){return this.#guard.dispatch(request,this.#transport,options);}
  sealSession(slot,session){return this.#guard.sealSession(slot,session);}
  failSession(slot,session,reason){return this.#guard.failSession(slot,session,reason);}
- snapshot(){return {...this.#guard.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
- close(){this.#guard.close();}
+ snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
+ close(){this.#guard.close();this.#journal.close();}
 }

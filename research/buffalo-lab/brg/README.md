@@ -51,3 +51,7 @@ New named baselines: BRG-10 5, BRG-11 12, BRG-12 5. New curated mutants remove e
 ## Catalog v5 — Terra regression increment
 
 See TERRA_DELTA.md. Quick 7 rules/73 named baseline cases/4 curated mutations; Deep 12 rules/99 named baseline cases/12 curated mutations. Five runner meta tests are separate from the rule denominator and must pass before rule execution. BRG-03 and BRG-05 version increments, original domain implementations unchanged. No independent acceptance yet.
+
+## Catalog v6 — cumulative budget property
+
+BRG-05 v4 adds two independent prefix-accounting controls and one curated sum-to-max mutant after Terra PARTIAL. Deep 101 named cases, 13 mutants; Quick unchanged (73/4); five metatests separate. See TERRA_DELTA.md. Original guard unchanged.

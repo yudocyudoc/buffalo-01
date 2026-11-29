@@ -205,14 +205,14 @@
     },
     {
       "id": "BRG-05",
-      "version": 3,
+      "version": 4,
       "kind": "contract",
       "origin": [
         110,
         111
       ],
-      "invariant": "Durable reservation precedes dispatch; ambiguity is retained. Exact synthetic maximum reserve and cumulative budget admission.",
-      "scope": "Pinned A/E fixture and local SQLite; 17 historical fault probes including crash, outstanding and settled reservations; reopen full attempts/history and precedence.",
+      "invariant": "Durable reservation precedes dispatch; ambiguity is retained. Exact synthetic maximum reserve and cumulative budget admission. Admission uses the sum across settled attempts, including across slot boundaries.",
+      "scope": "Pinned A/E fixture and local SQLite; 17 historical fault probes including crash, outstanding and settled reservations; reopen full attempts/history and precedence. Seven-call A trajectory (six guided, one direct), original and deliberately varied synthetic usage; reachable prefix boundaries and SQLite reopen.",
       "sources": [
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
         "research/buffalo-lab/c1-parity/semantic-dispatch-guard.test.mjs",
@@ -230,16 +230,21 @@
         "valid reservation",
         "reserve and reserve+1",
         "SQLite exact committed reservation before callback",
-        "settled charge plus second reserve"
+        "settled charge plus second reserve",
+        "third admission at exact sum+reserve and +1",
+        "seven-call original and heterogeneous-usage trajectories",
+        "reopen after two settlements; first direct slot after guided"
       ],
       "negative_controls": [
         "crash",
         "duplicate",
         "prior settled/outstanding rejection",
         "reserve-1 and 20M reject before callback",
-        "cumulative budget one unit short"
+        "cumulative budget one unit short",
+        "third admission at 26,236,399 rejects before callback",
+        "every reachable prefix one unit below threshold with earlier cap precedence"
       ],
-      "gap": "Not distributed durability or real tariffs.",
+      "gap": "Not distributed durability or real tariffs. Finite controlled route, not proof over every possible route or real billing.",
       "integration": "executable",
       "severity": "blocking",
       "tests": [
@@ -250,6 +255,13 @@
             "BRG-05 settled attempt and history survive full reopen",
             "BRG-05 outstanding reservation precedes invalid history",
             "BRG-05 exact synthetic reservation and cumulative budget boundary"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/budget-prefix.test.mjs",
+          "names": [
+            "BRG-05 sum of settled charges gates every reachable prefix",
+            "BRG-05 full guided and next-slot positive accounting"
           ]
         }
       ],
@@ -770,5 +782,5 @@
       "profile": "deep"
     }
   ],
-  "catalog_version": 5
+  "catalog_version": 6
 }

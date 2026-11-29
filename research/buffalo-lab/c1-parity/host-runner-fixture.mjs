@@ -5,6 +5,7 @@ import {readFileSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
 import {PINS,POLICY,sha} from './semantic-live-plan.mjs';
 import {SOURCE} from './semantic-packets.mjs';
 import {PLAN_HASH} from './semantic-dispatch-guard.mjs';
@@ -12,7 +13,8 @@ import {QUOTE} from './commercial-contract.mjs';
 import {permitBytes,QuoteRehearsalBroker,LocalClaimRegistry} from './quote-rehearsal-broker.mjs';
 import {runBrokerPilot} from './pilot-host-runner.mjs';
 import {session} from '../../../infra/full-runtime/test-session.mjs';
-export async function exerciseHostRehearsal(request,key,bindProvider,input,out,head,variant){
+export async function exerciseHostRehearsal(request,key,bindProvider,input,out,head,variant,fault=null){
+ assert([null,'missing-seal-evidence','planner-hash','direct-journal'].includes(fault));
  assert(['resolved','no-demand','unresolved'].includes(variant));mkdirSync(out,{recursive:true});
  const read=(file,expected,name)=>{const path=join(input,file);assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),expected);return JSON.parse(execFileSync('unzip',['-p',path,name],{maxBuffer:32*1024*1024}));};
  const ledger=read('plan.zip','b1bf12f78993c3374eaa54cd26c8a202d3adb776fbd0298c945e7e02519cb1cf','ledger.json');
@@ -33,7 +35,16 @@ export async function exerciseHostRehearsal(request,key,bindProvider,input,out,h
  }};
  let broker;try{
   broker=new QuoteRehearsalBroker(out,ledger,envelope,trust);
-  const r=await runBrokerPilot({broker,ledger,cases,families,request,key,bindProvider,session,out});
-  assert.deepEqual(r.sessions.map(s=>s.terminal.flags),Array.from({length:2},()=>variant==='no-demand'?[false]:[true,variant==='unresolved']));
+  if(!fault){const r=await runBrokerPilot({broker,ledger,cases,families,request,key,bindProvider,session,out});assert.deepEqual(r.sessions.map(s=>s.terminal.flags),Array.from({length:2},()=>variant==='no-demand'?[false]:[true,variant==='unresolved']));}
+  else{
+   const wrapper=new Proxy(broker,{get(target,name){if(name==='sealSession')return (slot,id,evidence)=>{if(fault==='missing-seal-evidence')return target.sealSession(slot,id);if(fault==='planner-hash'){const changed=structuredClone(evidence);delete changed.receipts[0].request_sha256;return target.sealSession(slot,id,changed);}return target.sealSession(slot,id,evidence);};const value=target[name];return typeof value==='function'?value.bind(target):value;}});
+   if(fault==='direct-journal'){const db=new DatabaseSync(join(out,'pilot.sqlite'));try{const direct=ledger.rows[1].id.replaceAll("'","''");db.exec(`CREATE TRIGGER controlled_direct_corruption AFTER UPDATE OF status ON attempts WHEN NEW.status='RETURNED' AND NEW.slot='${direct}' BEGIN UPDATE transport_receipts SET response_sha256='corrupted' WHERE attempt_id=NEW.id; END`);}finally{db.close();}}
+   const witness=fault==='missing-seal-evidence'?/SESSION_EVIDENCE_REQUIRED/:fault==='planner-hash'?/GATEWAY_REQUEST_HASH/:/corrupted/;
+   await assert.rejects(runBrokerPilot({broker:wrapper,ledger,cases,families,request,key,bindProvider,session,out}),witness);
+   const before=broker.snapshot(),n=fault==='direct-journal'?7:6;assert.equal(before.attempts.length,n);assert.equal(before.transport_receipts.length,n);assert.equal(before.halted,'HOST_RECONCILIATION_FAILED');assert.equal(before.reconciled_attempts.length,fault==='direct-journal'?6:0);assert.equal(before.session_seals[0].status,fault==='direct-journal'?'VERIFIED':'FAILED');assert(before.attempts.every(a=>a.status==='RETURNED'&&a.charged!==null));
+   const next=ledger.rows[fault==='direct-journal'?2:1];await assert.rejects(broker.dispatch({slotId:next.id,kind:'engine',wire:cases[next.caseId].candidates[next.arm].wire}),/PILOT_HALTED/);assert.equal(broker.snapshot().attempts.length,n);assert.equal(broker.snapshot().transport_receipts.length,n);
+   const db=new DatabaseSync(join(out,'pilot.sqlite'),{readOnly:true});try{assert.equal(db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,'HOST_RECONCILIATION_FAILED');}finally{db.close();}
+   const {writeFileSync}=await import('node:fs');writeFileSync(join(out,'sol-negative.json'),JSON.stringify({status:'PASS',fault,attempts:n,next_callbacks:0,snapshot:broker.snapshot()},null,2)+'\n');console.log('G1_SOL_RECONCILIATION_NEGATIVE_PASS '+JSON.stringify({fault,attempts:n,next_callbacks:0}));
+  }
  }finally{broker?.close();registry.close();}
 }

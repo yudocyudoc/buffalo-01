@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
-import {boundHttpResponder} from './bound-http-responder.mjs';
+import {boundHttpResponder,openNativeJournal} from './bound-http-responder.mjs';
 import {endpoint} from './commercial-contract.mjs';
 import {openLivePilot,LIVE_ACTIVATION_ENABLED} from './quote-rehearsal-broker.mjs';
 const key='sha256/pilot-claims/'+'a'.repeat(64)+'.json',body='{"controlled":true}',hash=x=>createHash('sha256').update(x).digest('hex');
@@ -47,4 +47,20 @@ test('HTTP: absolute deadline, invalid UTF8, over cap and abort reject once',asy
 test('live gate fails before reading any trust fields, claims or credentials',()=>{
  assert.equal(LIVE_ACTIVATION_ENABLED,false);const trust=new Proxy({},{get(){throw Error('unexpected trust access');}});
  assert.throws(()=>openLivePilot(null,null,null,trust),/LIVE_ACTIVATION_DISABLED/);
+});
+
+test('native entry is disabled and public emitter cannot use a real token/default request',()=>{
+ assert.throws(()=>openNativeJournal(null,null,null),/LIVE_ACTIVATION_DISABLED/);
+ assert.throws(()=>boundHttpResponder(account,'fake-token'),/HTTP_CONTROLLED_EMITTER_ONLY/);
+ assert.throws(()=>boundHttpResponder(account,'other-token',{request:fake().request}),/HTTP_CONTROLLED_EMITTER_ONLY/);
+});
+test('HTTP error carries status, exact observed-byte digest and bounded prefix',async()=>{
+ for(const [settings,reason,bytes,prefix,complete] of [
+  [{status:503,chunks:[Buffer.from([255])]},'HTTP_RESPONSE_NOT_UTF8',Buffer.from([255]),Buffer.from([255]),true],
+  [{status:429,chunks:[Buffer.from('12345')]},'HTTP_RESPONSE_OVER_CAP',Buffer.from('12345'),Buffer.from('1234'),false],
+  [{status:502,chunks:[Buffer.from('ab')],abort:true},'HTTP_RESPONSE_ABORTED',Buffer.from('ab'),Buffer.from('ab'),false]]){
+  const f=fake(settings),respond=boundHttpResponder(account,'fake-token',{request:f.request,maxBytes:4});
+  await assert.rejects(respond(packet),e=>{assert.equal(e.message,reason);assert.deepEqual(e.transportEvidence,{http_status:settings.status,reason,observed_bytes:bytes.length,observed_sha256:hash(bytes),prefix_base64:prefix.toString('base64'),body_complete:complete});return true;});
+  assert.equal(f.calls.length,1);
+ }
 });

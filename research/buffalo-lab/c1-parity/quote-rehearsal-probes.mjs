@@ -5,6 +5,9 @@ import {join} from 'node:path';
 import {createHash,generateKeyPairSync,sign,verify,createPublicKey} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
+import {EventEmitter} from 'node:events';
+import {boundHttpResponder} from './bound-http-responder.mjs';
+import {TransportJournal} from './transport-journal.mjs';
 import {PINS,POLICY,sha} from './semantic-live-plan.mjs';
 import {PLAN_HASH} from './semantic-dispatch-guard.mjs';
 import {QUOTE,quotedCharge,quotedReserve} from './commercial-contract.mjs';
@@ -20,7 +23,7 @@ const action=c.calls[0].response.choices[0].message.tool_calls[0],event={type:'t
 const request=i=>({slotId:row.id,kind:'planner',wire:c.calls[i].wire,context}),options=i=>({history:{sessionId:session,runInfo,events:i===0?[]:[event]}});
 const root=mkdtempSync(join(tmpdir(),'quote-broker-')),records=[];
 let i=0;
-function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStatus=200,alter=null}={}){
+function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStatus=200,alter=null,httpFault=null}={}){
  const dir=join(root,String(++i));mkdirSync(dir);const pilot=join(dir,'pilot');mkdirSync(pilot);
  const registry=new LocalClaimRegistry(join(dir,'registry.sqlite')),keys=generateKeyPairSync('ed25519'),now=Date.now();
  const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'QUOTE_REHEARSAL_ONLY',plan_sha256:PLAN_HASH,implementation_head:'1'.repeat(40),account_id:account,run_id:'2'.repeat(32),model:POLICY.model,phase:'pilot',max_calls:maxCalls,budget_nano_usd:budget,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:now-1000,expires_ms:now+600000};
@@ -29,12 +32,14 @@ function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStat
  const trust={accountId:account,expectedHead:payload.implementation_head,expectedRunId:payload.run_id,templates,trustedPublicKey:keys.publicKey.export({type:'spki',format:'pem'}),registry,respond:async r=>{
   const db=new DatabaseSync(join(pilot,'pilot.sqlite'),{readOnly:true});try{const a=db.prepare('SELECT * FROM attempts WHERE id=?').get(r.attempt_id);assert.equal(a.status,'RESERVED');assert.equal(a.request_sha,r.request_sha256);assert.equal(a.reserved,quotedReserve(JSON.parse(a.request)));const w=JSON.parse(r.body);assert.equal(w.model,POLICY.model);delete w.model;assert.deepEqual(w,JSON.parse(a.request));}finally{db.close();}
   assert.equal(r.url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions');assert.equal(r.retry,0);assert.equal(r.redirect,'error');assert.equal(r.body_sha256,createHash('sha256').update(r.body).digest('hex'));
-  calls.push(r);const response=structuredClone(c.calls[calls.length-1].response);if(alter)alter(response);
+  calls.push(r);
+  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,request:(url,opts,cb)=>{const q=new EventEmitter();q.destroy=()=>{};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));res.emit(httpFault==='abort'?'aborted':'end');});return q;}});return respond(r);}
+  const response=structuredClone(c.calls[calls.length-1].response);if(alter)alter(response);
   return {status:responseStatus,body:JSON.stringify(response)};
  }};
  return {dir,pilot,registry,trust,payload,seal,envelope:seal(payload),calls};
 }
-async function scenario(name,settings,fn){const s=setup(settings);let b;try{b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);await fn(s,b);const snap=b.snapshot();assert.equal(snap.transport_receipts.length,s.calls.length);for(const [i,r] of snap.transport_receipts.entries()){assert.equal(r.attempt_id,s.calls[i].attempt_id);assert.equal(r.request_sha256,s.calls[i].request_sha256);assert.equal(r.body_sha256,s.calls[i].body_sha256);assert.equal(r.response_sha256,createHash('sha256').update(r.response).digest('hex'));}records.push({name,status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:b.snapshot()});}finally{b?.close();s.registry.close();}}
+async function scenario(name,settings,fn){const s=setup(settings);let b;try{b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);await fn(s,b);const snap=b.snapshot();assert.equal(snap.transport_receipts.length,s.calls.length);for(const [i,r] of snap.transport_receipts.entries()){assert.equal(r.attempt_id,s.calls[i].attempt_id);assert.equal(r.request_sha256,s.calls[i].request_sha256);assert.equal(r.body_sha256,s.calls[i].body_sha256);if(r.response!==null)assert.equal(r.response_sha256,createHash('sha256').update(r.response).digest('hex'));else if(r.failure_evidence){const f=JSON.parse(r.failure_evidence);assert.equal(r.response_sha256,f.observed_sha256);assert.equal(r.response_bytes,f.observed_bytes);}}records.push({name,status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:b.snapshot()});}finally{b?.close();s.registry.close();}}
 try{
  assert.equal(quotedReserve(c.calls[0].wire),26224000);
  assert.equal(quotedCharge(50,20),22000);
@@ -57,6 +62,9 @@ try{
  await scenario('http-429-no-retry',{responseStatus:429},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/TRANSPORT_HTTP_FAILURE/);await assert.rejects(b.dispatch(request(0),options(0)),/PILOT_HALTED/);assert.equal(s.calls.length,1);assert.equal(b.snapshot().attempts[0].charged,null);const r=b.snapshot().transport_receipts[0];assert.equal(r.http_status,429);assert.equal(r.status,'OBSERVED');assert.equal(r.response_sha256,createHash('sha256').update(r.response).digest('hex'));});
  await scenario('unknown-usage',{alter:r=>{r.usage.cached_tokens=2;}},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/QUOTE_USAGE_FIELDS/);assert.equal(s.calls.length,1);const a=b.snapshot().attempts[0];assert.equal(a.reserved,26224000);assert.equal(a.charged,null);assert.equal(a.status,'FAILED_OR_AMBIGUOUS');assert.equal(JSON.parse(a.response).usage.cached_tokens,2);assert.equal(a.response_sha,createHash('sha256').update(a.response).digest('hex'));});
  await scenario('contradictory-total',{alter:r=>{r.usage.total_tokens++;}},async(s,b)=>{await assert.rejects(b.dispatch(request(0),options(0)),/QUOTE_TOTAL_MISMATCH/);const a=b.snapshot().attempts[0];assert.equal(a.status,'FAILED_OR_AMBIGUOUS');assert.equal(a.charged,null);assert.equal(JSON.parse(a.response).usage.total_tokens,71);assert.equal(a.response_sha,createHash('sha256').update(a.response).digest('hex'));assert.equal(s.calls.length,1);});
+ for(const [fault,reason,bytes,prefix] of [['invalid','HTTP_RESPONSE_NOT_UTF8',Buffer.from([255]),Buffer.from([255])],['oversize','HTTP_RESPONSE_OVER_CAP',Buffer.from('abcde'),Buffer.from('abcd')],['abort','HTTP_RESPONSE_ABORTED',Buffer.from('ab'),Buffer.from('ab')]])await scenario('http-'+fault,{httpFault:fault},async(s,b)=>{
+  await assert.rejects(b.dispatch(request(0),options(0)),new RegExp(reason));const snap=b.snapshot(),r=snap.transport_receipts[0],a=snap.attempts[0];assert.equal(r.status,'AMBIGUOUS');assert.equal(r.http_status,503);assert.equal(r.reason,reason);assert.equal(r.response_bytes,bytes.length);assert.equal(r.response_sha256,createHash('sha256').update(bytes).digest('hex'));assert.equal(JSON.parse(r.failure_evidence).prefix_base64,prefix.toString('base64'));assert.equal(a.charged,null);assert.equal(a.status,'FAILED_OR_AMBIGUOUS');await assert.rejects(b.dispatch(request(0),options(0)),/PILOT_HALTED/);assert.equal(s.calls.length,1);
+ });
  const s=setup();try{
   for(const [field,value] of Object.entries({mode:'LIVE',account_id:'0'.repeat(32),quote_sha256:'0'.repeat(64),plan_sha256:'0'.repeat(64),max_calls:17,expires_ms:0})){assert.throws(()=>verifyQuotePermit(s.seal({...s.payload,[field]:value}),s.trust),undefined,field);}
   assert.throws(()=>verifyQuotePermit({...s.envelope,payload:{...s.payload,budget_nano_usd:1}},s.trust),/SIGNATURE_INVALID/);

@@ -16,6 +16,9 @@ jobs:
           - {scenario: broker-resolved, variant: resolved}
           - {scenario: broker-no-demand, variant: no-demand}
           - {scenario: broker-unresolved, variant: unresolved}
+          - {scenario: sol-missing-seal, variant: resolved, sol_fault: missing-seal-evidence}
+          - {scenario: sol-planner-hash, variant: resolved, sol_fault: planner-hash}
+          - {scenario: sol-direct-journal, variant: resolved, sol_fault: direct-journal}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,13 +61,14 @@ jobs:
           C1_PARITY_BROKER_HEAD: ${{ github.sha }}
           C1_PARITY_QUOTE_BROKER: 'true'
           C1_PARITY_HOST_REHEARSAL: 'true'
+          C1_PARITY_SOL_FAULT: ${{ matrix.sol_fault || '' }}
           C1_PARITY_GUARDED_FAULT: ${{ matrix.fault || '' }}
         shell: bash
         run: |
           set -euo pipefail
           export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RUNNER_TEMP/full-tools" FULL_PYTHON_PATH="$(dirname "$(command -v python3)")"
           export C1_PARITY_REPORT="$RUNNER_TEMP/guarded-ws" C1_PARITY_ACCUMULATE=true C1_PARITY_STRICT_CACHE=true C1_PARITY_COMPARISON=true C1_PARITY_COMPARATIVE_FEEDBACK=true C1_PARITY_GUARDED_INPUT="$RUNNER_TEMP/dispatch-input"
-          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,BUFFALO_SIMLIN_PYTHON,C1_PARITY_REPORT,C1_PARITY_ACCUMULATE,C1_PARITY_STRICT_CACHE,C1_PARITY_COMPARISON,C1_PARITY_COMPARATIVE_FEEDBACK,C1_PARITY_GUARDED_INPUT,C1_PARITY_GUARDED_VARIANT,C1_PARITY_GUARDED_DYNAMIC,C1_PARITY_GUARDED_FAULT,C1_PARITY_GUARDED_TRANSPORT,C1_PARITY_BROKER_HEAD,C1_PARITY_QUOTE_BROKER,C1_PARITY_HOST_REHEARSAL unshare --net --mount --propagation private sh -ec '
+          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,BUFFALO_SIMLIN_PYTHON,C1_PARITY_REPORT,C1_PARITY_ACCUMULATE,C1_PARITY_STRICT_CACHE,C1_PARITY_COMPARISON,C1_PARITY_COMPARATIVE_FEEDBACK,C1_PARITY_GUARDED_INPUT,C1_PARITY_GUARDED_VARIANT,C1_PARITY_GUARDED_DYNAMIC,C1_PARITY_GUARDED_FAULT,C1_PARITY_GUARDED_TRANSPORT,C1_PARITY_BROKER_HEAD,C1_PARITY_QUOTE_BROKER,C1_PARITY_HOST_REHEARSAL,C1_PARITY_SOL_FAULT unshare --net --mount --propagation private sh -ec '
             ip link set lo up
             sysctl -qw net.ipv4.ip_unprivileged_port_start=0
             hosts=$(mktemp)

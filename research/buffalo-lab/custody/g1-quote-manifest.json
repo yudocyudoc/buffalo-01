@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "reviewed_head": "6f2ef129a3914aa90ef5dd998f09b62900697d1e",
+  "classification": "offline published rate quote and local shared replay registry; no actual provider, invoice or commercial authorization",
+  "artifacts": [
+    {
+      "file": "g1-4b-quote-initial.zip",
+      "artifact_id": 15300351175,
+      "run_id": 46236000273,
+      "pr": 123,
+      "head_sha": "2fa1341f80a03ed449301d904ac320fd3abb946e",
+      "artifact_name": "g1-quote-rehearsal",
+      "sha256": "c0920223d7ab797fa92db3b8fa37da14cbde7a390c2c17c065911d89e65e7501",
+      "size_bytes": 94972,
+      "github_expires_at": "2026-12-29T07:00:58Z",
+      "kind": "evidence_audit",
+      "disposition": "CONTROLLED_QUOTE_REHEARSAL_PASS_SUPERSEDED",
+      "key": "sha256/c0920223d7ab797fa92db3b8fa37da14cbde7a390c2c17c065911d89e65e7501.zip"
+    },
+    {
+      "file": "g1-4b-quote-final.zip",
+      "artifact_id": 15299991490,
+      "run_id": 46236120151,
+      "pr": 123,
+      "head_sha": "6f2ef129a3914aa90ef5dd998f09b62900697d1e",
+      "artifact_name": "g1-quote-rehearsal",
+      "sha256": "faa77e5ac75b32a8a24e88fe87c784c055a7326e36dd752cbba23772a5c5dfca",
+      "size_bytes": 107691,
+      "github_expires_at": "2026-12-29T07:02:24Z",
+      "kind": "evidence_audit",
+      "disposition": "CONTROLLED_QUOTE_REHEARSAL_PASS",
+      "key": "sha256/faa77e5ac75b32a8a24e88fe87c784c055a7326e36dd752cbba23772a5c5dfca.zip"
+    }
+  ]
+}

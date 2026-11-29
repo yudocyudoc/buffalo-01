@@ -1,0 +1,81 @@
+name: Buffalo G1.4b.2 quoted WebSocket transport journal (offline)
+on:
+  push:
+    branches: ['research/buffalo-g1-exclusive']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {scenario: broker-resolved, variant: resolved}
+          - {scenario: broker-no-demand, variant: no-demand}
+          - {scenario: broker-unresolved, variant: unresolved}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download pinned archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dispatch-input"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15282040149/zip" > "$RUNNER_TEMP/dispatch-input/plan.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15275418147/zip" > "$RUNNER_TEMP/dispatch-input/families.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15277399617/zip" > "$RUNNER_TEMP/dispatch-input/A.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15278980085/zip" > "$RUNNER_TEMP/dispatch-input/E.zip"
+          gh api "repos/${{ github.repository }}/actions/artifacts/15298375507/zip" > "$RUNNER_TEMP/dispatch-input/sol-progress-only.zip"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs --test infra/full-runtime/gateway.test.mjs infra/full-runtime/session-terminal.test.mjs research/buffalo-lab/c1-parity/*.test.mjs
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/dispatch-faults.mjs "$RUNNER_TEMP/dispatch-input"
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/session-seal-probes.mjs "$RUNNER_TEMP/dispatch-input"
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/receipt-total-probe.mjs "$RUNNER_TEMP/dispatch-input/sol-progress-only.zip"
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/controlled-broker-probes.mjs "$RUNNER_TEMP/dispatch-input"
+      - run: node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/quote-rehearsal-probes.mjs "$RUNNER_TEMP/dispatch-input" "$RUNNER_TEMP/quote-probes.json"
+      - run: npm install --prefix "$RUNNER_TEMP/full-tools" --no-audit --no-fund miniflare@5.20261119.0-beta esbuild@0.28.2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m venv "$RUNNER_TEMP/simlin"
+          "$RUNNER_TEMP/simlin/bin/python" -m pip install --only-binary=:all: pysimlin==0.8.5
+          echo "BUFFALO_SIMLIN_PYTHON=$RUNNER_TEMP/simlin/bin/python" >> "$GITHUB_ENV"
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap
+      - name: Real WS capture on accepted frozen native evidence, no live provider
+        env:
+          C1_PARITY_GUARDED_VARIANT: ${{ matrix.variant }}
+          C1_PARITY_GUARDED_DYNAMIC: 'true'
+          C1_PARITY_GUARDED_TRANSPORT: 'true'
+          C1_PARITY_BROKER_HEAD: ${{ github.sha }}
+          C1_PARITY_QUOTE_BROKER: 'true'
+          C1_PARITY_GUARDED_FAULT: ${{ matrix.fault || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RUNNER_TEMP/full-tools" FULL_PYTHON_PATH="$(dirname "$(command -v python3)")"
+          export C1_PARITY_REPORT="$RUNNER_TEMP/guarded-ws" C1_PARITY_ACCUMULATE=true C1_PARITY_STRICT_CACHE=true C1_PARITY_COMPARISON=true C1_PARITY_COMPARATIVE_FEEDBACK=true C1_PARITY_GUARDED_INPUT="$RUNNER_TEMP/dispatch-input"
+          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,BUFFALO_SIMLIN_PYTHON,C1_PARITY_REPORT,C1_PARITY_ACCUMULATE,C1_PARITY_STRICT_CACHE,C1_PARITY_COMPARISON,C1_PARITY_COMPARATIVE_FEEDBACK,C1_PARITY_GUARDED_INPUT,C1_PARITY_GUARDED_VARIANT,C1_PARITY_GUARDED_DYNAMIC,C1_PARITY_GUARDED_FAULT,C1_PARITY_GUARDED_TRANSPORT,C1_PARITY_BROKER_HEAD,C1_PARITY_QUOTE_BROKER unshare --net --mount --propagation private sh -ec '
+            ip link set lo up
+            sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+            hosts=$(mktemp)
+            cat /etc/hosts > "$hosts"
+            echo "127.0.0.1 merlin-provider.internal" >> "$hosts"
+            chmod 644 "$hosts"
+            mount --bind "$hosts" /etc/hosts
+            exec runuser -u runner -- env PATH="$FULL_PYTHON_PATH:$PATH" "$FULL_NODE" infra/full-runtime/offline.mjs'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-quote-ws-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/guarded-ws
+          if-no-files-found: warn
+          retention-days: 30

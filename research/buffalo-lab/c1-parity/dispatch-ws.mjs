@@ -12,7 +12,10 @@ import {FixtureDispatchGuard,fixtureAuthorization} from './semantic-dispatch-gua
 import {exerciseSemanticCapture} from './semantic-capture-ws.mjs';
 import {verifyThreeWayReceipt} from './dispatch-history.mjs';
 import {fixtureBroker} from './controlled-broker-fixture.mjs';
-export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null,transportExperiment=false,brokerHead=null}={}){
+import {quoteWsFixture} from './quote-ws-fixture.mjs';
+import {quotedReserve,quotedUsage} from './commercial-contract.mjs';
+export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedbackVariant='resolved',variantExperiment=false,dynamicPlannerIds=false,fault=null,transportExperiment=false,brokerHead=null,quoteBroker=false}={}){
+ assert(!quoteBroker||brokerHead,'QUOTE_REQUIRES_BROKER');
  assert(!brokerHead||(transportExperiment&&dynamicPlannerIds&&variantExperiment&&!fault),'BROKER_REHEARSAL_POSITIVE_ONLY');
  const transportFault=['disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault);assert(!transportFault||transportExperiment,'TRANSPORT_MODE_REQUIRED');assert(!transportExperiment||dynamicPlannerIds,'TRANSPORT_REQUIRES_DYNAMIC');
  assert([null,'foreign-history','foreign-all','wrong-action','binding-exception','disconnect-reserved','disconnect-settled','receipt-unavailable','progress-only','late-tool'].includes(fault),'FAULT_MODE');assert(!fault||dynamicPlannerIds,'FAULT_REQUIRES_DYNAMIC');
@@ -27,8 +30,8 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
  // Derive the five-call variant only by removing the retry engine template.
  // The final planner template stays pinned except actual observed tool texts.
  const templates=Object.fromEntries(Object.entries(cases).map(([id,c])=>[id,brokerHead||demands?c.calls:[...c.calls.slice(0,4),c.calls[5]]]));
- const db=join(out,'pilot.sqlite'),guard=brokerHead?fixtureBroker(out,ledger,templates,brokerHead):new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:transportExperiment});
- const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,transport_experiment:transportExperiment,broker_rehearsal:brokerHead!==null,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
+ const db=join(out,'pilot.sqlite'),guard=quoteBroker?quoteWsFixture(out,ledger,templates,brokerHead):brokerHead?fixtureBroker(out,ledger,templates,brokerHead):new FixtureDispatchGuard(db,ledger,fixtureAuthorization(),{templates,dynamicPlannerIds,requireSessionSeal:transportExperiment});
+ const report={contract:variantExperiment?'BUFFALO_G1_GUARDED_WS_VARIANTS_V1':'BUFFALO_GUARDED_WS_FIXTURE_V1',...(variantExperiment?{feedback_variant:feedbackVariant,template_indices:demands?[0,1,2,3,4,5]:[0,1,2,3,5],template_sha256:createHash('sha256').update(JSON.stringify(templates)).digest('hex'),semantic_accuracy:'not_measured'}:{}),dynamic_planner_ids:dynamicPlannerIds,transport_experiment:transportExperiment,broker_rehearsal:brokerHead!==null,quote_rehearsal:quoteBroker,fault,status:'PENDING',origin:'controlled_fixture',live_provider_calls:0,live_provider_calls_basis:'loopback-only namespace; controlled fixture; no commercial transport',ws:[],direct:[],history:[]};
  const save=()=>{report.ledger=guard.snapshot();writeFileSync(join(out,'guarded-ws-report.json'),JSON.stringify(report,null,2)+'\n');};save();
  let offset=0,bindingCalls=0,fixtureCalls=0,faultInjected=false;const boundary=[];
  // No implicit fallback at the binding boundary, including between sessions.
@@ -188,6 +191,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
   assert.equal((await request('/project/inference/'+(2*guidedCount+1))).status,404);
   assert.deepEqual(report.history.map(x=>x.linked_actions),[0,1,2,3,0,1,2,3]);
   if(transportExperiment)assert.equal(snap.session_seals.filter(s=>s.status==='VERIFIED').length,2);
+  if(quoteBroker){assert.equal(snap.transport_receipts.length,snap.attempts.length);for(const [i,a] of snap.attempts.entries()){const r=snap.transport_receipts[i],wire=JSON.parse(a.request);assert.equal(r.attempt_id,a.id);assert.equal(r.request_sha256,a.request_sha);assert.deepEqual(JSON.parse(r.body),{...wire,model:POLICY.model});assert.equal(createHash('sha256').update(r.body).digest('hex'),r.body_sha256);assert.equal(r.status,'OBSERVED');assert.equal(r.http_status,200);assert.equal(r.response,a.response);assert.equal(r.response_sha256,a.response_sha);assert.equal(r.response_bytes,Buffer.byteLength(a.response));assert.equal(a.reserved,quotedReserve(wire));assert.equal(a.charged,quotedUsage(JSON.parse(a.response).usage,wire));}console.log('G1_QUOTE_WS_PASS '+JSON.stringify({attempts:snap.attempts.length,receipts:snap.transport_receipts.length,charged_nano_usd:snap.attempts.reduce((n,a)=>n+a.charged,0),live_provider_calls:0}));}
   report.status='PASS';save();
   console.log('C1_GUARDED_WS_PASS '+JSON.stringify({feedback_variant:feedbackVariant,dynamic_planner_ids:dynamicPlannerIds,ws_sessions:2,binding_calls:bindingCalls,fixture_calls:fixtureCalls,direct:4,slots:6,held:12,linked_actions:report.history.map(x=>x.linked_actions),engine_three_way_matches:report.ws.flatMap(x=>x.receiptLinks).filter(x=>x.status==='HOST_CAPTURE_ENGINE_RECEIPT_MATCH').length,planner_full_wire_matches:report.history.length,live_provider_calls:0}));
  }catch(e){report.status='FAIL';report.error=String(e.stack??e);save();throw e;}finally{useProvider(deny);guard.close();}

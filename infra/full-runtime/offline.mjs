@@ -51,6 +51,8 @@ const guardedInput=process.env.C1_PARITY_GUARDED_INPUT??null;
  const guardedFault=process.env.C1_PARITY_GUARDED_FAULT||null;
  const guardedTransport=process.env.C1_PARITY_GUARDED_TRANSPORT==='true';
  const guardedBrokerHead=process.env.C1_PARITY_BROKER_HEAD||null;
+ const guardedQuote=process.env.C1_PARITY_QUOTE_BROKER==='true';
+ if(guardedQuote&&!guardedBrokerHead)throw Error('QUOTE_REQUIRES_BROKER');
  if(guardedBrokerHead&&!guardedInput)throw Error('BROKER_REQUIRES_GUARD');
  if((guardedDynamic||guardedFault)&&!guardedInput)throw Error('G1_BOUNDARY_REQUIRES_GUARD');
 if(guardedInput&&(!parityOnly||!parityPairFeedback||semanticCase||parityFamilies||parityInterventionReference))throw Error('GUARDED_WS_REQUIRES_EXCLUSIVE_PAIR');
@@ -207,7 +209,7 @@ try{
     proxy.listen(80,'127.0.0.1');await once(proxy,'listening');
     start(true);await rest(base,key);
     const request=(path,init={})=>mf.dispatchFetch('http://localhost'+path,init);
-    if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,{feedbackVariant:guardedVariant??'resolved',variantExperiment:guardedVariant!==null,dynamicPlannerIds:guardedDynamic,fault:guardedFault,transportExperiment:guardedTransport,brokerHead:guardedBrokerHead});assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');if(guardedFault){assert(guardedBindingRequests>0&&guardedBindingRequests<=guardedBindingLimit,'BOUNDARY_BINDING_COUNT');}else assert.equal(guardedBindingRequests,guardedBindingLimit,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
+    if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,{feedbackVariant:guardedVariant??'resolved',variantExperiment:guardedVariant!==null,dynamicPlannerIds:guardedDynamic,fault:guardedFault,transportExperiment:guardedTransport,brokerHead:guardedBrokerHead,quoteBroker:guardedQuote});assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');if(guardedFault){assert(guardedBindingRequests>0&&guardedBindingRequests<=guardedBindingLimit,'BOUNDARY_BINDING_COUNT');}else assert.equal(guardedBindingRequests,guardedBindingLimit,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
     else if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);
     else if(parityFamilies){engineFixture=()=>{throw Error('FAMILIES_INFERENCE_FORBIDDEN');};await exerciseInterventionFamilies(request,parityOnly);}
     else if(parityCompare)await exerciseComparisonSession(request,key,provider=>{engineFixture=provider;},parityOnly,{pairFeedback:parityPairFeedback,interventionReference:parityInterventionReference});

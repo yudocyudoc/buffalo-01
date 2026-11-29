@@ -1,0 +1,34 @@
+name: Buffalo G1.4b.2b dormant exclusive host candidate (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/buffalo-lab/c1-parity/*http*'
+      - 'research/buffalo-lab/c1-parity/*claim*'
+      - 'research/buffalo-lab/c1-parity/*live-host*'
+      - '.github/workflows/buffalo-g1-live-host.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Isolated host candidate contracts
+        run: |
+          set -euo pipefail
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host.test.mjs | tee "$RUNNER_TEMP/live-host.tap"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-live-host-contract
+          path: ${{ runner.temp }}/live-host.tap
+          if-no-files-found: warn
+          retention-days: 30

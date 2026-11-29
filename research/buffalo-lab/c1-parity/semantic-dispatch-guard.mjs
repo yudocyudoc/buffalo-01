@@ -79,7 +79,8 @@ export class FixtureDispatchGuard{
  #checkAdmission(){if(this.#admission){const now=Date.now();assert(now>=this.#admission.not_before_ms&&now<this.#admission.expires_ms,'BROKER_AUTHORIZATION_WINDOW');}}
  #halt(code){this.#db.prepare('UPDATE meta SET halted=coalesce(halted,?) WHERE id=1').run(code);}
  snapshot(){
-  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),...(this.#admission?{broker_admission:structuredClone(this.#admission),...(this.#admission.billing?{accounting_basis:this.#admission.billing,quote:QUOTE}:{})}:{}),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
+  const live=this.#admission?.live===true;
+  return {mode:live?'LIVE_PILOT':'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),...(this.#admission?{broker_admission:structuredClone(this.#admission),...(this.#admission.billing?{accounting_basis:this.#admission.billing,quote:QUOTE}:{})}:{}),live_provider_calls:live?null:0,live_provider_calls_basis:live?'unknown until transport journal reconciliation':'fixture-only adapter; external transport not configured'};
  }
  // Called only by the trusted offline session verifier, not model or tool data.
  failSession(slotId,sessionId,reason){
@@ -190,7 +191,7 @@ export class FixtureDispatchGuard{
    this.#tx(()=>{
     assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'HALTED_DURING_DISPATCH');
     const updated=this.#db.prepare("UPDATE attempts SET status='RETURNED',charged=?,ended=?,response=?,response_sha=? WHERE id=? AND status='RESERVED'").run(cost,new Date().toISOString(),raw,hashText(raw),reservation.id);assert.equal(updated.changes,1);
-    if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??reservation.latestNestedFlag,origin:'controlled_fixture'}),slotId);
+    if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??reservation.latestNestedFlag,origin:this.#admission?.live===true?'live_provider_unverified':'controlled_fixture'}),slotId);
    });
    return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r,history:reservation.linked};
   }catch(e){

@@ -8,15 +8,19 @@ import {POLICY,sha} from './semantic-live-plan.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
 import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
 import {TransportJournal} from './transport-journal.mjs';
+import {R2ClaimRegistry} from './r2-claim-registry.mjs';
+import {boundHttpResponder} from './bound-http-responder.mjs';
 const fields=['contract','mode','plan_sha256','implementation_head','account_id','run_id','model','phase','max_calls','budget_nano_usd','quote_sha256','template_sha256','not_before_ms','expires_ms'];
 export const permitBytes=p=>Buffer.from(JSON.stringify(fields.map(k=>p[k])));
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const hex=(x,n)=>typeof x==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(x);
-export function verifyQuotePermit(envelope,trust,now=Date.now()){
+export function verifyQuotePermit(envelope,trust,now=Date.now()){return verifyPermit(envelope,trust,now,'QUOTE_REHEARSAL_ONLY');}
+export function verifyLivePermit(envelope,trust,now=Date.now()){return verifyPermit(envelope,trust,now,'LIVE_PILOT');}
+function verifyPermit(envelope,trust,now,mode){
  assert(envelope&&Object.keys(envelope).sort().join(',')==='payload,signature','QUOTE_PERMIT_SHAPE');
  const p=envelope.payload;
  assert(p&&Object.keys(p).sort().join(',')===[...fields].sort().join(','),'QUOTE_PERMIT_FIELDS');
- assert.equal(p.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');assert.equal(p.mode,'QUOTE_REHEARSAL_ONLY','LIVE_DISABLED');
+ assert.equal(p.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');assert.equal(p.mode,mode,'LIVE_DISABLED');
  assert.equal(p.plan_sha256,PLAN_HASH);assert.equal(p.model,POLICY.model);assert.equal(p.phase,'pilot');
  assert(hex(trust.expectedHead,40)&&p.implementation_head===trust.expectedHead,'HEAD_MISMATCH');
  assert(hex(trust.expectedRunId,32)&&p.run_id===trust.expectedRunId,'RUN_MISMATCH');
@@ -41,23 +45,36 @@ export class LocalClaimRegistry{
  close(){this.#db.close();}
 }
 export function claimIdentity(p){return 'sha256/pilot-claims/'+sha([p.account_id,p.plan_sha256,p.phase])+'.json';}
+// Deliberately closed until separate G1.5 acceptance and actual user approval.
+export const LIVE_ACTIVATION_ENABLED=false;
+const liveCapability=Symbol('trusted live host');
+export function openLivePilot(root,ledger,envelope,trust){
+ assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
+ // No caller-supplied responder or registry in live mode. Host provisioning
+ // must supply independently pinned trust and credentials in the activation delta.
+ return new QuoteRehearsalBroker(root,ledger,envelope,trust,liveCapability);
+}
 export class QuoteRehearsalBroker{
  #guard;#permit;#claim;#transport;#journal;
- constructor(root,ledger,envelope,trust){
+ constructor(root,ledger,envelope,trust,capability=null){
+  const live=capability===liveCapability;assert(capability===null||live,'BROKER_CAPABILITY');
+  if(live)assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
   verifyDisabledLedger(ledger);
-  const templates=structuredClone(trust.templates);this.#permit=verifyQuotePermit(envelope,{...trust,templates});const p=this.#permit.payload;
+  const templates=structuredClone(trust.templates);this.#permit=(live?verifyLivePermit:verifyQuotePermit)(envelope,{...trust,templates});const p=this.#permit.payload;
   const dir=realpathSync(root),path=join(dir,'pilot.sqlite');assert(lstatSync(dir).isDirectory()&&!existsSync(path),'FRESH_PILOT_REQUIRED');
-  assert(typeof trust.respond==='function','REHEARSAL_RESPONDER_REQUIRED');
+  const respond=live?boundHttpResponder(p.account_id,trust.providerToken):trust.respond;
+  assert(typeof respond==='function','REHEARSAL_RESPONDER_REQUIRED');
+  const registry=live?new R2ClaimRegistry({mode:'LIVE',credentials:trust.r2Credentials}):trust.registry;
   const key=claimIdentity(p),body=JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key,permit:this.#permit});
   // Claim before creation of any dispatch state. Failed/ambiguous claim or
   // later initialization consumes the pilot conservatively. No resume path.
-  trust.registry.claim(key,body);this.#claim={key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
-  this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission:{digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract}});
-  try{this.#journal=new TransportJournal(path,trust.respond);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
+  const admitted=registry.claim(key,body);this.#claim=admitted??{key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
+  this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission:{digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract,...(live?{live:true}:{})}});
+  try{this.#journal=new TransportJournal(path,respond);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
  }
  dispatch(request,options){return this.#guard.dispatch(request,this.#transport,options);}
  sealSession(slot,session){return this.#guard.sealSession(slot,session);}
  failSession(slot,session,reason){return this.#guard.failSession(slot,session,reason);}
- snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
+ snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:this.#permit.payload.mode==='LIVE_PILOT'?'LIVE':'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
  close(){this.#guard.close();this.#journal.close();}
 }

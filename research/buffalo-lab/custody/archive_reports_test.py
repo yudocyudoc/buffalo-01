@@ -91,5 +91,25 @@ class ReconcileTests(unittest.TestCase):
             with self.assertRaises(custody.CustodyError):a.publish(p,store)
             self.assertEqual(store.calls,[])
 
+    def test_no_recent_runs_is_valid_empty_selection(self):
+        with patch.object(a,"pages",return_value=[]),patch.object(a,"api") as api:
+            self.assertEqual(a.discover(),([],[]))
+            api.assert_not_called()
+
+    def test_empty_reconcile_requires_fixed_receipt_readback(self):
+        store=MemoryR2()
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);(p/"batch.json").write_text(json.dumps({"schema_version":1,"rows":[],"gaps":[]}))
+            with self.assertRaises(custody.CustodyError):a.publish(p,store)
+            self.assertTrue(all(c[0]=="GET" for c in store.calls))
+            with patch.object(a,"verify_fixed_receipt") as check:
+                self.assertEqual(a.publish(p,store),0)
+                check.assert_called_once()
+
+    def test_fixed_index_pin_matches_canonical_identity(self):
+        r=a.fixed_row();b=a.canonical(a.index_record(r))
+        self.assertEqual(len(b),a.FIXED["archive"]["index_size_bytes"])
+        self.assertEqual(hashlib.sha256(b).hexdigest(),a.FIXED["archive"]["index_sha256"])
+
 
 if __name__=="__main__":unittest.main()

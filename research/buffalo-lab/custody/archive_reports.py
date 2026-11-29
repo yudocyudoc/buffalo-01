@@ -142,8 +142,6 @@ def discover():
     runs = pages(f"actions/workflows/{BRG_ID}/runs", "workflow_runs",
                  {"status":"completed", "created":">=" + since})
     chosen = [r for r in runs if trusted_run(r)]
-    if not chosen:
-        raise custody.CustodyError("NO_APPROVED_RUNS")
     rows, gaps = [], []
     for run in chosen:
         artifacts = pages(f"actions/runs/{run['id']}/artifacts", "artifacts", {})
@@ -156,10 +154,8 @@ def discover():
             rows.append(row_from(run, a))
             print(json.dumps({"action":"discover","run_id":run["id"],"artifact_id":a["id"],
                               "conclusion_observed":run["conclusion"]}), flush=True)
-    # The migration receipt is explicit; the reconciler never archives itself.
-    run = api(f"actions/runs/{FIXED['run_id']}")
-    artifact = api(f"actions/artifacts/{FIXED['archive']['artifact_id']}")
-    rows.append(row_from(run, artifact, fixed=True))
+    # The fixed migration receipt is already pinned and retained in R2.
+    # Never depend on its expiring GitHub source in routine reconciliation.
     if len({r["artifact_id"] for r in rows}) != len(rows):
         raise custody.CustodyError("DUPLICATE_ARTIFACT_ID")
     return sorted(rows, key=lambda r:r["artifact_id"]), gaps
@@ -170,7 +166,8 @@ def stage(directory):
     if any(directory.iterdir()):
         raise custody.CustodyError("STAGE_NOT_EMPTY")
     rows, gaps = discover()
-    custody.stage(rows, directory)
+    if rows:
+        custody.stage(rows, directory)
     for row in rows:
         validate_zip(row, directory / row["file"])
     (directory / "batch.json").write_bytes(canonical({"schema_version":1,"rows":rows,"gaps":gaps}))
@@ -199,13 +196,42 @@ def publish_index(row, directory, store):
     custody.emit(index, "index", "CREATED_VERIFIED" if created else "EXISTING_OR_AMBIGUOUS_PUT_VERIFIED")
 
 
+def fixed_row():
+    a = FIXED["archive"]
+    r = {"file": f"report-{a['artifact_id']}.zip", "artifact_id": a["artifact_id"],
+         "run_id": FIXED["run_id"], "head_sha": FIXED["migration_head"], "sha256": a["sha256"],
+         "size_bytes": a["size_bytes"], "key": a["key"], "kind": "custody_receipt",
+         "artifact_name": a["name"], "workflow_id": CUSTODY_ID, "workflow_path": CUSTODY_PATH,
+         "head_branch": "research/buffalo-custody", "event": "push", "repository_id": REPO_ID,
+         "artifact_created_at": a["artifact_created_at"]}
+    validate_row(r)
+    return r
+
+
+def verify_fixed_receipt(directory, store):
+    r = fixed_row()
+    p = directory / r["file"]
+    store.get(r, p)
+    validate_zip(r, p)
+    a = FIXED["archive"]
+    index = dict(r, file=f"index-{r['artifact_id']}.json", key=a["index_key"],
+                 sha256=a["index_sha256"], size_bytes=a["index_size_bytes"])
+    back = directory / index["file"]
+    store.get(index, back)
+    custody.verify(back, index)
+    if back.read_bytes() != canonical(index_record(r)):
+        raise custody.CustodyError("FIXED_INDEX_IDENTITY")
+    custody.emit(r, "fixed_receipt_restore", "VERIFIED")
+    custody.emit(index, "fixed_index_restore", "VERIFIED")
+
+
 def publish(directory, store):
     directory = Path(directory)
     batch = json.loads((directory / "batch.json").read_text(encoding="utf-8"))
     rows, gaps = batch["rows"], batch["gaps"]
-    if (batch["schema_version"] != 1 or not rows or
+    if (batch["schema_version"] != 1 or not isinstance(rows, list) or not isinstance(gaps, list) or
         len({r["artifact_id"] for r in rows}) != len(rows) or
-        not any(r["kind"] == "custody_receipt" for r in rows)):
+        any(r["kind"] != "brg_report" for r in rows)):
         raise custody.CustodyError("BATCH_INVALID")
     # Validate all inputs before any write. Same ZIP digest may appear under
     # different GitHub artifact IDs, so validate one row at a time.
@@ -213,11 +239,12 @@ def publish(directory, store):
         validate_row(r)
         validate_zip(r, directory / r["file"])
     with tempfile.TemporaryDirectory(prefix="custody-index-") as tmp:
+        verify_fixed_receipt(Path(tmp), store)
         for r in rows:
             custody.publish([r], directory, store)
             publish_index(r, Path(tmp), store)
     print(json.dumps({"operation":"reconcile_publish","status":"PASS" if not gaps else "GAPS",
-                      "zip_verified":len(rows),"index_verified":len(rows),"gaps":gaps}), flush=True)
+                      "zip_verified":len(rows),"index_verified":len(rows),"fixed_receipt_verified":True,"gaps":gaps}), flush=True)
     return 0 if not gaps else 1
 
 

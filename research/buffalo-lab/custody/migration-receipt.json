@@ -13,7 +13,13 @@
     "name": "buffalo-custody-receipts",
     "size_bytes": 22945,
     "sha256": "ba99d34e1c4fbb266999b5d34304a85d8c81bb71c25764d56cd247dfef7d2027",
-    "key": "sha256/ba99d34e1c4fbb266999b5d34304a85d8c81bb71c25764d56cd247dfef7d2027.zip"
+    "key": "sha256/ba99d34e1c4fbb266999b5d34304a85d8c81bb71c25764d56cd247dfef7d2027.zip",
+    "artifact_created_at": "2026-11-29T04:14:35Z",
+    "index_key": "sha256/index/artifacts/15294429212.json",
+    "index_sha256": "cfdd9a8c4152870b45b88eaa0bee4c03221a04463dd0588b75cadb3667d3ceef",
+    "index_size_bytes": 663,
+    "preservation_run_id": 46224404542,
+    "preservation_job_id": 141226130190
   },
   "publication": {
     "status": "PASS",

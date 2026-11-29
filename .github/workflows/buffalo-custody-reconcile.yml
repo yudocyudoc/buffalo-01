@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           python -B research/buffalo-lab/custody/archive_reports.py stage --directory "$RUNNER_TEMP/reconcile" | tee "$RUNNER_TEMP/reconcile-stage.jsonl"
-      - name: Publish exact ZIPs and immutable per-artifact index (no GH token)
+      - name: Verify pinned receipt from R2 and reconcile reports (no GH token)
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}

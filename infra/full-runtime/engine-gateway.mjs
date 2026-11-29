@@ -99,7 +99,8 @@ export async function engineCompletion(request,ai,reserve,record){
       provider_code:Number.isSafeInteger(n)&&n>=0&&n<=9999999?n:null,
       provider_http_status:Number.isInteger(error?.status)&&error.status>=100&&error.status<=599?error.status:null};
   }
-  receipt={...meta,...(receipt??diagnostic(result,wire,schemaValidator)),elapsed_ms:Math.max(0,Date.now()-started)};
+  receipt={...meta,...(receipt??diagnostic(result,wire,schemaValidator)),elapsed_ms:Math.max(0,Date.now()-started),gateway_attempt_id:attempt};
+  if(receipt.status==='OK')receipt.response_sha256=await digest(JSON.stringify(result));
   try{await record(attempt,receipt);}catch{
     console.error(JSON.stringify({event:'FULL_ENGINE_RECEIPT_WRITE_FAILED',attempt,...receipt}));
     return reject(422);

@@ -174,7 +174,7 @@ export async function exerciseGuardedWs(request,key,useProvider,input,out,{feedb
     const finalTool=JSON.parse(result.calls.at(-1).wire.messages.find(m=>m.role==='tool'&&m.tool_call_id===actionIds[2]).content);
     assert.equal(finalTool.feedbackInformationRequired,expectedFlag);assert(finalTool.textContent.includes(marker));
     assert(result.merlin.output.includes(final));assert.equal(JSON.parse(attempts.at(-1).response).choices[0].message.content,final);
-    if(transportExperiment){assert(sessionCompleted);assert.equal(result.merlin.terminal_verified,true);assert.equal(result.merlin.output,'<p>'+JSON.parse(attempts.at(-1).response).choices[0].message.content+'</p>\n');guard.sealSession(row.id,observedSessionId);}
+    if(transportExperiment){assert(sessionCompleted);assert.equal(result.merlin.terminal_verified,true);assert.equal(result.merlin.output,'<p>'+JSON.parse(attempts.at(-1).response).choices[0].message.content+'</p>\n');guard.sealSession(row.id,observedSessionId,quoteBroker?{result:{...result.merlin,tools:result.merlin.verified_trace},requests:result.requests,receipts:result.receipts,events:result.tool_results}:null);}
     report.ws.push({actionIds,caseId:row.caseId,slot:row.id,session:result.merlin.session_id,receipts:result.receipts.length,receiptLinks,marker,final,flags,feedback_requests:result.requests.filter(m=>m.type==='feedback_request').length,terminality:{attempts:'RETURNED',slot:'RETURNED',session:'COMPLETED',feedbackInformationRequired:expectedFlag,evidence_resolution:expectedFlag?'UNRESOLVED_FEEDBACK':'NO_PENDING_FEEDBACK_FLAG',semantic_accuracy:'not_measured'}});offset+=guidedCount;
    }else{
     const packet=c.candidates[row.arm];

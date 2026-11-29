@@ -10,41 +10,10 @@ import {POLICY,sha} from './semantic-live-plan.mjs';
 import {prepareAcceptedCase,verifyCaptureReceipt} from './semantic-packets.mjs';
 import {verifyThreeWayReceipt} from './dispatch-history.mjs';
 import {quotedReserve,quotedUsage,endpoint} from './commercial-contract.mjs';
-const hash=x=>createHash('sha256').update(x).digest('hex');
+import {verifyHostTrace,verifyHostTerminal,reconcileHostTransport} from './durable-reconciliation.mjs';
+export {verifyHostTrace,verifyHostTerminal,reconcileHostTransport};
 const parsed=a=>JSON.parse(a.response);
 const actions=attempts=>attempts.filter(a=>a.kind==='planner').flatMap(a=>parsed(a).choices[0].message.tool_calls??[]);
-export function verifyHostTrace(attempts,tools){
- assert(attempts.every(a=>a.status==='RETURNED'),'HOST_ATTEMPTS_NOT_RETURNED');
- const calls=actions(attempts);assert.equal(calls.length,3);assert.equal(new Set(calls.map(a=>a.id)).size,3);
- assert.deepEqual(calls.map(a=>a.function.name),['get_run_info','get_variable_data','discuss_model_across_runs']);
- assert.deepEqual(tools.map(t=>[t.event,t.callId,t.name]),calls.flatMap(a=>[['tool_call_notification',a.id,a.function.name],['tool_call_completed',a.id,a.function.name]]),'HOST_TRACE_IDENTITY');
- assert(tools.filter(t=>t.event==='tool_call_completed').every(t=>t.isError===false),'HOST_TOOL_ERROR');
-}
-export function verifyHostTerminal(attempts,result,sessionId,requests){
- assert.equal(result.session_id,sessionId);assert.equal(result.terminal_verified,true);
- verifyHostTrace(attempts,result.tools);
- const nested=attempts.filter(a=>a.kind==='engine'),flags=nested.map(a=>JSON.parse(parsed(a).choices[0].message.content).feedbackInformationRequired);
- assert(flags.length===1||flags.length===2);assert.equal(flags.length,flags[0]?2:1,'HOST_FEEDBACK_ROUTE');
- assert.deepEqual(attempts.map(a=>a.kind),['planner','planner','planner','engine',...(flags[0]?['engine']:[]),'planner']);
- assert.deepEqual(requests.map(r=>r.type),['get_run_info','get_variable_data',...(flags[0]?['feedback_request']:[])]);
- const final=parsed(attempts.at(-1)).choices[0].message.content;
- assert(typeof final==='string'&&final.trim());
- assert.equal(result.output,marked.parse(final,{async:false}),'HOST_TERMINAL_IDENTITY');
- return {flags,output:result.output,semantic_accuracy:'not_measured'};
-}
-export function reconcileHostTransport(snapshot,attempt){
- const r=snapshot.transport_receipts.find(x=>x.attempt_id===attempt.id);
- assert(r&&r.status==='OBSERVED'&&r.http_status===200,'HOST_TRANSPORT_RECEIPT');
- assert.equal(r.request_sha256,attempt.request_sha);assert.equal(hash(attempt.request),attempt.request_sha);
- assert.equal(r.body,JSON.stringify({...JSON.parse(attempt.request),model:POLICY.model}));
- assert.equal(r.body_sha256,hash(r.body));assert.equal(r.response,attempt.response);
- assert.equal(r.response_sha256,attempt.response_sha);assert.equal(hash(r.response),r.response_sha256);
- assert.equal(r.response_bytes,Buffer.byteLength(r.response));
- assert.equal(r.endpoint,endpoint(snapshot.quote_broker.permit.payload.account_id));
- assert.equal(attempt.reserved,quotedReserve(JSON.parse(attempt.request)));
- assert.equal(attempt.charged,quotedUsage(parsed(attempt).usage,JSON.parse(attempt.request)));
- return {attempt_id:attempt.id,request_sha256:attempt.request_sha,rest_body_sha256:r.body_sha256,response_sha256:r.response_sha256};
-}
 export async function runBrokerPilot({broker,ledger,cases,families,request,key,bindProvider,session,out}){
  const initial=broker.snapshot();
  assert.equal(initial.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
@@ -108,7 +77,7 @@ export async function runBrokerPilot({broker,ledger,cases,families,request,key,b
     const engineIds=rec.gateway_receipts.filter(r=>r.channel==='original-engine').map(r=>r.invocation_id);assert.equal(new Set(engineIds).size,engineIds.length);
     assert.equal((await request('/project/inference/'+(offset+rows.length+1))).status,404);
     const slot=snap.slots.find(s=>s.id===row.id);assert.equal(slot.status,'RETURNED');assert.equal(JSON.parse(slot.result).feedbackInformationRequired,terminal.flags.at(-1));
-    broker.sealSession(row.id,rec.session);Object.assign(rec,{status:'VERIFIED',terminal,trace:result.tools});offset+=rows.length;save();
+    broker.sealSession(row.id,rec.session,{result,requests:rec.requests,receipts:rec.gateway_receipts,events:rec.events});Object.assign(rec,{status:'VERIFIED',terminal,trace:result.tools});offset+=rows.length;save();
    }catch(e){
     bindProvider(deny);if(task)await task.catch(()=>{});
     const pending=broker.snapshot().session_seals.find(s=>s.slot===row.id&&s.status==='PENDING');
@@ -117,6 +86,7 @@ export async function runBrokerPilot({broker,ledger,cases,families,request,key,b
    }
   }
   const snap=broker.snapshot();assert.equal(snap.halted,null);assert.equal(snap.slots.filter(s=>s.status==='RETURNED').length,6);assert.equal(snap.slots.filter(s=>s.status==='HELD').length,12);assert.equal(snap.session_seals.filter(s=>s.status==='VERIFIED').length,2);assert.equal(snap.transport_receipts.length,snap.attempts.length);
+  assert.equal(snap.reconciled_attempts.length,snap.attempts.length);assert.equal(snap.slot_reconciliations.length,6);
   assert.equal(snap.attempts.length,offset+4);report.status='PASS';save();console.log('G1_BOUND_PILOT_HOST_PASS '+JSON.stringify({origin,attempts:snap.attempts.length,guided:offset,direct:4,seals:2,held:12,live_provider_calls:report.live_provider_calls}));return report;
- }catch(e){report.status='FAIL';report.error=String(e.stack??e);save();throw e;}finally{bindProvider(deny);}
+ }catch(e){broker.haltPilot('HOST_RECONCILIATION_FAILED');report.status='FAIL';report.error=String(e.stack??e);save();throw e;}finally{bindProvider(deny);}
 }

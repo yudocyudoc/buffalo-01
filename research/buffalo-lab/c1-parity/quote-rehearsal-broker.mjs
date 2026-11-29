@@ -56,11 +56,11 @@ export function openLivePilot(root,ledger,envelope,trust){
  return new QuoteRehearsalBroker(root,ledger,envelope,trust,liveCapability);
 }
 export class QuoteRehearsalBroker{
- #guard;#permit;#claim;#transport;#journal;
+ #guard;#permit;#claim;#transport;#journal;#directSlots;
  constructor(root,ledger,envelope,trust,capability=null){
   const live=capability===liveCapability;assert(capability===null||live,'BROKER_CAPABILITY');
   if(live)assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
-  verifyDisabledLedger(ledger);
+  this.#directSlots=new Set(verifyDisabledLedger(ledger).filter(r=>r.phase==='pilot'&&r.arm!=='merlin_guided').map(r=>r.id));
   const templates=structuredClone(trust.templates);this.#permit=(live?verifyLivePermit:verifyQuotePermit)(envelope,{...trust,templates});const p=this.#permit.payload;
   const dir=realpathSync(root),path=join(dir,'pilot.sqlite');assert(lstatSync(dir).isDirectory()&&!existsSync(path),'FRESH_PILOT_REQUIRED');
   const respond=live?null:trust.respond;
@@ -76,8 +76,9 @@ export class QuoteRehearsalBroker{
   const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};
   try{this.#journal=live?openNativeJournal(path,transportAdmission,trust.providerToken):new TransportJournal(path,respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,r=>this.#journal.send(r));}catch(e){this.#guard.close();throw e;}
  }
- dispatch(request,options){return this.#guard.dispatch(request,this.#transport,options);}
- sealSession(slot,session){return this.#guard.sealSession(slot,session);}
+ async dispatch(request,options){const result=await this.#guard.dispatch(request,this.#transport,options);if(this.#directSlots.has(request.slotId))this.#guard.reconcileDirect(request.slotId);return result;}
+ sealSession(slot,session,evidence){return this.#guard.sealSession(slot,session,evidence);}
+ haltPilot(reason){return this.#guard.haltPilot(reason);}
  failSession(slot,session,reason){return this.#guard.failSession(slot,session,reason);}
  snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:this.#permit.payload.mode==='LIVE_PILOT'?'LIVE':'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
  close(){this.#guard.close();this.#journal.close();}

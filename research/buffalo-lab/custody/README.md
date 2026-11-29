@@ -4,17 +4,17 @@ Scope: exactly 15 original Actions ZIPs: nine frozen BRG inputs and six historic
 
 Cloudflare R2: private `buffalo-research-custody`, Standard, no public domain, no object expiry rule, indefinite lock on `sha256/` while the rule remains enabled. R2 is not a trust anchor by itself: Git-tracked SHA-256 is the expected identity. Content-addressed keys, no delete, exact size and digest on independent GET. S3 uses conditional PUT If-None-Match: *. REST bootstrap checks existing bytes and the indefinite lock before each new PUT; REST conditional PUT is not documented, so the bucket lock is the overwrite protection. A failed PUT followed by matching readback means remote bytes verified, not necessarily that this process created them. A mismatch blocks, including existing objects. Partial remote publication is possible (no multi-object transaction); rerun safely after resolving failures. No content is regenerated, recompressed or replaced. New local outputs use no-clobber links after batch validation.
 
-## Bootstrap with existing credential (user authorized)
+## S3 migration (authorized)
 
-The repository already contains `CLOUDFLARE_API_TOKEN`. The exact migration branch push job uses that existing bearer token for REST upload and download only. No PR job receives it, no token is printed, no lock changes, no public access. This bootstrap does not assume the existing token is bucket-scoped; permission failures block. It is not intended as the permanent CI credential. Remove the bootstrap trigger once verified. The S3 implementation remains available for narrower credentials.
+The existing `CLOUDFLARE_API_TOKEN` REST bootstrap failed with `CF_OBJECT_GET_HTTP_403` in run 46220171219; no objects were written. It is no longer used by CI. The workflow uses only the two dedicated R2 S3 secrets in the `buffalo-custody` environment.
 
-## Optional future S3 configuration
+## Enable S3 migration
 
-In Cloudflare R2, create an **Object Read & Write** S3 API token restricted to the specific bucket (not account-wide or Worker deploy token). Keep credentials out of chat, repo, reports and logs. In GitHub repository Settings > Environments, create `buffalo-custody`, restrict deployment branches to exactly `research/buffalo-custody` and require reviewer approval if available. Add environment secrets `BUFFALO_R2_ACCESS_KEY_ID`, `BUFFALO_R2_SECRET_ACCESS_KEY`. Add repository Actions variable `BUFFALO_CUSTODY_ENABLED=true` only after reviewing the exact branch and configuring secrets. No PR job receives credentials. The original S3 workflow gate can be reinstated when narrow credentials are available; current bootstrap uses REST instead. Do not broaden trigger or share secrets with pull_request. For future restore-only operation create a distinct Object Read Only token.
+In Cloudflare R2, create an **Object Read & Write** S3 API token restricted to the specific bucket (not account-wide or Worker deploy token). Keep credentials out of chat, repo, reports and logs. In GitHub repository Settings > Environments, create `buffalo-custody`, restrict deployment branches to exactly `research/buffalo-custody` and require reviewer approval if available. Add environment secrets `BUFFALO_R2_ACCESS_KEY_ID`, `BUFFALO_R2_SECRET_ACCESS_KEY`. Add repository Actions variable `BUFFALO_CUSTODY_ENABLED=true` only after reviewing the exact branch and configuring secrets. No PR job receives credentials. The S3 workflow gate is active again; publication runs only on the exact migration branch with the opt-in variable. Do not broaden trigger or share secrets with pull_request. For future restore-only operation create a distinct Object Read Only token.
 
 ## Local commands
 
-Python 3.12+, authenticated gh CLI, and for S3 AWS CLI v2 supporting --if-none-match. Use --backend rest with existing CLOUDFLARE_API_TOKEN for the REST bootstrap. Set credentials securely in the process environment, never on the command line. Use a directory **outside the checkout** for ZIPs and reports.
+Python 3.12+, authenticated gh CLI, and for S3 AWS CLI v2 supporting --if-none-match. The REST adapter is retained for regression evidence but is not used in CI. Set credentials securely in the process environment, never on the command line. Use a directory **outside the checkout** for ZIPs and reports.
 
 ```sh
 python -B research/buffalo-lab/custody/custody.py stage --directory /tmp/buffalo-stage

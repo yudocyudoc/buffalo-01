@@ -32,10 +32,11 @@ jobs:
           python -B research/buffalo-lab/custody/custody.py stage --directory "$RUNNER_TEMP/custody-stage"
           python -B research/buffalo-lab/custody/custody.py verify --directory "$RUNNER_TEMP/custody-stage"
   publish:
-    # Explicitly authorized one-time migration, never a PR job. Remove this
-    # bootstrap trigger after the migration is verified.
-    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody'
+    # Never expose R2 credentials to pull_request jobs. Explicit opt-in and a
+    # protected environment on the exact trusted migration branch are required.
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name != 'pull_request' && github.ref == 'refs/heads/research/buffalo-custody' && vars.BUFFALO_CUSTODY_ENABLED == 'true'
     needs: verify
+    environment: buffalo-custody
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,16 +53,19 @@ jobs:
         run: python -B research/buffalo-lab/custody/custody.py stage --directory "$RUNNER_TEMP/custody-stage"
       - name: Publish immutable ZIPs and verify independent readback
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          python -B research/buffalo-lab/custody/custody.py publish --backend rest --directory "$RUNNER_TEMP/custody-stage" | tee "$RUNNER_TEMP/custody-publish.jsonl"
+          aws --version
+          python -B research/buffalo-lab/custody/custody.py publish --directory "$RUNNER_TEMP/custody-stage" | tee "$RUNNER_TEMP/custody-publish.jsonl"
       - name: Restore all fifteen originals independently from R2
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          python -B research/buffalo-lab/custody/custody.py restore --backend rest --directory "$RUNNER_TEMP/brg-input" | tee "$RUNNER_TEMP/custody-restore.jsonl"
+          python -B research/buffalo-lab/custody/custody.py restore --directory "$RUNNER_TEMP/brg-input" | tee "$RUNNER_TEMP/custody-restore.jsonl"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

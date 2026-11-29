@@ -64,3 +64,15 @@ test('HTTP error carries status, exact observed-byte digest and bounded prefix',
   assert.equal(f.calls.length,1);
  }
 });
+
+test('HTTP: pre-cancelled signal never starts POST; cancellation after success does not destroy request',async()=>{
+ const controller=new AbortController(),f=fake(),respond=boundHttpResponder(account,'fake-token',{request:f.request});
+ controller.abort();
+ await assert.rejects(respond(packet,{signal:controller.signal}),e=>{
+  assert.equal(e.message,'HTTP_HOST_DISPATCH_DEADLINE');
+  assert.deepEqual(e.transportEvidence,{http_status:null,reason:'HTTP_HOST_DISPATCH_DEADLINE',observed_bytes:0,observed_sha256:hash(''),prefix_base64:'',body_complete:false});return true;
+ });
+ assert.equal(f.calls.length,0);assert.equal(f.destroys(),0);
+ const completed=new AbortController();assert.deepEqual(await respond(packet,{signal:completed.signal}),{status:200,body:'ok'});
+ completed.abort();assert.equal(f.calls.length,1);assert.equal(f.destroys(),0);
+});

@@ -28,12 +28,12 @@ function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStat
  const registry=new LocalClaimRegistry(join(dir,'registry.sqlite')),keys=generateKeyPairSync('ed25519'),now=Date.now();
  const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'QUOTE_REHEARSAL_ONLY',plan_sha256:PLAN_HASH,implementation_head:'1'.repeat(40),account_id:account,run_id:'2'.repeat(32),model:POLICY.model,phase:'pilot',max_calls:maxCalls,budget_nano_usd:budget,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:now-1000,expires_ms:now+600000};
  const seal=p=>({payload:p,signature:sign(null,permitBytes(p),keys.privateKey).toString('base64url')});
- const calls=[],http={requests:0,destroys:0,response:null,onObserved:null};
+ const calls=[],http={requests:0,destroys:0,response:null,onObserved:null,onCancelled:null,settled:false};
  const trust={accountId:account,expectedHead:payload.implementation_head,expectedRunId:payload.run_id,templates,trustedPublicKey:keys.publicKey.export({type:'spki',format:'pem'}),registry,respond:async (r,{signal}={})=>{
   const db=new DatabaseSync(join(pilot,'pilot.sqlite'),{readOnly:true});try{const a=db.prepare('SELECT * FROM attempts WHERE id=?').get(r.attempt_id);assert.equal(a.status,'RESERVED');assert.equal(a.request_sha,r.request_sha256);assert.equal(a.reserved,quotedReserve(JSON.parse(a.request)));const w=JSON.parse(r.body);assert.equal(w.model,POLICY.model);delete w.model;assert.deepEqual(w,JSON.parse(a.request));}finally{db.close();}
   assert.equal(r.url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions');assert.equal(r.retry,0);assert.equal(r.redirect,'error');assert.equal(r.body_sha256,createHash('sha256').update(r.body).digest('hex'));
   calls.push(r);
-  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,timeoutMs:5000,request:(url,opts,cb)=>{http.requests++;const q=new EventEmitter();q.destroy=()=>{http.destroys++;};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();http.response=res;res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));http.onObserved?.();if(httpFault!=='guard-deadline')res.emit(httpFault==='abort'?'aborted':'end');});return q;}});return respond(r,{signal});}
+  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,timeoutMs:5000,request:(url,opts,cb)=>{http.requests++;const q=new EventEmitter();q.destroy=()=>{http.destroys++;http.onCancelled?.();};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();http.response=res;res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));http.onObserved?.();if(httpFault!=='guard-deadline')res.emit(httpFault==='abort'?'aborted':'end');});return q;}});try{return await respond(r,{signal});}catch(e){if(httpFault==='guard-deadline')await new Promise(resolve=>setTimeout(resolve,30));http.settled=true;throw e;}}
   const response=structuredClone(c.calls[calls.length-1].response);if(alter)alter(response);
   return {status:responseStatus,body:JSON.stringify(response)};
  }};
@@ -72,12 +72,15 @@ try{
   try{
    b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);
    const observed=new Promise(resolve=>{s.http.onObserved=resolve;});
+   const cancelled=new Promise(resolve=>{s.http.onCancelled=resolve;});
    const dispatch=b.dispatch(request(0),{...options(0),timeoutMs:100});
    // Attach the rejection handler before waiting for the emitter.
    const rejected=assert.rejects(dispatch,/HOST_DISPATCH_DEADLINE/);
    await Promise.race([observed,dispatch]);assert.equal(s.http.requests,1);
    assert.throws(()=>b.close()); // no close while the transport is active
-   await rejected;
+   await Promise.race([cancelled,dispatch]);assert.equal(s.http.settled,false,'EXPECTED_CONTROLLED_DELAY');
+   assert.throws(()=>b.close()); // cancelled, but durable settlement still pending
+   await rejected;assert.equal(s.http.settled,true,'DISPATCH_REJECTED_BEFORE_TRANSPORT_DRAIN');
    const snap=b.snapshot();
    b.close();closed=true; // no wait for the HTTPS timer or late abort
    assert.equal(s.http.destroys,1,'DEADLINE_DID_NOT_CANCEL_TRANSPORT');
@@ -95,7 +98,7 @@ try{
     assert.equal(a[0].status,'FAILED_OR_AMBIGUOUS');assert.equal(a[0].charged,null);assert.equal(a[0].reserved,26224000);assert.match(a[0].error,/HOST_DISPATCH_DEADLINE/);
     assert.equal(db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,'DISPATCH_FAILED_OR_AMBIGUOUS');
     assert.equal(s.calls.length,1);
-    records.push({name:'guard-deadline-immediate-close',status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,request_destroys:s.http.destroys,closed_immediately:true,late_events_ignored:true,sqlite_readback:true}});
+    records.push({name:'guard-deadline-immediate-close',status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,request_destroys:s.http.destroys,controlled_settlement_delay_ms:30,close_during_drain_rejected:true,closed_immediately:true,late_events_ignored:true,sqlite_readback:true}});
    }finally{db.close();}
   }finally{if(!closed)b?.close();s.registry.close();}
  }

@@ -95,7 +95,7 @@ function responder(account,token,{request=httpsRequest,timeoutMs=25000,maxBytes=
   return new Promise((resolve,reject)=>{
    let req,settled=false,timer,status=null,length=0,kept=0;const chunks=[],observed=createHash('sha256');
    const onAbort=()=>finish('HTTP_HOST_DISPATCH_DEADLINE');
-   const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',onAbort);if(error){const evidence={http_status:status,reason:error,observed_bytes:length,observed_sha256:observed.digest('hex'),prefix_base64:Buffer.concat(chunks).toString('base64'),body_complete:error==='HTTP_RESPONSE_NOT_UTF8'};try{req?.destroy();}finally{reject(Object.assign(Error(error),{transportEvidence:evidence}));}}else resolve(value);};
+   const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',onAbort);if(error){const evidence={http_status:status,reason:error,observed_bytes:length,observed_sha256:observed.digest('hex'),prefix_base64:Buffer.concat(chunks).toString('base64'),body_complete:error==='HTTP_RESPONSE_NOT_UTF8'};try{req?.destroy();}catch{/* preserve the original observed evidence */}reject(Object.assign(Error(error),{transportEvidence:evidence}));}else resolve(value);};
    if(signal?.aborted){onAbort();return;}
    signal?.addEventListener('abort',onAbort,{once:true});
    timer=setTimeout(()=>finish('HTTP_ABSOLUTE_TIMEOUT'),timeoutMs);

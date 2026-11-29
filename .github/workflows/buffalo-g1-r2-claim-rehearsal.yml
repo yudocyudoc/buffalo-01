@@ -1,0 +1,31 @@
+name: Buffalo G1.4b distributed R2 claim rehearsal
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  claim-rehearsal:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody' && github.event.head_commit.message == 'Verify distributed conditional claim rehearsal on private R2'
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Isolated rehearsal key; no real pilot claim or provider
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/r2_claim_rehearsal.py | tee "$RUNNER_TEMP/r2-claim-rehearsal.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-r2-claim-rehearsal
+          path: ${{ runner.temp }}/r2-claim-rehearsal.json
+          if-no-files-found: warn
+          retention-days: 30

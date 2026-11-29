@@ -1,0 +1,25 @@
+# Buffalo Research Guard · BRG.0–1
+
+Independent research-only PoC stacked on #111 `fca55594fd4bfc92062cd6633d90b56465eed09e`. Terra PARTIAL on c7f774e5 and ACCEPT of its delta are distinct; no independent whole-PR acceptance, merge or commercial authorization.
+
+Twelve registry entries, **three executable**. The other nine remain UNVERIFIED, not passed or out of scope by fiat. Sources are mapped to actual paths from the pinned tree. No frozen artifact reconstruction, solver runs, live inference or runtime changes. The BRG does not certify Stella equivalence or language-model quality.
+
+## Execute
+
+In a clean checkout, install the existing lockfile using `npm ci --ignore-scripts --no-audit --no-fund` before the offline phase. CI uses a Linux network namespace, drops to the runner UID/GID, strips environment credentials and applies the existing C1 offline preload to every test subprocess. An interface observation is a limited guard, not a proof of universal sandbox security. Use an isolated disposable environment without credentials. Example:
+
+```sh
+sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/brg/run.mjs --head "$(git rev-parse HEAD)" --profile quick --report /tmp/brg-report.json
+```
+
+Report path must be outside the checkout and not exist. Quick includes three curated mutations for this PoC; deep returns BLOCKED until artifact-dependent rules are integrated. The runner validates each selected named TAP test (not just process exit), records per-rule outputs and source SHA-256, and rejects zero selected tests. The three baseline rule statuses are distinct from the mutation statuses; aggregate PASS requires all three baseline rules and all three mutants KILLED. A surviving mutation is a sensitivity gap, not a demonstrated production defect. A syntax failure does not count as killed.
+
+## Corpus provenance and deduplication
+
+Existing `dispatch-history.test.mjs` four tests and one named `semantic-packets.test.mjs` receipt test are consumed, not duplicated wholesale. Terra's two synthetic scripts (handoff annex, review of c7f774e5) add differential controls: optional planner digest when present, empty invocation ID, two nested replies (latest exact text/flag, with a positive single unresolved variant), event count/order/shape. The event-only Terra template is not a history oracle; BRG uses actual paired synthetic messages. Claude F1–F3 are represented by existing order/adjacency and exact-text tests plus new mutation witnesses. Repeated negative controls in the annex are not counted as independent defects. No claim of full WS exercise. F4–F7 and Terra reservation extensions remain inventory-only.
+
+Mutation preimages are exact unique anchors in the real dispatch-history module; three isolated copies preserve original tree. Each mutant needs syntax success, the designated named assertion failure with its witness and all other selected probes passing. No dependency installation inside the namespace. The package copy uses the existing marked dependency only. No automatic fixes or required branch-protection gate.
+
+## Review protocol
+
+Give reviewers the exact HEAD, JSON report, source paths and counterexample provenance. Ask for a defect that survives the current tests, with expected and observed behavior, a valid control and reproducible input. Separate reproduced defect, inspection inference, coverage gap, infrastructure blocker and unknown. Do not conflate test input mutations with implementation mutations. Preserve negatives and require a versioned catalog change with regression before claiming new coverage. Independent review may remain partial if evidence is unavailable. No authorization to execute the live protocol.

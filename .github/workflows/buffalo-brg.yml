@@ -1,0 +1,36 @@
+name: Buffalo BRG (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/buffalo-lab/brg/**'
+      - '.github/workflows/buffalo-brg.yml'
+      - 'research/buffalo-lab/c1-parity/**'
+      - 'research/buffalo-lab/c1/offline-guard.mjs'
+      - 'package-lock.json'
+permissions:
+  contents: read
+jobs:
+  brg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Execute isolated BRG
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node research/buffalo-lab/brg/run.mjs --head "$EXPECTED_HEAD" --profile quick --report "$RUNNER_TEMP/brg-report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: buffalo-brg-report
+          path: ${{ runner.temp }}/brg-report.json
+          if-no-files-found: error
+          retention-days: 30

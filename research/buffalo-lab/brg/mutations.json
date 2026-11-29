@@ -1,0 +1,26 @@
+[
+  {
+    "rule": "BRG-01",
+    "id": "remove-engine-request-digest",
+    "anchor": "assert.equal(receipt.request_sha256,rawHash,'ENGINE_RECEIPT_HASH_MISMATCH');",
+    "replacement": "/* BRG: omitted engine request digest check */",
+    "failure": "BRG-01 engine digest required",
+    "witness": "BRG_MUTATION_WITNESS_DIGEST"
+  },
+  {
+    "rule": "BRG-02",
+    "id": "remove-prior-action-order",
+    "anchor": "assert(matching[0].index>previous,'PRIOR_ACTION_ORDER');",
+    "replacement": "/* BRG: omitted prior action ordering */",
+    "failure": "BRG-02 ordered pairs required",
+    "witness": "BRG_MUTATION_WITNESS_ORDER"
+  },
+  {
+    "rule": "BRG-03",
+    "id": "allow-padded-ile-text",
+    "anchor": "assert.deepEqual(data,{textContent:text,feedbackInformationRequired:parsed.feedbackInformationRequired},'NESTED_OUTPUT_OR_FLAG_CHANGED');",
+    "replacement": "assert(typeof data.textContent==='string' && data.textContent.includes(text) && data.feedbackInformationRequired===parsed.feedbackInformationRequired,'NESTED_OUTPUT_OR_FLAG_CHANGED');",
+    "failure": "BRG-03 exact latest text required",
+    "witness": "BRG_MUTATION_WITNESS_TEXT"
+  }
+]

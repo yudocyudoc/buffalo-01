@@ -1,0 +1,436 @@
+{
+  "schema_version": 1,
+  "baseline": "fca55594fd4bfc92062cd6633d90b56465eed09e",
+  "rules": [
+    {
+      "id": "BRG-01",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        108,
+        111
+      ],
+      "invariant": "Engine request/schema digest and host/capture bytes agree; planner digest is optional but if present must agree.",
+      "scope": "Controlled original-engine and planner receipts; no provider attestation.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+        "research/buffalo-lab/c1-parity/semantic-packets.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-history.test.mjs",
+        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs"
+      ],
+      "oracles": [
+        "verifyThreeWayReceipt",
+        "verifyCaptureReceipt"
+      ],
+      "positive_controls": [
+        "valid engine",
+        "planner without digest",
+        "planner with matching digest"
+      ],
+      "negative_controls": [
+        "missing or altered engine digest",
+        "host/capture mismatch",
+        "wrong planner digest"
+      ],
+      "gap": "Synthetic receipts; no billing or live provenance.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/dispatch-history.test.mjs",
+          "names": [
+            "host capture and engine receipt hash chain rejects absent or altered digests and schema"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/c1-parity/semantic-packets.test.mjs",
+          "names": [
+            "planner receipt without hash is valid only with size and response checks; engine hash is mandatory"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/probes.test.mjs",
+          "names": [
+            "BRG-01 valid receipt controls",
+            "BRG-01 engine digest required",
+            "BRG-01 planner optional digest and invocation boundary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "BRG-02",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        111
+      ],
+      "invariant": "Prior assistant/tool pairs preserve order and adjacency; frozen planner wire differs only in observed tool event text.",
+      "scope": "Controlled guided history and exact frozen wire; not arbitrary live planner.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-history.test.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-ws.mjs"
+      ],
+      "oracles": [
+        "verifyPlannerHistory",
+        "verifyFrozenPlannerWire"
+      ],
+      "positive_controls": [
+        "ordered pairs",
+        "matching observed events"
+      ],
+      "negative_controls": [
+        "pair permutation",
+        "injected message",
+        "wrong event identity/count/shape"
+      ],
+      "gap": "No dynamic live template claim.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/dispatch-history.test.mjs",
+          "names": [
+            "binds actual prior tool actions and run info; rejects mutation or extra tool history",
+            "whole planner wire matches frozen template except exact observed tool event text"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/probes.test.mjs",
+          "names": [
+            "BRG-02 valid ordered history and wire",
+            "BRG-02 ordered pairs required",
+            "BRG-02 event identity count and shape"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "BRG-03",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        111
+      ],
+      "invariant": "Latest nested ILE projection and feedback flag must match exactly.",
+      "scope": "Controlled guided ILE history, one or two nested responses.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/dispatch-history.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-history.test.mjs"
+      ],
+      "oracles": [
+        "verifyPlannerHistory"
+      ],
+      "positive_controls": [
+        "latest response",
+        "one response with unresolved feedback prefix"
+      ],
+      "negative_controls": [
+        "historical concatenation",
+        "padded text",
+        "inverted flag"
+      ],
+      "gap": "Not proof of real WS variants or semantic dependence.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/c1-parity/dispatch-history.test.mjs",
+          "names": [
+            "final tool message must contain latest actual nested response and flag"
+          ]
+        },
+        {
+          "path": "research/buffalo-lab/brg/probes.test.mjs",
+          "names": [
+            "BRG-03 valid latest response and flag",
+            "BRG-03 exact latest text required",
+            "BRG-03 unresolved single response flag"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "BRG-04",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        111
+      ],
+      "invariant": "Late completion cannot settle an expired attempt.",
+      "scope": "Fixture deadline only.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-faults.mjs"
+      ],
+      "oracles": [
+        "FixtureDispatchGuard",
+        "dispatch-faults.mjs"
+      ],
+      "positive_controls": [
+        "within deadline"
+      ],
+      "negative_controls": [
+        "late completion"
+      ],
+      "gap": "Requires pinned integration inputs; no remote cancellation.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-05",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        110,
+        111
+      ],
+      "invariant": "Durable reservation precedes dispatch; ambiguity is retained.",
+      "scope": "SQLite fixture ledger.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs",
+        "research/buffalo-lab/c1-parity/semantic-dispatch-guard.test.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-faults.mjs"
+      ],
+      "oracles": [
+        "FixtureDispatchGuard",
+        "C1_STRICT_REJECTION_PRESERVES_SETTLED_PASS",
+        "C1_STRICT_REJECTION_PRESERVES_OUTSTANDING_PASS"
+      ],
+      "positive_controls": [
+        "valid reservation"
+      ],
+      "negative_controls": [
+        "crash",
+        "duplicate",
+        "prior settled/outstanding rejection"
+      ],
+      "gap": "Terra reopening full fields and precedence extension pending; no distributed claim.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-06",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        111
+      ],
+      "invariant": "Guarded mode cannot fall back to default dispatch.",
+      "scope": "Controlled loopback fixture.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/dispatch-ws.mjs",
+        "research/buffalo-lab/c1-parity/dispatch-faults.mjs"
+      ],
+      "oracles": [
+        "exerciseGuardedWs"
+      ],
+      "positive_controls": [
+        "binding route"
+      ],
+      "negative_controls": [
+        "fallback bypass"
+      ],
+      "gap": "Pinned WS artifacts and external isolation not integrated.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-07",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105
+      ],
+      "invariant": "Run/model/revision pair and cache lease remain bound.",
+      "scope": "Strict cache and comparative feedback.",
+      "sources": [
+        "agent/tools/builtin/c1ParityCache.js",
+        "agent/tools/builtin/c1ParityComparison.js",
+        "agent/tools/builtin/c1ParityComparativeFeedback.js",
+        "research/buffalo-lab/c1-parity/parity.test.mjs"
+      ],
+      "oracles": [
+        "loadBoundCache",
+        "validatePairData",
+        "recoverComparativeFeedback"
+      ],
+      "positive_controls": [
+        "matching lease and pair"
+      ],
+      "negative_controls": [
+        "foreign ID",
+        "stale cache",
+        "reversed pair"
+      ],
+      "gap": "Map complete regression set before promotion.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-08",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        106,
+        107
+      ],
+      "invariant": "Directed cycle rotation and identical score denominators required.",
+      "scope": "Native reference on saved grid.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/intervention-reference.mjs",
+        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs"
+      ],
+      "oracles": [
+        "cycleKey",
+        "compareNativeRecords"
+      ],
+      "positive_controls": [
+        "rotation and identical group"
+      ],
+      "negative_controls": [
+        "reversed cycle",
+        "changed denominator"
+      ],
+      "gap": "No equivalence to all Stella outputs.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-09",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        98,
+        106,
+        107
+      ],
+      "invariant": "Inactivity, missing score, sign and dominance are distinct.",
+      "scope": "Native saved-grid evidence; historical F1–F3/P0 pending mapping.",
+      "sources": [
+        "infra/full-runtime/dominance-evidence.mjs",
+        "research/buffalo-lab/c1-parity/intervention-reference.test.mjs"
+      ],
+      "oracles": [
+        "nativeSelection",
+        "assessDominance"
+      ],
+      "positive_controls": [
+        "valid comparable group"
+      ],
+      "negative_controls": [
+        "missing group",
+        "invalid partition"
+      ],
+      "gap": "Map historical P0 and linter separately.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-10",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        108
+      ],
+      "invariant": "Controlled output cannot enter real blind evaluation.",
+      "scope": "Review packet origin label; not provider attestation.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/semantic-packets.mjs",
+        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs"
+      ],
+      "oracles": [
+        "blindPacket"
+      ],
+      "positive_controls": [
+        "controlled allowed only explicitly"
+      ],
+      "negative_controls": [
+        "controlled as real"
+      ],
+      "gap": "Real provenance not yet established.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-11",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        109,
+        110
+      ],
+      "invariant": "Plan and synthetic budget remain frozen; ablation changes only system.",
+      "scope": "Disabled plan and fixture authorization.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/semantic-live-plan.mjs",
+        "research/buffalo-lab/c1-parity/semantic-live-plan.test.mjs",
+        "research/buffalo-lab/c1-parity/semantic-dispatch-guard.test.mjs",
+        "research/buffalo-lab/c1-parity/semantic-packets.test.mjs"
+      ],
+      "oracles": [
+        "schedule",
+        "checkWire",
+        "matchedSingleCallWires",
+        "verifyDisabledLedger"
+      ],
+      "positive_controls": [
+        "disabled schedule"
+      ],
+      "negative_controls": [
+        "forged authorization",
+        "changed non-system message"
+      ],
+      "gap": "Pinned archives and real tariffs not integrated.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    },
+    {
+      "id": "BRG-12",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        108,
+        109
+      ],
+      "invariant": "Reference stays outside effective model input; source not silently regenerated.",
+      "scope": "Controlled capture and pinned source.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/semantic-capture-ws.mjs",
+        "research/buffalo-lab/c1-parity/semantic-packets.mjs",
+        "research/buffalo-lab/c1-parity/semantic-live-plan.mjs"
+      ],
+      "oracles": [
+        "exerciseSemanticCapture",
+        "prepareAcceptedCase",
+        "verifyAcceptedCapture"
+      ],
+      "positive_controls": [
+        "accepted capture and source"
+      ],
+      "negative_controls": [
+        "reference marker in user input",
+        "altered archive"
+      ],
+      "gap": "Marker check is limited; full contamination audit pending.",
+      "integration": "inventory_only",
+      "severity": "advisory",
+      "tests": []
+    }
+  ]
+}

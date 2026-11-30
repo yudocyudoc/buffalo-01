@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           python -B research/buffalo-lab/custody/custody.py publish --manifest research/buffalo-lab/custody/g1-provisioning-manifest.json --directory "$RUNNER_TEMP/g1-stage" | tee "$RUNNER_TEMP/g1-publish.jsonl"
-      - name: Independently restore and verify all 11 pinned archives
+      - name: Independently restore and verify all 12 pinned archives
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}

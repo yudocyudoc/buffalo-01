@@ -104,19 +104,19 @@ try{
  }
  // Sol's next counterexample: a real SQLite trigger aborts only the
  // failure-state write. Also exercise failure of the separate halt write.
- for(const failHalt of [false,true]){
+ for(const sqliteAction of ['ABORT','ROLLBACK'])for(const failHalt of [false,true]){
   const s=setup({httpFault:'guard-deadline'});let b,closed=false,release,dispatch;
   s.http.drainGate=new Promise(resolve=>{release=resolve;});
   try{
    b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);
    const db=new DatabaseSync(join(s.pilot,'pilot.sqlite'));
    try{
-    db.exec("CREATE TRIGGER fail_attempt_failure BEFORE UPDATE OF status ON attempts WHEN NEW.status='FAILED_OR_AMBIGUOUS' BEGIN SELECT RAISE(ABORT,'SOL_ATTEMPT_WRITE_FAILURE'); END");
-    if(failHalt)db.exec("CREATE TRIGGER fail_fallback_halt BEFORE UPDATE OF halted ON meta BEGIN SELECT RAISE(ABORT,'SOL_HALT_WRITE_FAILURE'); END");
+    db.exec(`CREATE TRIGGER fail_attempt_failure BEFORE UPDATE OF status ON attempts WHEN NEW.status='FAILED_OR_AMBIGUOUS' BEGIN SELECT RAISE(${sqliteAction},'SOL_ATTEMPT_WRITE_FAILURE'); END`);
+    if(failHalt)db.exec(`CREATE TRIGGER fail_fallback_halt BEFORE UPDATE OF halted ON meta BEGIN SELECT RAISE(${sqliteAction},'SOL_HALT_WRITE_FAILURE'); END`);
    }finally{db.close();}
    const observed=new Promise(resolve=>{s.http.onObserved=resolve;});
    const cancelled=new Promise(resolve=>{s.http.onCancelled=resolve;});
-   let rejectedEarly=false;
+   let rejectedEarly=false,errorCauses=null;
    dispatch=b.dispatch(request(0),{...options(0),timeoutMs:100});
    const rejected=assert.rejects(dispatch,e=>{
     rejectedEarly=!s.http.settled;
@@ -124,6 +124,8 @@ try{
     assert.equal(e.errors.length,failHalt?3:2);assert.match(e.errors[0].message,/HOST_DISPATCH_DEADLINE/);
     assert.match(e.errors[1].message,/SOL_ATTEMPT_WRITE_FAILURE/);
     if(failHalt)assert.match(e.errors[2].message,/SOL_HALT_WRITE_FAILURE/);
+    errorCauses=e.errors.map(x=>({message:x.message,code:x.code??null}));
+    assert.deepEqual(errorCauses.map(x=>x.message),['HOST_DISPATCH_DEADLINE','SOL_ATTEMPT_WRITE_FAILURE',...(failHalt?['SOL_HALT_WRITE_FAILURE']:[])]);
     return true;
    });rejected.catch(()=>{});
    await Promise.race([observed,dispatch]);await Promise.race([cancelled,dispatch]);
@@ -154,7 +156,7 @@ try{
     assert.deepEqual(readback.prepare('SELECT * FROM transport_receipts').all(),snap.transport_receipts);
     assert.equal(readback.prepare('SELECT halted FROM meta WHERE id=1').get().halted,snap.halted);
    }finally{readback.close();}
-   records.push({name:failHalt?'guard-deadline-attempt-and-halt-write-failure':'guard-deadline-attempt-write-failure',status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,fail_halt:failHalt,request_destroys:s.http.destroys,close_during_drain_rejected:true,both_connections_readable:true,rejection_after_drain:true,closed_immediately:true,sqlite_readback:true,next_callbacks:0}});
+   records.push({name:(failHalt?'guard-deadline-attempt-and-halt-write-failure':'guard-deadline-attempt-write-failure')+(sqliteAction==='ROLLBACK'?'-rollback':''),status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,fail_halt:failHalt,sqlite_action:sqliteAction,error_causes:errorCauses,request_destroys:s.http.destroys,close_during_drain_rejected:true,both_connections_readable:true,rejection_after_drain:true,closed_immediately:true,sqlite_readback:true,next_callbacks:0}});
   }finally{release();if(dispatch)await dispatch.catch(()=>{});if(!closed)b?.close();s.registry.close();}
  }
  const s=setup();try{

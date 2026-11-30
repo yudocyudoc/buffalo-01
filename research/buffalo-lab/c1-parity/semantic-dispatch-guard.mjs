@@ -1,6 +1,7 @@
 // Research host-side reservation core. Fixture mode only; deliberately no live transport.
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {rollbackAndThrow} from './sqlite-rollback.mjs';
 import {createHash} from 'node:crypto';
 import {Validator} from '@cfworker/json-schema';
 import {POLICY,sha,schedule,checkWire,validateGuidedPlanner} from './semantic-live-plan.mjs';
@@ -78,7 +79,7 @@ export class FixtureDispatchGuard{
    if(this.#admission?.billing===QUOTE.contract&&this.#db.prepare("SELECT count(*) n FROM slots s WHERE s.status='RETURNED' AND NOT EXISTS (SELECT 1 FROM slot_reconciliations r WHERE r.slot=s.id)").get().n)this.#halt('UNRECONCILED_SLOT_ON_OPEN');
   });}catch(e){this.#db.close();throw e;}
  }
- #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
+ #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){rollbackAndThrow(this.#db,e);}}
  #checkAdmission(){if(this.#admission){const now=Date.now();assert(now>=this.#admission.not_before_ms&&now<this.#admission.expires_ms,'BROKER_AUTHORIZATION_WINDOW');}}
  #halt(code){this.#db.prepare('UPDATE meta SET halted=coalesce(halted,?) WHERE id=1').run(code);}
  snapshot(){

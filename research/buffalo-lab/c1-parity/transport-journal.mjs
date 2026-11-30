@@ -1,6 +1,7 @@
 // Host-side journal. Trusted host/DB, not a provider attestation.
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {rollbackAndThrow} from './sqlite-rollback.mjs';
 import {createHash} from 'node:crypto';
 import {POLICY,checkWire,sha} from './semantic-live-plan.mjs';
 import {QUOTE,endpoint,quotedReserve} from './commercial-contract.mjs';
@@ -46,7 +47,7 @@ export class TransportJournal{
    assert.deepEqual(r,packet,'TRANSPORT_PACKET_MISMATCH');
    this.#db.prepare("INSERT INTO transport_receipts VALUES(?,?,?,?,?,'STARTED',NULL,NULL,NULL,NULL,NULL,NULL)").run(a.id,a.request_sha,body,packet.body_sha256,packet.url);
    this.#db.exec('COMMIT');
-  }catch(e){this.#db.exec('ROLLBACK');throw e;}
+  }catch(e){rollbackAndThrow(this.#db,e);}
   let response;
   try{response=await this.#respond(packet,{signal});}
   catch(e){

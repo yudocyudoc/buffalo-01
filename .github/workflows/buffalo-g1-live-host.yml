@@ -20,15 +20,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Read-only checkout witness against PR event SHA
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          node research/buffalo-lab/c1-parity/measure-checkout.mjs "$GITHUB_WORKSPACE" "$EXPECTED_HEAD" | tee "$RUNNER_TEMP/checkout-witness.json"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Isolated host candidate contracts
         run: |
           set -euo pipefail
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host.test.mjs | tee "$RUNNER_TEMP/live-host.tap"
+      - name: Provisioning controls in loopback-only network namespace
+        run: |
+          set -euo pipefail
+          sudo unshare --net bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups env -i PATH="$3" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host-provisioning.test.mjs' _ "$(id -u)" "$(id -g)" "$PATH" | tee "$RUNNER_TEMP/provisioning.tap"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: g1-live-host-contract
-          path: ${{ runner.temp }}/live-host.tap
+          path: |
+            ${{ runner.temp }}/live-host.tap
+            ${{ runner.temp }}/checkout-witness.json
+            ${{ runner.temp }}/provisioning.tap
           if-no-files-found: warn
           retention-days: 30

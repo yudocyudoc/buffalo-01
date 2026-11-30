@@ -28,12 +28,12 @@ function setup({budget=500000000,maxCalls=16,account='1'.repeat(32),responseStat
  const registry=new LocalClaimRegistry(join(dir,'registry.sqlite')),keys=generateKeyPairSync('ed25519'),now=Date.now();
  const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'QUOTE_REHEARSAL_ONLY',plan_sha256:PLAN_HASH,implementation_head:'1'.repeat(40),account_id:account,run_id:'2'.repeat(32),model:POLICY.model,phase:'pilot',max_calls:maxCalls,budget_nano_usd:budget,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:now-1000,expires_ms:now+600000};
  const seal=p=>({payload:p,signature:sign(null,permitBytes(p),keys.privateKey).toString('base64url')});
- const calls=[],http={requests:0,destroys:0,response:null,onObserved:null,onCancelled:null,settled:false};
+ const calls=[],http={requests:0,destroys:0,response:null,onObserved:null,onCancelled:null,settled:false,drainGate:null};
  const trust={accountId:account,expectedHead:payload.implementation_head,expectedRunId:payload.run_id,templates,trustedPublicKey:keys.publicKey.export({type:'spki',format:'pem'}),registry,respond:async (r,{signal}={})=>{
   const db=new DatabaseSync(join(pilot,'pilot.sqlite'),{readOnly:true});try{const a=db.prepare('SELECT * FROM attempts WHERE id=?').get(r.attempt_id);assert.equal(a.status,'RESERVED');assert.equal(a.request_sha,r.request_sha256);assert.equal(a.reserved,quotedReserve(JSON.parse(a.request)));const w=JSON.parse(r.body);assert.equal(w.model,POLICY.model);delete w.model;assert.deepEqual(w,JSON.parse(a.request));}finally{db.close();}
   assert.equal(r.url,'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions');assert.equal(r.retry,0);assert.equal(r.redirect,'error');assert.equal(r.body_sha256,createHash('sha256').update(r.body).digest('hex'));
   calls.push(r);
-  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,timeoutMs:5000,request:(url,opts,cb)=>{http.requests++;const q=new EventEmitter();q.destroy=()=>{http.destroys++;http.onCancelled?.();};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();http.response=res;res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));http.onObserved?.();if(httpFault!=='guard-deadline')res.emit(httpFault==='abort'?'aborted':'end');});return q;}});try{return await respond(r,{signal});}catch(e){if(httpFault==='guard-deadline')await new Promise(resolve=>setTimeout(resolve,30));http.settled=true;throw e;}}
+  if(httpFault){const respond=boundHttpResponder(account,'fake-token',{maxBytes:4,timeoutMs:5000,request:(url,opts,cb)=>{http.requests++;const q=new EventEmitter();q.destroy=()=>{http.destroys++;http.onCancelled?.();};q.end=()=>queueMicrotask(()=>{const res=new EventEmitter();http.response=res;res.statusCode=503;cb(res);res.emit('data',httpFault==='invalid'?Buffer.from([255]):Buffer.from(httpFault==='oversize'?'abcde':'ab'));http.onObserved?.();if(httpFault!=='guard-deadline')res.emit(httpFault==='abort'?'aborted':'end');});return q;}});try{return await respond(r,{signal});}catch(e){if(httpFault==='guard-deadline'){if(http.drainGate)await http.drainGate;else await new Promise(resolve=>setTimeout(resolve,30));}http.settled=true;throw e;}}
   const response=structuredClone(c.calls[calls.length-1].response);if(alter)alter(response);
   return {status:responseStatus,body:JSON.stringify(response)};
  }};
@@ -101,6 +101,61 @@ try{
     records.push({name:'guard-deadline-immediate-close',status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,request_destroys:s.http.destroys,controlled_settlement_delay_ms:30,close_during_drain_rejected:true,closed_immediately:true,late_events_ignored:true,sqlite_readback:true}});
    }finally{db.close();}
   }finally{if(!closed)b?.close();s.registry.close();}
+ }
+ // Sol's next counterexample: a real SQLite trigger aborts only the
+ // failure-state write. Also exercise failure of the separate halt write.
+ for(const failHalt of [false,true]){
+  const s=setup({httpFault:'guard-deadline'});let b,closed=false,release,dispatch;
+  s.http.drainGate=new Promise(resolve=>{release=resolve;});
+  try{
+   b=new QuoteRehearsalBroker(s.pilot,ledger,s.envelope,s.trust);
+   const db=new DatabaseSync(join(s.pilot,'pilot.sqlite'));
+   try{
+    db.exec("CREATE TRIGGER fail_attempt_failure BEFORE UPDATE OF status ON attempts WHEN NEW.status='FAILED_OR_AMBIGUOUS' BEGIN SELECT RAISE(ABORT,'SOL_ATTEMPT_WRITE_FAILURE'); END");
+    if(failHalt)db.exec("CREATE TRIGGER fail_fallback_halt BEFORE UPDATE OF halted ON meta BEGIN SELECT RAISE(ABORT,'SOL_HALT_WRITE_FAILURE'); END");
+   }finally{db.close();}
+   const observed=new Promise(resolve=>{s.http.onObserved=resolve;});
+   const cancelled=new Promise(resolve=>{s.http.onCancelled=resolve;});
+   let rejectedEarly=false;
+   dispatch=b.dispatch(request(0),{...options(0),timeoutMs:100});
+   const rejected=assert.rejects(dispatch,e=>{
+    rejectedEarly=!s.http.settled;
+    assert(e instanceof AggregateError);assert.equal(e.message,'GUARD_FAILURE_PERSISTENCE_FAILED');
+    assert.equal(e.errors.length,failHalt?3:2);assert.match(e.errors[0].message,/HOST_DISPATCH_DEADLINE/);
+    assert.match(e.errors[1].message,/SOL_ATTEMPT_WRITE_FAILURE/);
+    if(failHalt)assert.match(e.errors[2].message,/SOL_HALT_WRITE_FAILURE/);
+    return true;
+   });rejected.catch(()=>{});
+   await Promise.race([observed,dispatch]);await Promise.race([cancelled,dispatch]);
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(s.http.settled,false);assert.equal(rejectedEarly,false,'DISPATCH_REJECTED_BEFORE_DRAIN');
+   assert.throws(()=>b.close(),/BROKER_BUSY/);
+   const pending=b.snapshot(); // both SQLite connections remain usable
+   assert.equal(pending.attempts[0].status,'RESERVED');assert.equal(pending.transport_receipts[0].status,'STARTED');
+   assert.equal(pending.halted,failHalt?null:'GUARD_FAILURE_PERSISTENCE_FAILED');
+   await assert.rejects(b.dispatch(request(0),options(0)),/BROKER_BUSY/);
+   release();await rejected;assert.equal(rejectedEarly,false);
+   assert.equal(s.http.settled,true);assert.equal(s.http.destroys,1);
+   const snap=b.snapshot();assert.equal(snap.attempts.length,1);assert.equal(snap.transport_receipts.length,1);
+   assert.equal(snap.attempts[0].status,'RESERVED');assert.equal(snap.attempts[0].charged,null);assert.equal(snap.attempts[0].reserved,26224000);
+   assert.equal(snap.halted,failHalt?null:'GUARD_FAILURE_PERSISTENCE_FAILED');
+   assert.equal(snap.transport_receipts[0].status,'AMBIGUOUS');assert.equal(snap.transport_receipts[0].http_status,503);
+   assert.equal(snap.transport_receipts[0].reason,'HTTP_HOST_DISPATCH_DEADLINE');assert.equal(snap.transport_receipts[0].response_bytes,2);
+   assert.equal(snap.transport_receipts[0].response_sha256,createHash('sha256').update('ab').digest('hex'));
+   assert.deepEqual(JSON.parse(snap.transport_receipts[0].failure_evidence),{http_status:503,reason:'HTTP_HOST_DISPATCH_DEADLINE',observed_bytes:2,observed_sha256:snap.transport_receipts[0].response_sha256,prefix_base64:'YWI=',body_complete:false});
+   await assert.rejects(b.dispatch(request(0),options(0)),/GUARD_PERSISTENCE_FAILED/);
+   assert.equal(s.calls.length,1);assert.deepEqual(b.snapshot(),snap);
+   b.close();closed=true;
+   s.http.response.emit('data',Buffer.from('late'));s.http.response.emit('aborted');s.http.response.emit('end');
+   await new Promise(resolve=>setImmediate(resolve));
+   const readback=new DatabaseSync(join(s.pilot,'pilot.sqlite'),{readOnly:true});
+   try{
+    assert.deepEqual(readback.prepare('SELECT * FROM attempts').all(),snap.attempts);
+    assert.deepEqual(readback.prepare('SELECT * FROM transport_receipts').all(),snap.transport_receipts);
+    assert.equal(readback.prepare('SELECT halted FROM meta WHERE id=1').get().halted,snap.halted);
+   }finally{readback.close();}
+   records.push({name:failHalt?'guard-deadline-attempt-and-halt-write-failure':'guard-deadline-attempt-write-failure',status:'PASS',calls:s.calls.map(x=>({attempt_id:x.attempt_id,request_sha256:x.request_sha256,body_sha256:x.body_sha256})),snapshot:snap,witness:{guard_timeout_ms:100,http_timeout_ms:5000,fail_halt:failHalt,request_destroys:s.http.destroys,close_during_drain_rejected:true,both_connections_readable:true,rejection_after_drain:true,closed_immediately:true,sqlite_readback:true,next_callbacks:0}});
+  }finally{release();if(dispatch)await dispatch.catch(()=>{});if(!closed)b?.close();s.registry.close();}
  }
  const s=setup();try{
   for(const [field,value] of Object.entries({mode:'LIVE',account_id:'0'.repeat(32),quote_sha256:'0'.repeat(64),plan_sha256:'0'.repeat(64),max_calls:17,expires_ms:0})){assert.throws(()=>verifyQuotePermit(s.seal({...s.payload,[field]:value}),s.trust),undefined,field);}

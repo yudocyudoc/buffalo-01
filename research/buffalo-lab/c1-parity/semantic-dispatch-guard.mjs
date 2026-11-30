@@ -51,7 +51,7 @@ function validateResponse(raw,wire,nested){
  return {r,parsed,charge:charge(u.prompt_tokens,u.completion_tokens)};
 }
 export class FixtureDispatchGuard{
- #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#active=false;
+ #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#active=false;#persistenceFailed=false;
  constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false,requireSessionSeal=false,admission=null}={}){
   if(admission!==null){assert(requireSessionSeal&&dynamicPlannerIds&&templates!==null,'BROKER_REQUIRES_STRICT_SESSION');assert(/^[a-f0-9]{64}$/.test(admission.digest)&&Number.isSafeInteger(admission.max_calls)&&admission.max_calls>=1&&admission.max_calls<=16&&Number.isSafeInteger(admission.not_before_ms)&&Number.isSafeInteger(admission.expires_ms)&&admission.not_before_ms<admission.expires_ms,'BROKER_ADMISSION_SHAPE');assert(Object.values(templates).every(c=>c.length===6),'BROKER_REQUIRES_FULL_ROUTE_TEMPLATES');}
   if(admission?.billing!==undefined)assert.equal(admission.billing,QUOTE.contract,'BROKER_QUOTE_MODE');
@@ -122,10 +122,11 @@ export class FixtureDispatchGuard{
    this.#db.prepare("UPDATE session_seals SET status='VERIFIED' WHERE slot=?").run(slotId);
   });}catch(e){if(this.#admission?.billing===QUOTE.contract)this.#tx(()=>{this.#db.prepare("UPDATE session_seals SET status='FAILED',reason='SESSION_VERIFICATION_FAILED' WHERE slot=? AND status='PENDING'").run(slotId);this.#halt('HOST_RECONCILIATION_FAILED');});throw e;}
  }
- close(){assert(!this.#active);this.#db.close();}
+ assertIdle(){assert(!this.#active,'DISPATCH_BUSY');}
+ close(){this.assertIdle();this.#db.close();}
  async dispatch({slotId,kind,wire,context},fixture,{timeoutMs=30000,history=null}={}){
   assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=30000,'INVALID_DEADLINE');
-  assert(!this.#active,'DISPATCH_BUSY');assert(typeof fixture==='function');
+  this.assertIdle();assert(!this.#persistenceFailed,'GUARD_PERSISTENCE_FAILED');assert(typeof fixture==='function');
   let row,guided,nested,request,requestHash,bound,reservation;
   try{
   row=this.#rows.find(r=>r.id===slotId);assert(row&&row.phase==='pilot','PHASE_NOT_AUTHORIZED');
@@ -219,12 +220,24 @@ export class FixtureDispatchGuard{
    });
    return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r,history:reservation.linked};
   }catch(e){
-   this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
-   // The caller must not observe rejection or be able to close SQLite while
-   // the journal still owns a started send. Native cancellation is synchronous
-   // at the HTTP boundary; the promise then drains the durable settlement.
-   if(cancellation){cancellation.abort();if(transportTask)await transportTask.catch(()=>{});}
+   try{
+    this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
+   }catch(writeError){
+    if(!cancellation)throw writeError;
+    // Never retry a send or invent a settled attempt when the transaction
+    // rolled back. Poison this instance and attempt a separate durable halt.
+    this.#persistenceFailed=true;
+    const failures=[e,writeError];
+    try{this.#tx(()=>this.#halt('GUARD_FAILURE_PERSISTENCE_FAILED'));}catch(haltError){failures.push(haltError);}
+    throw new AggregateError(failures,'GUARD_FAILURE_PERSISTENCE_FAILED');
+   }
    throw e;
-  }finally{clearTimeout(timer);this.#active=false;}
+  }finally{
+   clearTimeout(timer);
+   // Unconditional drain, including exceptions thrown by the failure-write
+   // transaction or the fallback halt. Keep the guard active until it ends.
+   try{if(cancellation){cancellation.abort();if(transportTask)await transportTask.catch(()=>{});}}
+   finally{this.#active=false;}
+  }
  }
 }

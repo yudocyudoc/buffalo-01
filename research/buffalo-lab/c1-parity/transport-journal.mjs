@@ -68,5 +68,6 @@ export class TransportJournal{
   return response;
  }
  snapshot(){return this.#db.prepare('SELECT * FROM transport_receipts ORDER BY rowid').all();}
- close(){assert(!this.#active,'TRANSPORT_JOURNAL_BUSY');this.#db.close();}
+ assertIdle(){assert(!this.#active,'TRANSPORT_JOURNAL_BUSY');}
+ close(){this.assertIdle();this.#db.close();}
 }

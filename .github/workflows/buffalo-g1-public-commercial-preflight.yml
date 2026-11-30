@@ -1,0 +1,62 @@
+name: Buffalo public commercial TLS preflight (no credentials)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody' && github.event.head_commit.message == 'Exercise public commercial TLS without inference'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixed public TLS handshake and app UID TCP denial
+        run: |
+          set -euo pipefail
+          file="$GITHUB_WORKSPACE/research/buffalo-lab/custody/commercial-host-preflight.mjs"
+          test "$(git hash-object "$file")" = "89781ce2f09e2938875faf8e9930e1642adc52f0"
+          node --test research/buffalo-lab/custody/commercial-host-preflight.test.mjs
+          nodebin="$(command -v node)"
+          root="$RUNNER_TEMP/public-tls"
+          mkdir -m 0755 "$root"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin buffalo-tls-app
+          uid="$(id -u buffalo-tls-app)"
+          gid="$(id -g buffalo-tls-app)"
+          sudo install -d -m 0700 -o "$uid" -g "$gid" "$root/app"
+          sudo setfacl -m u:buffalo-tls-app:--x "$HOME"
+          sudo -u buffalo-tls-app test -r "$file"
+          env -i PATH=/usr/bin:/bin HOME=/tmp "$nodebin" "$file" probe "$root/broker.json"
+          chmod 0644 "$root/broker.json"
+          cleanup() {
+            sudo iptables -D OUTPUT -m owner --uid-owner "$uid" ! -d 127.0.0.0/8 -j REJECT || true
+            sudo ip6tables -D OUTPUT -m owner --uid-owner "$uid" ! -d ::1/128 -j REJECT || true
+          }
+          trap cleanup EXIT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" ! -d 127.0.0.0/8 -j REJECT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" ! -d ::1/128 -j REJECT
+          sudo /usr/bin/setpriv --reuid "$uid" --regid "$gid" --clear-groups --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- env -i PATH=/usr/bin:/bin HOME="$root/app" "$nodebin" "$file" deny "$root/broker.json" "$root/app/denial.json"
+          sudo cat "$root/app/denial.json" > "$root/denial.json"
+          env -i PATH=/usr/bin:/bin HOME=/tmp "$nodebin" "$file" recheck "$root/broker.json" "$root/recheck.json"
+          sudo iptables -L OUTPUT -n -v -x > "$root/ipv4-policy.txt"
+          sudo ip6tables -L OUTPUT -n -v -x > "$root/ipv6-policy.txt"
+          printf '%s\n' '67e335c44189e0d69b618658f505d7ce07f2dc1d' > "$root/candidate-head.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-public-commercial-preflight
+          path: |
+            ${{ runner.temp }}/public-tls/broker.json
+            ${{ runner.temp }}/public-tls/denial.json
+            ${{ runner.temp }}/public-tls/recheck.json
+            ${{ runner.temp }}/public-tls/ipv4-policy.txt
+            ${{ runner.temp }}/public-tls/ipv6-policy.txt
+            ${{ runner.temp }}/public-tls/candidate-head.txt
+          if-no-files-found: warn
+          retention-days: 30

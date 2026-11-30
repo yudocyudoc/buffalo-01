@@ -43,6 +43,8 @@ hosts="$(mktemp)"; cat /etc/hosts > "$hosts"
 printf '\n127.0.0.1 merlin-provider.internal\n' >> "$hosts"
 chmod 644 "$hosts"; mount --bind "$hosts" /etc/hosts
 mount -o remount,bind,ro /etc/hosts
-rm "$hosts"
+# Keep the root-owned source inode until the disposable host/namespace is discarded.
+# Bubblewrap must bind /etc/hosts again in the nested worker namespace.
+# Unlinking the mounted source breaks that bind on the reference runner.
 "$node" "$repo/research/buffalo-lab/c1-parity/commercial-host-mounts.mjs" "${paths[@]}"
 printf 'BUFFALO_DEDICATED_HOST_BOUNDARY_PREPARED uid=%s authorization=false\n' "$uid"

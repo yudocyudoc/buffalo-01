@@ -30,11 +30,15 @@ jobs:
       - name: Isolated host candidate contracts
         run: |
           set -euo pipefail
-          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host.test.mjs research/buffalo-lab/c1-parity/live-host-provisioning.test.mjs research/buffalo-lab/c1-parity/r2-scoped-credentials.test.mjs | tee "$RUNNER_TEMP/live-host.tap"
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host.test.mjs research/buffalo-lab/c1-parity/live-host-provisioning.test.mjs research/buffalo-lab/c1-parity/r2-scoped-credentials.test.mjs research/buffalo-lab/c1-parity/pilot-permit-handoff.test.mjs research/buffalo-lab/c1-parity/measure-runtime.test.mjs | tee "$RUNNER_TEMP/live-host.tap"
       - name: Provisioning controls in loopback-only network namespace
         run: |
           set -euo pipefail
           sudo unshare --net bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups env -i PATH="$3" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host-tls-probe.mjs' _ "$(id -u)" "$(id -g)" "$PATH" | tee "$RUNNER_TEMP/provisioning.tap"
+      - name: Two-UID credential isolation canary
+        run: |
+          set -euo pipefail
+          sudo unshare --net env -i PATH="$PATH" HOME=/tmp "$(command -v node)" research/buffalo-lab/c1-parity/live-host-isolation-probe.mjs "$(id -u)" "$(id -g)" "$(id -u nobody)" "$(id -g nobody)" | tee "$RUNNER_TEMP/isolation.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -43,5 +47,6 @@ jobs:
             ${{ runner.temp }}/live-host.tap
             ${{ runner.temp }}/checkout-witness.json
             ${{ runner.temp }}/provisioning.tap
+            ${{ runner.temp }}/isolation.json
           if-no-files-found: warn
           retention-days: 30

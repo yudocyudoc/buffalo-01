@@ -5,6 +5,8 @@ on:
       - 'research/buffalo-lab/c1-parity/*http*'
       - 'research/buffalo-lab/c1-parity/*claim*'
       - 'research/buffalo-lab/c1-parity/*live-host*'
+      - 'research/buffalo-lab/c1-parity/commercial-*'
+      - 'infra/full-runtime/offline.mjs'
       - '.github/workflows/buffalo-g1-live-host.yml'
 permissions:
   contents: read
@@ -30,7 +32,7 @@ jobs:
       - name: Isolated host candidate contracts
         run: |
           set -euo pipefail
-          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host.test.mjs research/buffalo-lab/c1-parity/live-host-provisioning.test.mjs research/buffalo-lab/c1-parity/r2-scoped-credentials.test.mjs research/buffalo-lab/c1-parity/pilot-permit-handoff.test.mjs research/buffalo-lab/c1-parity/measure-runtime.test.mjs | tee "$RUNNER_TEMP/live-host.tap"
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --test research/buffalo-lab/c1-parity/live-host.test.mjs research/buffalo-lab/c1-parity/live-host-provisioning.test.mjs research/buffalo-lab/c1-parity/r2-scoped-credentials.test.mjs research/buffalo-lab/c1-parity/pilot-permit-handoff.test.mjs research/buffalo-lab/c1-parity/measure-runtime.test.mjs research/buffalo-lab/c1-parity/commercial-launch.test.mjs | tee "$RUNNER_TEMP/live-host.tap"
       - name: Provisioning controls in loopback-only network namespace
         run: |
           set -euo pipefail

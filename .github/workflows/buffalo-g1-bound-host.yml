@@ -1,7 +1,7 @@
 name: Buffalo G1.4b.2b provider-independent host rehearsal (offline)
 on:
   push:
-    branches: ['research/buffalo-g1-live-host']
+    branches: ['research/buffalo-g1-live-host', 'research/buffalo-g2-activation']
 permissions:
   contents: read
   actions: read
@@ -91,17 +91,8 @@ jobs:
           sudo -u buffalo-app test -x "$BUFFALO_SIMLIN_PYTHON"
           export C1_PARITY_REPORT="$RUNNER_TEMP/guarded-ws" C1_PARITY_ACCUMULATE=true C1_PARITY_STRICT_CACHE=true C1_PARITY_COMPARISON=true C1_PARITY_COMPARATIVE_FEEDBACK=true C1_PARITY_GUARDED_INPUT="$RUNNER_TEMP/dispatch-input"
           sudo --preserve-env=BUFFALO_ISOLATED_APP_UID,BUFFALO_ISOLATED_APP_GID,BUFFALO_ISOLATED_APP_HOME,BUFFALO_ISOLATED_APP_PATH,FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,BUFFALO_SIMLIN_PYTHON,C1_PARITY_REPORT,C1_PARITY_ACCUMULATE,C1_PARITY_STRICT_CACHE,C1_PARITY_COMPARISON,C1_PARITY_COMPARATIVE_FEEDBACK,C1_PARITY_GUARDED_INPUT,C1_PARITY_GUARDED_VARIANT,C1_PARITY_GUARDED_DYNAMIC,C1_PARITY_GUARDED_FAULT,C1_PARITY_GUARDED_TRANSPORT,C1_PARITY_BROKER_HEAD,C1_PARITY_QUOTE_BROKER,C1_PARITY_HOST_REHEARSAL,C1_PARITY_SOL_FAULT unshare --net --mount --propagation private sh -ec '
-            ip link set lo up
-            sysctl -qw net.ipv4.ip_unprivileged_port_start=0
-            ip addr add 198.18.0.1/32 dev lo
-            iptables -A OUTPUT -m owner --uid-owner "$BUFFALO_ISOLATED_APP_UID" ! -d 127.0.0.0/8 -j REJECT
-            ip6tables -A OUTPUT -m owner --uid-owner "$BUFFALO_ISOLATED_APP_UID" ! -d ::1/128 -j REJECT
+            bash research/buffalo-lab/c1-parity/commercial-host-prepare.sh --prepare-dedicated-host "$BUFFALO_ISOLATED_APP_UID" "$PWD" "$FULL_TEST_TOOLS" "$(dirname "$(dirname "$BUFFALO_SIMLIN_PYTHON")")" "$C1_PARITY_GUARDED_INPUT" "$FULL_NODE" "$BUFFALO_SIMLIN_PYTHON"
             export BUFFALO_FAKE_PROVIDER_TOKEN=$(openssl rand -hex 24)
-            hosts=$(mktemp)
-            cat /etc/hosts > "$hosts"
-            echo "127.0.0.1 merlin-provider.internal" >> "$hosts"
-            chmod 644 "$hosts"
-            mount --bind "$hosts" /etc/hosts
             exec runuser -u runner -- env BUFFALO_FAKE_PROVIDER_TOKEN="$BUFFALO_FAKE_PROVIDER_TOKEN" PATH="$FULL_PYTHON_PATH:$PATH" "$FULL_NODE" infra/full-runtime/offline.mjs'
       - uses: actions/upload-artifact@v4
         if: always()

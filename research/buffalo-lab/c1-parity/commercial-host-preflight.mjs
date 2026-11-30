@@ -38,7 +38,7 @@ export function tlsOnly(host,ip){
   }catch(e){finish(e);}
  });
 }
-function denyTCP(host,ip){
+export function denyTCP(host,ip){
  target(host,ip);
  return new Promise((ok,fail)=>{
   let sock,done=false;
@@ -68,6 +68,9 @@ async function main(){
   const destinations=[];
   for(const host of DESTINATIONS){const {address}=await lookup(host,{family:4});destinations.push(await tlsOnly(host,address));}
   write(input,{contract:'BUFFALO_PUBLIC_TLS_PREFLIGHT_V1',scope:'REFERENCE_HOST_PUBLIC_IPV4_TLS_ONLY',uid:process.getuid(),destinations,authorization:false,http_requests:0,live_provider_calls:0});
+ }else if(mode==='deny-one'){
+  assert(input&&output);
+  console.log(JSON.stringify({uid:process.getuid(),...await denyTCP(input,output)}));
  }else if(mode==='deny'||mode==='recheck'){
   assert(input&&output);
   const r=validateReferenceReport(JSON.parse(readFileSync(input,'utf8')));

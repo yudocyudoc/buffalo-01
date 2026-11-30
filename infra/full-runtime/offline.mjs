@@ -37,6 +37,9 @@ import {exerciseSemanticCapture} from '../../research/buffalo-lab/c1-parity/sema
 import {exerciseInterventionFamilies} from '../../research/buffalo-lab/c1-parity/intervention-families-run.mjs';
 import {exerciseComparisonSession} from '../../research/buffalo-lab/c1-parity/comparison-ws.mjs';
 import {exerciseParitySession} from '../../research/buffalo-lab/c1-parity/websocket.mjs';
+const commercialDir=process.env.BUFFALO_COMMERCIAL_CONFIG??null;
+const commercial= commercialDir ? await import('../../research/buffalo-lab/c1-parity/commercial-launch.mjs') : null;
+const prepared= commercial ? await commercial.prepareCommercialLaunch(commercialDir) : null;
 const parityOnly=process.env.C1_PARITY_REPORT??null;
 const parityAccumulate=process.env.C1_PARITY_ACCUMULATE==='true';
 const parityStrict=process.env.C1_PARITY_STRICT_CACHE==='true';
@@ -58,6 +61,7 @@ const guardedInput=process.env.C1_PARITY_GUARDED_INPUT??null;
  const solFault=process.env.C1_PARITY_SOL_FAULT||null;
  const isolatedHost=process.env.BUFFALO_ISOLATED_APP_UID!==undefined;
  if(isolatedHost&&(!hostRehearsal||!guardedQuote||!parityOnly))throw Error('ISOLATED_APP_REHEARSAL_ONLY');
+ if(prepared&&(!isolatedHost||!hostRehearsal||!guardedInput||!guardedQuote||guardedVariant||guardedFault||solFault||guardedBrokerHead!==prepared.c.expectedHead||guardedInput!==prepared.c.input||parityOnly!==prepared.c.out))throw Error('COMMERCIAL_RUNTIME_SCOPE');
  if(hostRehearsal&&(!guardedQuote||guardedFault))throw Error('HOST_REHEARSAL_SCOPE');
  if(guardedQuote&&!guardedBrokerHead)throw Error('QUOTE_REQUIRES_BROKER');
  if(guardedBrokerHead&&!guardedInput)throw Error('BROKER_REQUIRES_GUARD');
@@ -218,7 +222,13 @@ try{
     proxy.listen(80,'127.0.0.1');await once(proxy,'listening');
     await start(true);await rest(base,key);
     const request=(path,init={})=>mf.dispatchFetch('http://localhost'+path,init);
-    if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};if(hostRehearsal)await exerciseHostRehearsal(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,guardedBrokerHead,guardedVariant,solFault);else await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,{feedbackVariant:guardedVariant??'resolved',variantExperiment:guardedVariant!==null,dynamicPlannerIds:guardedDynamic,fault:guardedFault,transportExperiment:guardedTransport,brokerHead:guardedBrokerHead,quoteBroker:guardedQuote});assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');if(solFault){assert.equal(guardedBindingRequests,6,'SOL_NEGATIVE_BINDING_COUNT');}else if(guardedFault){assert(guardedBindingRequests>0&&guardedBindingRequests<=guardedBindingLimit,'BOUNDARY_BINDING_COUNT');}else assert.equal(guardedBindingRequests,guardedBindingLimit,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
+    if(prepared){
+      engineFixture=()=>{throw Error('UNBOUND_COMMERCIAL_DISPATCH');};
+      const r=await commercial.executeCommercialPilot(commercialDir,prepared,{request,key,bindProvider:provider=>{engineFixture=provider;},out:parityOnly});
+      assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');
+      assert.equal(guardedBindingRequests,r.sessions.reduce((n,s)=>n+s.gateway_receipts.length,0),'COMMERCIAL_BINDING_COUNT');
+    }
+    else if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};if(hostRehearsal)await exerciseHostRehearsal(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,guardedBrokerHead,guardedVariant,solFault);else await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,{feedbackVariant:guardedVariant??'resolved',variantExperiment:guardedVariant!==null,dynamicPlannerIds:guardedDynamic,fault:guardedFault,transportExperiment:guardedTransport,brokerHead:guardedBrokerHead,quoteBroker:guardedQuote});assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');if(solFault){assert.equal(guardedBindingRequests,6,'SOL_NEGATIVE_BINDING_COUNT');}else if(guardedFault){assert(guardedBindingRequests>0&&guardedBindingRequests<=guardedBindingLimit,'BOUNDARY_BINDING_COUNT');}else assert.equal(guardedBindingRequests,guardedBindingLimit,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
     else if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);
     else if(parityFamilies){engineFixture=()=>{throw Error('FAMILIES_INFERENCE_FORBIDDEN');};await exerciseInterventionFamilies(request,parityOnly);}
     else if(parityCompare)await exerciseComparisonSession(request,key,provider=>{engineFixture=provider;},parityOnly,{pairFeedback:parityPairFeedback,interventionReference:parityInterventionReference});

@@ -16,7 +16,9 @@ export class R2ClaimRegistry{
   if(mode==='REHEARSAL')assert(typeof run==='string'&&/^[0-9]+-[0-9]+$/.test(run),'CLAIM_REHEARSAL_RUN');
   this.#run=run;assert(typeof execute==='function');this.#exec=execute;
   assert(credentials&&typeof credentials.accessKeyId==='string'&&credentials.accessKeyId.length>0&&typeof credentials.secretAccessKey==='string'&&credentials.secretAccessKey.length>0,'CLAIM_CREDENTIALS_REQUIRED');
-  this.#env={...Object.fromEntries(['PATH','HOME','SYSTEMROOT','WINDIR','TMP','TEMP'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]])),AWS_ACCESS_KEY_ID:credentials.accessKeyId,AWS_SECRET_ACCESS_KEY:credentials.secretAccessKey,AWS_CONFIG_FILE:process.platform==='win32'?'NUL':'/dev/null',AWS_SHARED_CREDENTIALS_FILE:process.platform==='win32'?'NUL':'/dev/null',AWS_EC2_METADATA_DISABLED:'true',AWS_DEFAULT_REGION:'auto',AWS_MAX_ATTEMPTS:'1',AWS_PAGER:'',AWS_REQUEST_CHECKSUM_CALCULATION:'when_required',AWS_RESPONSE_CHECKSUM_VALIDATION:'when_required'};
+  if(mode==='LIVE')assert(typeof credentials.sessionToken==='string'&&credentials.sessionToken.length>0,'LIVE_SCOPED_SESSION_REQUIRED');
+  if(credentials.sessionToken!==undefined)assert(typeof credentials.sessionToken==='string'&&credentials.sessionToken.length>0,'CLAIM_SESSION_TOKEN_INVALID');
+  this.#env={...Object.fromEntries(['PATH','HOME','SYSTEMROOT','WINDIR','TMP','TEMP'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]])),AWS_ACCESS_KEY_ID:credentials.accessKeyId,AWS_SECRET_ACCESS_KEY:credentials.secretAccessKey,...(credentials.sessionToken===undefined?{}:{AWS_SESSION_TOKEN:credentials.sessionToken}),AWS_CONFIG_FILE:process.platform==='win32'?'NUL':'/dev/null',AWS_SHARED_CREDENTIALS_FILE:process.platform==='win32'?'NUL':'/dev/null',AWS_EC2_METADATA_DISABLED:'true',AWS_DEFAULT_REGION:'auto',AWS_MAX_ATTEMPTS:'1',AWS_PAGER:'',AWS_REQUEST_CHECKSUM_CALCULATION:'when_required',AWS_RESPONSE_CHECKSUM_VALIDATION:'when_required'};
  }
  #call(args){return this.#exec('aws',['--endpoint-url',endpoint,'--region','auto','--no-cli-pager','s3api',...args],{env:this.#env,timeout:60000,maxBuffer:65536,encoding:'utf8'});}
  claim(key,body){

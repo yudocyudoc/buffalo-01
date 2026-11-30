@@ -1,0 +1,36 @@
+name: Buffalo scoped R2 claim rehearsal (trusted custody)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  scoped:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody' && github.event.head_commit.message == 'Exercise scoped R2 credentials on isolated rehearsal key'
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Scoped token and lock data-plane rehearsal
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          git hash-object research/buffalo-lab/custody/r2-claim-registry.mjs
+          git hash-object research/buffalo-lab/custody/r2-scoped-credentials.mjs
+          node research/buffalo-lab/custody/r2-scoped-rehearsal.mjs | tee "$RUNNER_TEMP/scoped-r2.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-scoped-r2-rehearsal
+          path: ${{ runner.temp }}/scoped-r2.json
+          if-no-files-found: warn
+          retention-days: 30

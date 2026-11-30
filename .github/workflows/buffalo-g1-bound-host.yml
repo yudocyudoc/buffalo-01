@@ -1,7 +1,7 @@
 name: Buffalo G1.4b.2b provider-independent host rehearsal (offline)
 on:
   push:
-    branches: ['research/buffalo-g1-live-host']
+    branches: ['research/buffalo-g1-live-host', 'research/buffalo-g2-activation']
 permissions:
   contents: read
   actions: read

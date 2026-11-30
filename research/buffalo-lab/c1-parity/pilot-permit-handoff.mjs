@@ -26,12 +26,12 @@ export async function loadPilotInputs(root){
  const ledger=readZip(root,'plan.zip','b1bf12f78993c3374eaa54cd26c8a202d3adb776fbd0298c945e7e02519cb1cf','ledger.json');
  verifyDisabledLedger(ledger);
  const families=readZip(root,'families.zip',SOURCE.archive_sha256,'c1-parity-families-false-false-false-false-false-false-false-true.json');
- const templates={};
+ const templates={},cases={};
  for(const pin of PINS.filter(p=>['A','E'].includes(p.caseId))){
   const c=readZip(root,pin.caseId+'.zip',pin.archive_sha256,'semantic-capture-'+pin.caseId+'.json');
-  await verifyAcceptedCapture(families,c,pin);templates[pin.caseId]=c.calls;
+  await verifyAcceptedCapture(families,c,pin);templates[pin.caseId]=c.calls;cases[pin.caseId]=c;
  }
- return {ledger,templates};
+ return {ledger,templates,cases,families};
 }
 export function pilotQuote(){
  const planner=quotedReserve({max_completion_tokens:POLICY.planner_max_output});

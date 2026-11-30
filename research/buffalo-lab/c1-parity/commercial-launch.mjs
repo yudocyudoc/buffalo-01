@@ -10,6 +10,7 @@ import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
 import {loadPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
 import {sha} from './semantic-live-plan.mjs';
 import {measureRuntime} from './measure-runtime.mjs';
+import {inspectHostMounts} from './commercial-host-mounts.mjs';
 import {claimIdentity,openLivePilot} from './quote-rehearsal-broker.mjs';
 import {runBrokerPilot} from './pilot-host-runner.mjs';
 import {DESTINATIONS,tlsOnly,verifyCleanEnvironment} from './commercial-host-preflight.mjs';
@@ -93,6 +94,7 @@ export async function prepareCommercialLaunch(dir){
  assert(realpathSync(process.cwd())===c.repoRoot,'COMMERCIAL_WORKING_DIRECTORY');
  const out=lstatSync(c.out);assert(out.isDirectory()&&realpathSync(c.out)===c.out&&out.uid===process.getuid()&&(out.mode&0o077)===0,'COMMERCIAL_PRIVATE_OUTPUT');
  for(const path of [c.repoRoot,join(c.repoRoot,'node_modules'),c.tools,join(c.tools,'node_modules'),c.venv,c.input,realpathSync(process.execPath),realpathSync(join(c.venv,'bin','python'))])assertReadOnlyMount(path);
+ const mounts=inspectHostMounts([c.repoRoot,c.tools,c.venv,c.input,process.execPath,join(c.venv,'bin','python')]);
  const runtime=await measureRuntime(c.repoRoot,c.expectedHead,c.tools,c.venv);
  assert(sha(runtime)===c.expectedRuntimeSha256,'COMMERCIAL_RUNTIME_PIN_MISMATCH');
  const {ledger,templates,cases,families}=await loadPilotInputs(c.input);
@@ -102,7 +104,7 @@ export async function prepareCommercialLaunch(dir){
  const verified=verifySignedHandoff(proposal,envelope,trust);
  // Do not create a claim or read any commercial credential here.
  const destinations=await verifyActualEgress(c);
- writeFileSync(join(c.out,'commercial-preflight.json'),JSON.stringify({contract:'BUFFALO_ACTUAL_HOST_PREFLIGHT_V1',runtime,destinations,permit_digest:verified.digest,claim_key:claimIdentity(verified.payload),http_requests:0,live_provider_calls:0,claim_created:false},null,2)+'\n',{flag:'wx',mode:0o600});
+ writeFileSync(join(c.out,'commercial-preflight.json'),JSON.stringify({contract:'BUFFALO_ACTUAL_HOST_PREFLIGHT_V1',runtime,mounts,destinations,permit_digest:verified.digest,claim_key:claimIdentity(verified.payload),http_requests:0,live_provider_calls:0,claim_created:false},null,2)+'\n',{flag:'wx',mode:0o600});
  return {c,ledger,cases,families,envelope,trust,claimKey:claimIdentity(verified.payload),runtime,destinations};
 }
 export async function executeCommercialPilot(dir,prepared,{request,key,bindProvider,out}){

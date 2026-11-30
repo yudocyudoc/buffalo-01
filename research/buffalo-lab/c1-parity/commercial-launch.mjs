@@ -73,7 +73,7 @@ export function assertCommercialInvocation(argv,env,c,dir){
  for(const [k,v] of Object.entries(commercialEnvironment(c,dir)))assert(env[k]===v,'COMMERCIAL_ENV_PIN_MISMATCH:'+k);
  assert(!Object.keys(env).some(k=>/^(C1_|FULL_|BUFFALO_)/.test(k)&&!Object.hasOwn(commercialEnvironment(c,dir),k)&&k!=='BUFFALO_FAKE_PROVIDER_TOKEN'),'COMMERCIAL_INHERITED_MODE');
 }
-async function verifyActualEgress(c){
+export async function verifyActualEgress(c){
  const destinations=[];
  for(const host of DESTINATIONS){
   const {address}=await lookup(host,{family:4});

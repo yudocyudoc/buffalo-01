@@ -30,3 +30,16 @@ Read-only account API observations in `commercial-account-observation.json`: mod
 ## Sandbox integration correction
 
 At 34cce9a, the mount witness and actual app UID startup passed, but all six WS jobs (46347509010) failed before agent execution: bwrap could not rebind /etc/hosts after the setup script unlinked its source inode. Keep the root-owned source for the entire disposable host lifetime. No fallback, no change to app/worker sandbox, no relaxation of readonly trees or UID policy. Preserve the failed CI. GitHub Actions is the proposed execution substrate only if a dedicated protected operator path, immutable runtime and secret boundaries can actually be verified. Do not place real credentials in the ordinary PR workflow; no commercial workflow or authorization has been enabled.
+## Pre-authorization operator inspection
+
+The actual host can be inspected with LIVE_ACTIVATION_ENABLED=false, without a key, permit or commercial credential. After the existing root-only setup in the chosen host's private mount namespace, run as the broker from the prepared checkout:
+
+```sh
+# All paths and IDs are operator-selected; expected HEAD is obtained independently.
+env -i PATH="$TRUSTED_PATH" HOME="$BROKER_HOME" "$NODE" \
+  research/buffalo-lab/c1-parity/commercial-host-inspect.mjs \
+  "$EXPECTED_HEAD" "$REPO" "$TOOLS" "$VENV" "$INPUT" \
+  "$APP_UID" "$APP_GID" "$APP_HOME" "$PRIVATE_REPORT/inspection.json"
+```
+
+This writes a private non-secret receipt with runtime hash, exact mount witness, broker TLS/denied application UID TCP/recheck for both endpoints, frozen input/quote hashes and reservation estimates. It does not start the scientific runtime, read any credentials or issue a permit. The operator independently pins the measured runtime for this same prepared environment; a different ephemeral runner must not inherit that pin by assumption. GitHub Actions reference rehearsals alone do not provide a durable host between measurement and human approval. The actual inspection must occur on the selected execution host and remain protected until the run.

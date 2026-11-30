@@ -1,6 +1,6 @@
 ﻿import {ENDPOINT} from '../private-merlin/protocol.mjs';
 import {GEMMA,acceptedGemmaModel} from '../private-merlin/gemma-response.mjs';
-import {boundedJSON} from './provider-wire.mjs';
+import {boundedJSON,digest} from './provider-wire.mjs';
 
 // Original tool availability still comes from the agent and session; this is the transport capability ceiling.
 export const MODEL_TOOLS=new Set(['get_current_model','read_model_section','edit_variables','edit_relationships','edit_specs','edit_modules','update_model','run_model','get_run_info','get_variable_data','read_file','get_feedback_information']);
@@ -81,7 +81,7 @@ export async function completion(request,ai,reserve,record,{engineEnabled=false,
       provider_http_status:Number.isInteger(error?.status) && error.status>=100 && error.status<=599?error.status:null};
   }
   diagnostic??=responseDiagnostic(result,offered);
-  const receipt={...diagnostic,request_bytes,elapsed_ms:Math.max(0,Date.now()-started)};
+  const receipt={...diagnostic,request_bytes,elapsed_ms:Math.max(0,Date.now()-started),...(parityComparisonEnabled?{channel:'original-planner',gateway_attempt_id:attempt,request_sha256:await digest(JSON.stringify(wire)),...(diagnostic.status==='OK'?{response_sha256:await digest(JSON.stringify(result))}:{})}:{})};
   try{await record(attempt,receipt);}catch{
     // Keep the durable reservation spent. Never turn an ambiguous paid call into an SDK retry.
     console.error(JSON.stringify({event:'FULL_INFERENCE_RECEIPT_WRITE_FAILED',attempt,...receipt}));

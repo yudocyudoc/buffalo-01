@@ -1,12 +1,14 @@
 // Research host-side reservation core. Fixture mode only; deliberately no live transport.
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {rollbackAndThrow} from './sqlite-rollback.mjs';
 import {createHash} from 'node:crypto';
 import {Validator} from '@cfworker/json-schema';
 import {POLICY,sha,schedule,checkWire,validateGuidedPlanner} from './semantic-live-plan.mjs';
 import {verifyPlannerHistory,verifyFrozenPlannerWire,verifyDynamicPlannerWire} from './dispatch-history.mjs';
 import {performance} from 'node:perf_hooks';
 import {QUOTE,quotedReserve,quotedUsage} from './commercial-contract.mjs';
+import {verifyDurableSlot} from './durable-reconciliation.mjs';
 import {RUBRIC} from './intervention-families.mjs';
 import {comparisonHash} from '../../../agent/tools/builtin/c1ParityComparison.js';
 import {acceptedGemmaModel} from '../../../infra/private-merlin/gemma-response.mjs';
@@ -50,7 +52,7 @@ function validateResponse(raw,wire,nested){
  return {r,parsed,charge:charge(u.prompt_tokens,u.completion_tokens)};
 }
 export class FixtureDispatchGuard{
- #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#active=false;
+ #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#active=false;#persistenceFailed=false;
  constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false,requireSessionSeal=false,admission=null}={}){
   if(admission!==null){assert(requireSessionSeal&&dynamicPlannerIds&&templates!==null,'BROKER_REQUIRES_STRICT_SESSION');assert(/^[a-f0-9]{64}$/.test(admission.digest)&&Number.isSafeInteger(admission.max_calls)&&admission.max_calls>=1&&admission.max_calls<=16&&Number.isSafeInteger(admission.not_before_ms)&&Number.isSafeInteger(admission.expires_ms)&&admission.not_before_ms<admission.expires_ms,'BROKER_ADMISSION_SHAPE');assert(Object.values(templates).every(c=>c.length===6),'BROKER_REQUIRES_FULL_ROUTE_TEMPLATES');}
   if(admission?.billing!==undefined)assert.equal(admission.billing,QUOTE.contract,'BROKER_QUOTE_MODE');
@@ -64,6 +66,7 @@ export class FixtureDispatchGuard{
   this.#db=new DatabaseSync(path);
   this.#db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), auth TEXT NOT NULL, halted TEXT); CREATE TABLE IF NOT EXISTS slots (id TEXT PRIMARY KEY, status TEXT NOT NULL, result TEXT); CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, slot TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, request TEXT NOT NULL, request_sha TEXT NOT NULL, reserved INTEGER NOT NULL, charged INTEGER, started TEXT NOT NULL, ended TEXT, response TEXT, response_sha TEXT, error TEXT, UNIQUE(slot,seq)); CREATE TABLE IF NOT EXISTS guard_config (id INTEGER PRIMARY KEY CHECK(id=1), template_sha TEXT NOT NULL); CREATE TABLE IF NOT EXISTS preflight_rejections (id INTEGER PRIMARY KEY, slot TEXT NOT NULL, kind TEXT NOT NULL, request TEXT, request_sha TEXT, error TEXT NOT NULL, at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS attempt_history (attempt TEXT PRIMARY KEY, evidence TEXT NOT NULL);');
   if(requireSessionSeal)this.#db.exec('CREATE TABLE IF NOT EXISTS session_seals (slot TEXT PRIMARY KEY, session TEXT NOT NULL UNIQUE, status TEXT NOT NULL, reason TEXT);');
+  if(this.#admission?.billing===QUOTE.contract)this.#db.exec('CREATE TABLE IF NOT EXISTS reconciled_attempts (attempt_id TEXT PRIMARY KEY, slot TEXT NOT NULL, evidence TEXT NOT NULL, evidence_sha256 TEXT NOT NULL); CREATE TABLE IF NOT EXISTS slot_reconciliations (slot TEXT PRIMARY KEY, session TEXT, evidence TEXT NOT NULL, evidence_sha256 TEXT NOT NULL);');
   try{this.#tx(()=>{
    const existing=this.#db.prepare('SELECT * FROM meta WHERE id=1').get();
    if(!existing){this.#db.prepare('INSERT INTO meta VALUES(1,?,NULL)').run(json(this.#auth));for(const row of this.#rows)this.#db.prepare('INSERT INTO slots VALUES(?,?,NULL)').run(row.id,row.phase==='pilot'?'PENDING':'HELD');}
@@ -73,13 +76,15 @@ export class FixtureDispatchGuard{
    // A process restart with an outstanding reservation is ambiguous: never retry.
    if(this.#db.prepare("SELECT count(*) n FROM attempts WHERE status='RESERVED'").get().n)this.#halt('UNRESOLVED_RESERVATION_ON_OPEN');
    if(this.#requireSessionSeal&&this.#db.prepare("SELECT count(*) n FROM session_seals WHERE status='PENDING'").get().n)this.#halt('UNSEALED_SESSION_ON_OPEN');
+   if(this.#admission?.billing===QUOTE.contract&&this.#db.prepare("SELECT count(*) n FROM slots s WHERE s.status='RETURNED' AND NOT EXISTS (SELECT 1 FROM slot_reconciliations r WHERE r.slot=s.id)").get().n)this.#halt('UNRECONCILED_SLOT_ON_OPEN');
   });}catch(e){this.#db.close();throw e;}
  }
- #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){this.#db.exec('ROLLBACK');throw e;}}
+ #tx(fn){this.#db.exec('BEGIN IMMEDIATE');try{const r=fn();this.#db.exec('COMMIT');return r;}catch(e){rollbackAndThrow(this.#db,e);}}
  #checkAdmission(){if(this.#admission){const now=Date.now();assert(now>=this.#admission.not_before_ms&&now<this.#admission.expires_ms,'BROKER_AUTHORIZATION_WINDOW');}}
  #halt(code){this.#db.prepare('UPDATE meta SET halted=coalesce(halted,?) WHERE id=1').run(code);}
  snapshot(){
-  return {mode:'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),...(this.#admission?{broker_admission:structuredClone(this.#admission),...(this.#admission.billing?{accounting_basis:this.#admission.billing,quote:QUOTE}:{})}:{}),live_provider_calls:0,live_provider_calls_basis:'fixture-only adapter; external transport not configured'};
+  const live=this.#admission?.live===true;
+  return {mode:live?'LIVE_PILOT':'CONTROLLED_FIXTURE_ONLY',authorization:structuredClone(this.#auth),halted:this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,slots:this.#db.prepare('SELECT * FROM slots ORDER BY rowid').all(),attempts:this.#db.prepare('SELECT * FROM attempts ORDER BY rowid').all(),preflight_rejections:this.#db.prepare('SELECT * FROM preflight_rejections ORDER BY id').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all(),...(this.#requireSessionSeal?{session_seals:this.#db.prepare('SELECT * FROM session_seals ORDER BY rowid').all()}:{}),...(this.#admission?.billing===QUOTE.contract?{reconciled_attempts:this.#db.prepare('SELECT * FROM reconciled_attempts ORDER BY rowid').all(),slot_reconciliations:this.#db.prepare('SELECT * FROM slot_reconciliations ORDER BY rowid').all()}:{}),...(this.#admission?{broker_admission:structuredClone(this.#admission),...(this.#admission.billing?{accounting_basis:this.#admission.billing,quote:QUOTE}:{})}:{}),live_provider_calls:live?null:0,live_provider_calls_basis:live?'unknown until transport journal reconciliation':'fixture-only adapter; external transport not configured'};
  }
  // Called only by the trusted offline session verifier, not model or tool data.
  failSession(slotId,sessionId,reason){
@@ -92,20 +97,37 @@ export class FixtureDispatchGuard{
    this.#halt(reason);
   });
  }
- sealSession(slotId,sessionId){
+ haltPilot(reason){assert(reason==='HOST_RECONCILIATION_FAILED');this.#tx(()=>this.#halt(reason));}
+ #reconcile(slotId,sessionId,evidence){
+  const slot=this.#db.prepare('SELECT * FROM slots WHERE id=?').get(slotId);assert.equal(slot?.status,'RETURNED','RECONCILIATION_SLOT_NOT_RETURNED');
+  const attempts=this.#db.prepare('SELECT * FROM attempts WHERE slot=? ORDER BY seq').all(slotId);
+  const permit=JSON.parse(this.#db.prepare('SELECT evidence FROM transport_admission WHERE id=1').get().evidence).permit;
+  const snapshot={quote_broker:{permit},transport_receipts:this.#db.prepare('SELECT * FROM transport_receipts ORDER BY rowid').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all()};
+  const prior=this.#db.prepare('SELECT evidence FROM reconciled_attempts ORDER BY rowid').all().map(r=>JSON.parse(r.evidence));
+  const {rows,terminal}=verifyDurableSlot({snapshot,slot,attempts,evidence,sessionId,offset:prior.filter(r=>r.gateway!==null).length,previousInvocationIds:prior.filter(r=>r.gateway?.channel==='original-engine').map(r=>r.gateway.invocation_id)});
+  for(const r of rows){const text=json(r);this.#db.prepare('INSERT INTO reconciled_attempts VALUES(?,?,?,?)').run(r.attempt_id,slotId,text,hashText(text));}
+  const text=json({terminal,sessionId,evidence,attempt_ids:rows.map(r=>r.attempt_id)});this.#db.prepare('INSERT INTO slot_reconciliations VALUES(?,?,?,?)').run(slotId,sessionId,text,hashText(text));
+ }
+ reconcileDirect(slotId){
+  assert(this.#admission?.billing===QUOTE.contract&&!this.#active,'DIRECT_RECONCILIATION_DISABLED');
+  try{this.#tx(()=>{assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'PILOT_HALTED');assert(this.#rows.some(r=>r.id===slotId&&r.phase==='pilot'&&r.arm!=='merlin_guided'),'DIRECT_SLOT_IDENTITY');this.#reconcile(slotId,null,null);});}catch(e){this.#tx(()=>this.#halt('HOST_RECONCILIATION_FAILED'));throw e;}
+ }
+ sealSession(slotId,sessionId,evidence=null){
   assert(this.#requireSessionSeal&&!this.#active,'SESSION_SEAL_DISABLED_OR_BUSY');
-  this.#tx(()=>{
+  try{this.#tx(()=>{
    assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'PILOT_HALTED');
    const row=this.#db.prepare('SELECT * FROM session_seals WHERE slot=?').get(slotId);
    assert(row&&row.session===sessionId&&row.status==='PENDING','SESSION_SEAL_IDENTITY');
    assert.equal(this.#db.prepare('SELECT status FROM slots WHERE id=?').get(slotId)?.status,'RETURNED','SESSION_SLOT_NOT_RETURNED');
+   if(this.#admission?.billing===QUOTE.contract)this.#reconcile(slotId,sessionId,evidence);
    this.#db.prepare("UPDATE session_seals SET status='VERIFIED' WHERE slot=?").run(slotId);
-  });
+  });}catch(e){if(this.#admission?.billing===QUOTE.contract)this.#tx(()=>{this.#db.prepare("UPDATE session_seals SET status='FAILED',reason='SESSION_VERIFICATION_FAILED' WHERE slot=? AND status='PENDING'").run(slotId);this.#halt('HOST_RECONCILIATION_FAILED');});throw e;}
  }
- close(){assert(!this.#active);this.#db.close();}
+ assertIdle(){assert(!this.#active,'DISPATCH_BUSY');}
+ close(){this.assertIdle();this.#db.close();}
  async dispatch({slotId,kind,wire,context},fixture,{timeoutMs=30000,history=null}={}){
   assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=30000,'INVALID_DEADLINE');
-  assert(!this.#active,'DISPATCH_BUSY');assert(typeof fixture==='function');
+  this.assertIdle();assert(!this.#persistenceFailed,'GUARD_PERSISTENCE_FAILED');assert(typeof fixture==='function');
   let row,guided,nested,request,requestHash,bound,reservation;
   try{
   row=this.#rows.find(r=>r.id===slotId);assert(row&&row.phase==='pilot','PHASE_NOT_AUTHORIZED');
@@ -124,6 +146,7 @@ export class FixtureDispatchGuard{
    assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'PILOT_HALTED');
    this.#checkAdmission();
    assert.equal(this.#db.prepare("SELECT count(*) n FROM attempts WHERE status='RESERVED'").get().n,0,'OUTSTANDING_RESERVATION');
+   if(this.#admission?.billing===QUOTE.contract)assert.equal(this.#db.prepare("SELECT count(*) n FROM slots s WHERE s.status='RETURNED' AND NOT EXISTS (SELECT 1 FROM slot_reconciliations r WHERE r.slot=s.id)").get().n,0,'PREVIOUS_SLOT_UNRECONCILED');
    const next=this.#db.prepare("SELECT id FROM slots WHERE status='PENDING' ORDER BY rowid LIMIT 1").get();
    assert.equal(next?.id,slotId,'SCHEDULE_ORDER');
    const prior=this.#db.prepare('SELECT * FROM attempts WHERE slot=? ORDER BY seq').all(slotId);
@@ -171,13 +194,17 @@ export class FixtureDispatchGuard{
    throw e;
   }
   this.#active=true;
-  let raw=null,timer;
+  let raw=null,timer,transportTask;
+  // Only the quote/native path owns a cancellable transport journal. Preserve
+  // the historical fixture deadline contract (including noncooperative probes).
+  const cancellation=this.#admission?.billing===QUOTE.contract?new AbortController():null;
   try{
    // Host computes hash of exact bytes independently of caller. The fixture
    // receives a string, not a mutable object shared with the reservation.
    const started=performance.now();
-   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HOST_DISPATCH_DEADLINE')),timeoutMs);});
-   const result=await Promise.race([deadline,Promise.resolve().then(()=>{this.#checkAdmission();return fixture({model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id});})]);
+   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('HOST_DISPATCH_DEADLINE'));cancellation?.abort();},timeoutMs);});
+   transportTask=Promise.resolve().then(()=>{this.#checkAdmission();const packet={model:POLICY.model,request,request_sha256:requestHash,attempt_id:reservation.id};return cancellation?fixture(packet,{signal:cancellation.signal}):fixture(packet);});
+   const result=await Promise.race([deadline,transportTask]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound):null;
@@ -190,12 +217,28 @@ export class FixtureDispatchGuard{
    this.#tx(()=>{
     assert.equal(this.#db.prepare('SELECT halted FROM meta WHERE id=1').get().halted,null,'HALTED_DURING_DISPATCH');
     const updated=this.#db.prepare("UPDATE attempts SET status='RETURNED',charged=?,ended=?,response=?,response_sha=? WHERE id=? AND status='RESERVED'").run(cost,new Date().toISOString(),raw,hashText(raw),reservation.id);assert.equal(updated.changes,1);
-    if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??reservation.latestNestedFlag,origin:'controlled_fixture'}),slotId);
+    if(complete)this.#db.prepare("UPDATE slots SET status='RETURNED',result=? WHERE id=?").run(json({text:parsed?parsed.response:r.choices[0].message.content,feedbackInformationRequired:parsed?.feedbackInformationRequired??reservation.latestNestedFlag,origin:this.#admission?.live===true?'live_provider_unverified':'controlled_fixture'}),slotId);
    });
    return {status:'RETURNED',attempt_id:reservation.id,parsed,response:r,history:reservation.linked};
   }catch(e){
-   this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
+   try{
+    this.#tx(()=>{this.#db.prepare("UPDATE attempts SET status='FAILED_OR_AMBIGUOUS',ended=?,response=?,response_sha=?,error=? WHERE id=? AND status='RESERVED'").run(new Date().toISOString(),raw,raw===null?null:hashText(raw),String(e.message??e),reservation.id);this.#db.prepare("UPDATE slots SET status='FAILED_OR_AMBIGUOUS' WHERE id=?").run(slotId);this.#halt('DISPATCH_FAILED_OR_AMBIGUOUS');});
+   }catch(writeError){
+    if(!cancellation)throw writeError;
+    // Never retry a send or invent a settled attempt when the transaction
+    // rolled back. Poison this instance and attempt a separate durable halt.
+    this.#persistenceFailed=true;
+    const failures=[e,writeError];
+    try{this.#tx(()=>this.#halt('GUARD_FAILURE_PERSISTENCE_FAILED'));}catch(haltError){failures.push(haltError);}
+    throw new AggregateError(failures,'GUARD_FAILURE_PERSISTENCE_FAILED');
+   }
    throw e;
-  }finally{clearTimeout(timer);this.#active=false;}
+  }finally{
+   clearTimeout(timer);
+   // Unconditional drain, including exceptions thrown by the failure-write
+   // transaction or the fallback halt. Keep the guard active until it ends.
+   try{if(cancellation){cancellation.abort();if(transportTask)await transportTask.catch(()=>{});}}
+   finally{this.#active=false;}
+  }
  }
 }

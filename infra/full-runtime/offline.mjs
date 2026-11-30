@@ -31,6 +31,7 @@ import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
 import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
+import {startIsolatedApp} from '../../research/buffalo-lab/c1-parity/isolated-app-launch.mjs';
 import {exerciseHostRehearsal} from '../../research/buffalo-lab/c1-parity/host-runner-fixture.mjs';
 import {exerciseSemanticCapture} from '../../research/buffalo-lab/c1-parity/semantic-capture-ws.mjs';
 import {exerciseInterventionFamilies} from '../../research/buffalo-lab/c1-parity/intervention-families-run.mjs';
@@ -55,6 +56,8 @@ const guardedInput=process.env.C1_PARITY_GUARDED_INPUT??null;
  const guardedQuote=process.env.C1_PARITY_QUOTE_BROKER==='true';
  const hostRehearsal=process.env.C1_PARITY_HOST_REHEARSAL==='true';
  const solFault=process.env.C1_PARITY_SOL_FAULT||null;
+ const isolatedHost=process.env.BUFFALO_ISOLATED_APP_UID!==undefined;
+ if(isolatedHost&&(!hostRehearsal||!guardedQuote||!parityOnly))throw Error('ISOLATED_APP_REHEARSAL_ONLY');
  if(hostRehearsal&&(!guardedQuote||guardedFault))throw Error('HOST_REHEARSAL_SCOPE');
  if(guardedQuote&&!guardedBrokerHead)throw Error('QUOTE_REQUIRES_BROKER');
  if(guardedBrokerHead&&!guardedInput)throw Error('BROKER_REQUIRES_GUARD');
@@ -114,12 +117,14 @@ const model={variables:[{name:'Demand',type:'variable',equation:'3'}],relationsh
 const doc=(options={})=>mf.dispatchFetch('http://localhost/project/model',{...options,
   headers:{'x-buffalo-project':'example',...options.headers}});
 function start(edit){
-  child=spawn('/usr/bin/setpriv',['--inh-caps=-all','--ambient-caps=-all','--no-new-privs','--',process.execPath,
-    '--import','./infra/full-runtime/bootstrap.mjs','app.js'],{stdio:'inherit',env:{
+  const env={
       PATH:process.env.PATH,HOME:process.env.HOME,PORT:'8080',WEBSOCKET_PORT:'8080',AUTHENTICATION_KEY:key,BUFFALO_NATIVE_LTM:'true',
       BUFFALO_SIMLIN_PYTHON:process.env.BUFFALO_SIMLIN_PYTHON,
       ...(parityStrict?{C1_PARITY_STRICT_CACHE:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true',...(parityPairFeedback?{C1_PARITY_COMPARATIVE_FEEDBACK:'true'}:{})}:{}),...(parityDemand?{C1_PARITY_FEEDBACK_DEMAND:'true'}:{})}:{}),
-      ALLOW_UNSANDBOXED_FALLBACK:'false',...(edit?{BUFFALO_PRIVATE_MERLIN_MODEL:GEMMA,BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{})}});
+      ALLOW_UNSANDBOXED_FALLBACK:'false',...(edit?{BUFFALO_PRIVATE_MERLIN_MODEL:GEMMA,BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{})};
+  if(isolatedHost)return startIsolatedApp({...env,PATH:process.env.BUFFALO_ISOLATED_APP_PATH},parityOnly).then(r=>{child=r.child;exited=r.exited;});
+  child=spawn('/usr/bin/setpriv',['--inh-caps=-all','--ambient-caps=-all','--no-new-privs','--',process.execPath,
+    '--import','./infra/full-runtime/bootstrap.mjs','app.js'],{stdio:'inherit',env});
   exited=once(child,'exit');
 }
 async function stop(){if(child){child.kill();await exited;child=null;}}
@@ -211,7 +216,7 @@ try{
   if(parityOnly){
     mf=new Miniflare(fixtureOptions(guardedInput?guardedBindingLimit:semanticCase?6:parityFamilies?1:parityPairFeedback?7:parityCompare?6:parityLtmDemand?6:parityDemand?7:parityStrict?9:parityAccumulate?7:6));await mf.ready;
     proxy.listen(80,'127.0.0.1');await once(proxy,'listening');
-    start(true);await rest(base,key);
+    await start(true);await rest(base,key);
     const request=(path,init={})=>mf.dispatchFetch('http://localhost'+path,init);
     if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};if(hostRehearsal)await exerciseHostRehearsal(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,guardedBrokerHead,guardedVariant,solFault);else await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,{feedbackVariant:guardedVariant??'resolved',variantExperiment:guardedVariant!==null,dynamicPlannerIds:guardedDynamic,fault:guardedFault,transportExperiment:guardedTransport,brokerHead:guardedBrokerHead,quoteBroker:guardedQuote});assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');if(solFault){assert.equal(guardedBindingRequests,6,'SOL_NEGATIVE_BINDING_COUNT');}else if(guardedFault){assert(guardedBindingRequests>0&&guardedBindingRequests<=guardedBindingLimit,'BOUNDARY_BINDING_COUNT');}else assert.equal(guardedBindingRequests,guardedBindingLimit,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
     else if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);

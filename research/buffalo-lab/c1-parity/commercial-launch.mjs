@@ -1,8 +1,9 @@
 // Operator-side activation configuration. No credential reads in validation/describe.
 import assert from 'node:assert/strict';
-import {constants,openSync,fstatSync,closeSync,readFileSync,lstatSync,realpathSync} from 'node:fs';
+import {constants,openSync,fstatSync,closeSync,readFileSync,writeFileSync,lstatSync,realpathSync} from 'node:fs';
 import {join,isAbsolute,resolve,dirname} from 'node:path';
-import {createHash,randomBytes} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {lookup} from 'node:dns/promises';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
@@ -66,10 +67,29 @@ export function assertReadOnlyMount(path){
  const opts=execFileSync('/usr/bin/findmnt',['-n','-o','OPTIONS','-T',path],{encoding:'utf8',env:{PATH:'/usr/bin:/bin',HOME:'/tmp'},timeout:5000}).trim().split(',');
  assert(opts.includes('ro'),'COMMERCIAL_READONLY_MOUNT_REQUIRED');
 }
+export function assertCommercialInvocation(argv,env,c,dir){
+ assert(argv.length===4&&resolve(argv[1])===resolve(c.repoRoot,'research/buffalo-lab/c1-parity/commercial-pilot-entry.mjs')&&argv[2]===dir&&argv[3]==='--execute-approved-pilot','COMMERCIAL_EXPLICIT_ENTRY_REQUIRED');
+ for(const [k,v] of Object.entries(commercialEnvironment(c,dir)))assert(env[k]===v,'COMMERCIAL_ENV_PIN_MISMATCH:'+k);
+ assert(!Object.keys(env).some(k=>/^(C1_|FULL_|BUFFALO_)/.test(k)&&!Object.hasOwn(commercialEnvironment(c,dir),k)&&k!=='BUFFALO_FAKE_PROVIDER_TOKEN'),'COMMERCIAL_INHERITED_MODE');
+}
+async function verifyActualEgress(c){
+ const destinations=[];
+ for(const host of DESTINATIONS){
+  const {address}=await lookup(host,{family:4});
+  const before=await tlsOnly(host,address);
+  const probe=fileURLToPath(new URL('./commercial-host-preflight.mjs',import.meta.url));
+  const flags=['-n','/usr/bin/setpriv','--reuid',String(c.appUid),'--regid',String(c.appGid),'--clear-groups','--inh-caps=-all','--ambient-caps=-all','--bounding-set=-all','--no-new-privs','--','/usr/bin/env','-i','PATH=/usr/bin:/bin','HOME='+c.appHome,process.execPath,probe,'deny-one',host,address];
+  const denied=json(execFileSync('/usr/bin/sudo',flags,{env:{PATH:'/usr/bin:/bin',HOME:'/tmp'},timeout:10000,maxBuffer:65536}));
+  assert(denied.uid===c.appUid&&denied.host===host&&denied.ip===address&&denied.denied===true&&['ECONNREFUSED','EACCES','EPERM'].includes(denied.code),'COMMERCIAL_APP_EGRESS_NOT_DENIED');
+  const after=await tlsOnly(host,address);destinations.push({before,denied,after});
+ }
+ return destinations;
+}
 export async function prepareCommercialLaunch(dir){
  assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
  verifyCleanEnvironment(process.env);
  const c=readCommercialConfig(dir);
+ assertCommercialInvocation(process.argv,process.env,c,dir);
  assert(realpathSync(process.cwd())===c.repoRoot,'COMMERCIAL_WORKING_DIRECTORY');
  const out=lstatSync(c.out);assert(out.isDirectory()&&realpathSync(c.out)===c.out&&out.uid===process.getuid()&&(out.mode&0o077)===0,'COMMERCIAL_PRIVATE_OUTPUT');
  for(const path of [c.repoRoot,join(c.repoRoot,'node_modules'),c.tools,join(c.tools,'node_modules'),c.venv,c.input,realpathSync(process.execPath),realpathSync(join(c.venv,'bin','python'))])assertReadOnlyMount(path);
@@ -81,7 +101,8 @@ export async function prepareCommercialLaunch(dir){
  const trust={expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:protectedRead(dir,'authorizer.pem')};
  const verified=verifySignedHandoff(proposal,envelope,trust);
  // Do not create a claim or read any commercial credential here.
- const destinations=[];for(const host of DESTINATIONS){const {address}=await lookup(host,{family:4});destinations.push(await tlsOnly(host,address));}
+ const destinations=await verifyActualEgress(c);
+ writeFileSync(join(c.out,'commercial-preflight.json'),JSON.stringify({contract:'BUFFALO_ACTUAL_HOST_PREFLIGHT_V1',runtime,destinations,permit_digest:verified.digest,claim_key:claimIdentity(verified.payload),http_requests:0,live_provider_calls:0,claim_created:false},null,2)+'\n',{flag:'wx',mode:0o600});
  return {c,ledger,cases,families,envelope,trust,claimKey:claimIdentity(verified.payload),runtime,destinations};
 }
 export async function executeCommercialPilot(dir,prepared,{request,key,bindProvider,out}){

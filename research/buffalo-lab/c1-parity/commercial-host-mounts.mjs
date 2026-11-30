@@ -22,7 +22,7 @@ export function requireReadOnlyTrees(paths,mounts){
  return paths.map(path=>({path,readonly:true,descendants:mounts.filter(m=>within(m.target,path)&&m.target!==path).length}));
 }
 export function inspectHostMounts(paths){
- const canonical=paths.map(realpathSync);
+ const canonical=paths.map(path=>realpathSync(path));
  assert(new Set(canonical).size===canonical.length,'HOST_DUPLICATE_MOUNT_PATH');
  return requireReadOnlyTrees(canonical,parseMountInfo(readFileSync('/proc/self/mountinfo','utf8')));
 }

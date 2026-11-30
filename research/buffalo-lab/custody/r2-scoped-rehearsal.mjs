@@ -36,7 +36,7 @@ try{
  assert(['AccessDenied','Forbidden','403'].includes(outsidePut.code),'CROSS_OBJECT_SCOPE_NOT_PROVEN');
  const deletion=deny(call('delete-object','--bucket',bucket,'--key',actual),'DELETE');
  assert(['AccessDenied','Forbidden','403'].includes(deletion.code),'DELETE_SCOPE_NOT_PROVEN');
- const overwrite=deny(call('put-object','--bucket',bucket,'--key',actual,'--body',file),'OVERWRITE');
+ const overwrite=call('put-object','--bucket',bucket,'--key',actual,'--body',file);assert(overwrite.status!==0&&overwrite.code==='ObjectLockedByBucketPolicy','OVERWRITE_LOCK_NOT_PROVEN: '+overwrite.code);
  const dest=join(root,'readback');const get=call('get-object','--bucket',bucket,'--key',actual,dest);assert.equal(get.status,0);assert.equal(digest(readFileSync(dest)),digest(body));
  console.log(JSON.stringify({contract:'BUFFALO_SCOPED_R2_REHEARSAL_V1',status:'PASS',candidate:'cd6efbfdd1e30f822e812d441a039a20aa346ec3',run,first,conditional_replay:'DENIED',outside_put:outsidePut,deletion,overwrite,readback_sha256:digest(body),live_authorization:false,live_provider_calls:0}));
 }finally{rmSync(root,{recursive:true,force:true});}

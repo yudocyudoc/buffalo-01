@@ -1,0 +1,220 @@
+name: Buffalo G2 executable release from R2 (no inference)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+  actions: read
+env:
+  RELEASE_HEAD: '66431fa29e24fa8014ac30556461f16fb8a14991'
+  RELEASE_ROOT: /tmp/buffalo-release
+jobs:
+  inputs:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.event.head_commit.message == 'Build and restore executable G2 release through R2'
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore original A/E bytes exclusively from R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-release-inputs.json --directory "$RUNNER_TEMP/frozen"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-release-frozen-inputs
+          path: ${{ runner.temp }}/frozen
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.18'
+      - uses: actions/download-artifact@v4
+        with:
+          name: g2-release-frozen-inputs
+          path: /tmp/buffalo-release/input
+      - name: Build exact release once, without commercial secrets
+        run: |
+          set -euo pipefail
+          mkdir -p "$RELEASE_ROOT/repo"
+          cp -a "$GITHUB_WORKSPACE/." "$RELEASE_ROOT/repo/"
+          cd "$RELEASE_ROOT/repo"
+          test "$(git rev-parse HEAD)" = "$RELEASE_HEAD"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RELEASE_ROOT/tools" --no-audit --no-fund miniflare@5.20261119.0-beta esbuild@0.28.2
+          python -m venv "$RELEASE_ROOT/venv"
+          "$RELEASE_ROOT/venv/bin/python" -m pip install --only-binary=:all: pysimlin==0.8.5
+          node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs describe "$RELEASE_ROOT/input" "$RELEASE_ROOT/pilot-description.json"
+          node research/buffalo-lab/c1-parity/measure-runtime.mjs "$RELEASE_ROOT/repo" "$RELEASE_HEAD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" > "$RELEASE_ROOT/runtime-witness.json"
+          node -e 'const fs=require("fs"),crypto=require("crypto");const x=JSON.parse(fs.readFileSync(process.argv[1]));console.log(crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex"))' "$RELEASE_ROOT/runtime-witness.json" > "$RELEASE_ROOT/runtime.sha256"
+          mkdir -p "$RUNNER_TEMP/release-package"
+          tar -C "$RELEASE_ROOT" -cf - repo tools venv input pilot-description.json runtime-witness.json runtime.sha256 | gzip -1 > "$RUNNER_TEMP/release-package/runtime.tar.gz"
+          cp "$RELEASE_ROOT/runtime.sha256" "$RELEASE_ROOT/pilot-description.json" "$RUNNER_TEMP/release-package/"
+          sha256sum "$RUNNER_TEMP/release-package/runtime.tar.gz"
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: g2-executable-release
+          path: ${{ runner.temp }}/release-package
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  preserve:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.pin.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pin exact GitHub archive before R2 credentials are available
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_SHA: ${{ needs.build.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ARTIFACT_SHA" =~ ^[a-f0-9]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/release-stage"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/release-stage/release.zip"
+          echo "$ARTIFACT_SHA  $RUNNER_TEMP/release-stage/release.zip" | sha256sum -c -
+          python -B -c 'import json,os, pathlib; h=os.environ["ARTIFACT_SHA"]; p=pathlib.Path(os.environ["RUNNER_TEMP"]); m=json.loads(pathlib.Path("research/buffalo-lab/custody/g2-release-inputs.json").read_text()); m["artifacts"]=[dict(file="release.zip",artifact_id=int(os.environ["ARTIFACT_ID"]),run_id=int(os.environ["GITHUB_RUN_ID"]),head_sha=os.environ["RELEASE_HEAD"],sha256=h,size_bytes=(p/"release-stage/release.zip").stat().st_size,kind="evidence_audit",key="sha256/"+h+".zip")]; (p/"release-manifest.json").write_text(json.dumps(m))'
+          echo "digest=$ARTIFACT_SHA" >> "$GITHUB_OUTPUT"
+      - name: Preserve release and read back bytes using trusted custody only
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py publish --manifest "$RUNNER_TEMP/release-manifest.json" --directory "$RUNNER_TEMP/release-stage" | tee "$RUNNER_TEMP/release-publish.jsonl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-release-custody-pin
+          path: |
+            ${{ runner.temp }}/release-manifest.json
+            ${{ runner.temp }}/release-publish.jsonl
+          if-no-files-found: error
+  restore:
+    needs: preserve
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: g2-release-custody-pin
+          path: ${{ runner.temp }}/pin
+      - name: Independent R2 restore on a fresh runner
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+          EXPECTED_SHA: ${{ needs.preserve.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python -B -c 'import json,os,pathlib; r=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"pin/release-manifest.json").read_text())["artifacts"]; assert len(r)==1 and r[0]["sha256"]==os.environ["EXPECTED_SHA"] and r[0]["head_sha"]==os.environ["RELEASE_HEAD"]'
+          python -B research/buffalo-lab/custody/custody.py restore --manifest "$RUNNER_TEMP/pin/release-manifest.json" --directory "$RUNNER_TEMP/restored" | tee "$RUNNER_TEMP/release-restore.jsonl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-release-restored-from-r2
+          path: ${{ runner.temp }}/restored/release.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-release-restore-receipt
+          path: ${{ runner.temp }}/release-restore.jsonl
+          if-no-files-found: error
+  exercise:
+    needs: [preserve, restore]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.18'
+      - uses: actions/download-artifact@v4
+        with:
+          name: g2-release-restored-from-r2
+          path: ${{ runner.temp }}/restored
+      - name: Restore exact executable bytes, no npm or pip install
+        env:
+          EXPECTED_SHA: ${{ needs.preserve.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "$EXPECTED_SHA  $RUNNER_TEMP/restored/release.zip" | sha256sum -c -
+          mkdir -p "$RELEASE_ROOT"
+          unzip -p "$RUNNER_TEMP/restored/release.zip" runtime.tar.gz | tar -xzf - -C "$RELEASE_ROOT"
+          cd "$RELEASE_ROOT/repo"
+          node research/buffalo-lab/c1-parity/measure-runtime.mjs "$RELEASE_ROOT/repo" "$RELEASE_HEAD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" > "$RUNNER_TEMP/restored-runtime.json"
+          cmp "$RELEASE_ROOT/runtime-witness.json" "$RUNNER_TEMP/restored-runtime.json"
+          node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs describe "$RELEASE_ROOT/input" "$RUNNER_TEMP/restored-description.json"
+          cmp "$RELEASE_ROOT/pilot-description.json" "$RUNNER_TEMP/restored-description.json"
+          echo BUFFALO_R2_EXECUTABLE_RUNTIME_IDENTICAL
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap iptables acl
+      - name: Execute original A/E route from R2-restored runtime, no inference
+        run: |
+          set -euo pipefail
+          cd "$RELEASE_ROOT/repo"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin buffalo-app
+          export BUFFALO_ISOLATED_APP_UID="$(id -u buffalo-app)" BUFFALO_ISOLATED_APP_GID="$(id -g buffalo-app)" BUFFALO_ISOLATED_APP_HOME="/tmp/buffalo-app-$GITHUB_RUN_ID"
+          sudo install -d -m 0700 -o buffalo-app -g "$(id -gn buffalo-app)" "$BUFFALO_ISOLATED_APP_HOME"
+          export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RELEASE_ROOT/tools" FULL_PYTHON_PATH="$(dirname "$(command -v python3)")"
+          export BUFFALO_ISOLATED_APP_PATH="$(dirname "$FULL_NODE"):$FULL_PYTHON_PATH:/usr/local/bin:/usr/bin:/bin"
+          export BUFFALO_SIMLIN_PYTHON="$RELEASE_ROOT/venv/bin/python" C1_PARITY_REPORT="$RUNNER_TEMP/guarded-ws" C1_PARITY_ACCUMULATE=true C1_PARITY_STRICT_CACHE=true C1_PARITY_COMPARISON=true C1_PARITY_COMPARATIVE_FEEDBACK=true C1_PARITY_GUARDED_INPUT="$RELEASE_ROOT/input" C1_PARITY_GUARDED_VARIANT=resolved C1_PARITY_GUARDED_DYNAMIC=true C1_PARITY_GUARDED_TRANSPORT=true C1_PARITY_BROKER_HEAD="$RELEASE_HEAD" C1_PARITY_QUOTE_BROKER=true C1_PARITY_HOST_REHEARSAL=true
+          sudo --preserve-env=BUFFALO_ISOLATED_APP_UID,BUFFALO_ISOLATED_APP_GID,BUFFALO_ISOLATED_APP_HOME,BUFFALO_ISOLATED_APP_PATH,FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,BUFFALO_SIMLIN_PYTHON,C1_PARITY_REPORT,C1_PARITY_ACCUMULATE,C1_PARITY_STRICT_CACHE,C1_PARITY_COMPARISON,C1_PARITY_COMPARATIVE_FEEDBACK,C1_PARITY_GUARDED_INPUT,C1_PARITY_GUARDED_VARIANT,C1_PARITY_GUARDED_DYNAMIC,C1_PARITY_GUARDED_TRANSPORT,C1_PARITY_BROKER_HEAD,C1_PARITY_QUOTE_BROKER,C1_PARITY_HOST_REHEARSAL unshare --net --mount --propagation private sh -ec '
+            bash research/buffalo-lab/c1-parity/commercial-host-prepare.sh --prepare-dedicated-host "$BUFFALO_ISOLATED_APP_UID" "$PWD" "$FULL_TEST_TOOLS" "$(dirname "$(dirname "$BUFFALO_SIMLIN_PYTHON")")" "$C1_PARITY_GUARDED_INPUT" "$FULL_NODE" "$BUFFALO_SIMLIN_PYTHON"
+            export BUFFALO_FAKE_PROVIDER_TOKEN=$(openssl rand -hex 24)
+            exec runuser -u runner -- env BUFFALO_FAKE_PROVIDER_TOKEN="$BUFFALO_FAKE_PROVIDER_TOKEN" PATH="$FULL_PYTHON_PATH:$PATH" "$FULL_NODE" infra/full-runtime/offline.mjs'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-release-restored-execution
+          path: |
+            ${{ runner.temp }}/guarded-ws
+            ${{ runner.temp }}/restored-runtime.json
+            ${{ runner.temp }}/restored-description.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "reviewed_head": "74951bf05bca47e535710425f0df5960632d15b4",
+  "classification": "Exact frozen A/E pilot sources restored from existing custody. No new source data.",
+  "artifacts": [
+    {
+      "file": "plan.zip",
+      "artifact_id": 15282040149,
+      "run_id": 46190900628,
+      "pr": 109,
+      "head_sha": "da49b5b561f0dabefd4c0884f06ebc0d63cb952d",
+      "artifact_name": "semantic-live-plan-disabled",
+      "sha256": "b1bf12f78993c3374eaa54cd26c8a202d3adb776fbd0298c945e7e02519cb1cf",
+      "size_bytes": 212074,
+      "github_expires_at": "2026-12-28T21:18:52Z",
+      "kind": "frozen",
+      "disposition": "PINNED_CONTROLLED_SOURCE",
+      "key": "sha256/b1bf12f78993c3374eaa54cd26c8a202d3adb776fbd0298c945e7e02519cb1cf.zip"
+    },
+    {
+      "file": "A.zip",
+      "artifact_id": 15277399617,
+      "run_id": 46182918429,
+      "pr": 108,
+      "head_sha": "cebba5bf151d1c12eb449d42c0155988b6e078bf",
+      "artifact_name": "semantic-capture-A",
+      "sha256": "4fedfedfeae839de8f8c4f44ed50c75f6051dec1e6866a41ef322433b138020a",
+      "size_bytes": 100421,
+      "github_expires_at": "2026-12-28T19:47:14Z",
+      "kind": "frozen",
+      "disposition": "PINNED_CONTROLLED_SOURCE",
+      "key": "sha256/4fedfedfeae839de8f8c4f44ed50c75f6051dec1e6866a41ef322433b138020a.zip"
+    },
+    {
+      "file": "E.zip",
+      "artifact_id": 15278980085,
+      "run_id": 46182918429,
+      "pr": 108,
+      "head_sha": "cebba5bf151d1c12eb449d42c0155988b6e078bf",
+      "artifact_name": "semantic-capture-E",
+      "sha256": "95f47e11111288ccb2905bd01894bb0904fd23fd1b64ff41302cb6fd3e4f2223",
+      "size_bytes": 95772,
+      "github_expires_at": "2026-12-28T19:47:36Z",
+      "kind": "frozen",
+      "disposition": "PINNED_CONTROLLED_SOURCE",
+      "key": "sha256/95f47e11111288ccb2905bd01894bb0904fd23fd1b64ff41302cb6fd3e4f2223.zip"
+    },
+    {
+      "file": "families.zip",
+      "artifact_id": 15275418147,
+      "run_id": 46175868699,
+      "pr": 107,
+      "head_sha": "12ba3ef21172724e330f0400cb27a4aa6bf80ae3",
+      "artifact_name": "c1-parity-families-false-false-false-false-false-false-false-true",
+      "sha256": "594b25f3fc1344352cd92585527edb9cc8d3ba29d7ca3fbc463d80aad4436bd4",
+      "size_bytes": 996990,
+      "github_expires_at": "2026-12-28T18:27:29Z",
+      "kind": "frozen",
+      "disposition": "PINNED_CONTROLLED_SOURCE",
+      "key": "sha256/594b25f3fc1344352cd92585527edb9cc8d3ba29d7ca3fbc463d80aad4436bd4.zip"
+    }
+  ]
+}

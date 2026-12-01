@@ -56,9 +56,10 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
     case 'run_model':
     case 'get_run_info':
     case 'get_variable_data':{
-     check(stage==='chat'&&typeof scenario?.clientRequest==='function','UNSUPPORTED_CLIENT_REQUEST');
-     const result=await scenario.clientRequest(m,structuredClone(model));
-     send('tool_call_response',{callId:m.requestId,result,isError:false});break;
+     check(stage==='chat'&&(typeof scenario?.clientRequest==='function'||typeof scenario?.clientReply==='function'),'UNSUPPORTED_CLIENT_REQUEST');
+     const current=structuredClone(model);
+     const {result,isError}=scenario.clientReply?await scenario.clientReply(m,current):{result:await scenario.clientRequest(m,current),isError:false};
+     send('tool_call_response',{callId:m.requestId,result,isError});break;
     }
     case 'tool_call_notification':
     case 'tool_call_completed':

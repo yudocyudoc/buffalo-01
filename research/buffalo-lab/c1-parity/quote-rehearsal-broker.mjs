@@ -5,7 +5,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {realpathSync,lstatSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {POLICY,sha} from './semantic-live-plan.mjs';
-import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
+import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyPilotLedger} from './semantic-dispatch-guard.mjs';
+import {FULL_PHASE,FULL_PLAN_HASH,fullPilotLedger} from './full-pilot-plan.mjs';
 import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
 import {TransportJournal} from './transport-journal.mjs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
@@ -25,7 +26,10 @@ function verifyPermit(envelope,trust,now,mode){
  const p=envelope.payload;
  assert(p&&Object.keys(p).sort().join(',')===[...fields].sort().join(','),'QUOTE_PERMIT_FIELDS');
  assert.equal(p.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');assert.equal(p.mode,mode,'LIVE_DISABLED');
- assert.equal(p.plan_sha256,PLAN_HASH);assert.equal(p.model,POLICY.model);assert(p.phase==='pilot'||(mode==='LIVE_PILOT'&&p.phase==='pilot_retry_2'),'PERMIT_PHASE');
+ const full=p.plan_sha256===FULL_PLAN_HASH;
+ assert.equal(p.plan_sha256,full?FULL_PLAN_HASH:PLAN_HASH);assert.equal(p.model,POLICY.model);
+ assert(full?p.phase===FULL_PHASE:p.phase==='pilot'||(mode==='LIVE_PILOT'&&p.phase==='pilot_retry_2'),'PERMIT_PHASE');
+ if(full)assert.deepEqual(trust.templates,fullPilotLedger(),'FULL_PERMIT_PROTOCOL');
  assert(hex(trust.expectedHead,40)&&p.implementation_head===trust.expectedHead,'HEAD_MISMATCH');
  assert(hex(trust.expectedRunId,32)&&p.run_id===trust.expectedRunId,'RUN_MISMATCH');
  endpoint(trust.accountId);assert.equal(p.account_id,trust.accountId,'ACCOUNT_MISMATCH');
@@ -53,8 +57,8 @@ export function claimIdentity(p){return 'sha256/pilot-claims/'+sha([p.account_id
 const liveCapability=Symbol('trusted live host');
 export function openLivePilot(root,ledger,envelope,trust){
  assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
- // The corrected release permits only the explicitly approved second attempt.
- assert.equal(envelope?.payload?.phase,'pilot_retry_2','SECOND_ATTEMPT_PERMIT_REQUIRED');
+ assert.equal(envelope?.payload?.phase,FULL_PHASE,'FULL_PILOT_PERMIT_REQUIRED');
+ assert.equal(envelope?.payload?.plan_sha256,FULL_PLAN_HASH,'FULL_PILOT_PERMIT_REQUIRED');
  // No caller-supplied responder or registry in live mode. Host provisioning
  // must supply independently pinned trust and credentials in the activation delta.
  return new QuoteRehearsalBroker(root,ledger,envelope,trust,liveCapability);
@@ -64,8 +68,10 @@ export class QuoteRehearsalBroker{
  constructor(root,ledger,envelope,trust,capability=null){
   const live=capability===liveCapability;assert(capability===null||live,'BROKER_CAPABILITY');
   if(live)assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
-  this.#directSlots=new Set(verifyDisabledLedger(ledger).filter(r=>r.phase==='pilot'&&r.arm!=='merlin_guided').map(r=>r.id));
+  const rows=verifyPilotLedger(ledger);
+  this.#directSlots=new Set(rows.filter(r=>r.phase==='pilot'&&r.arm!=='merlin_guided'&&r.arm!=='sd_ai_full').map(r=>r.id));
   const templates=structuredClone(trust.templates);this.#permit=(live?verifyLivePermit:verifyQuotePermit)(envelope,{...trust,templates});const p=this.#permit.payload;
+  assert.equal(ledger.plan_sha256,p.plan_sha256,'BROKER_PERMIT_PLAN');
   const dir=realpathSync(root),path=join(dir,'pilot.sqlite');assert(lstatSync(dir).isDirectory()&&!existsSync(path),'FRESH_PILOT_REQUIRED');
   const respond=live?null:trust.respond;
   if(live){assert(typeof trust.nativeSocket==='string'&&trust.nativeSocket.startsWith('/')&&lstatSync(trust.nativeSocket).isSocket(),'NATIVE_BINDING_SOCKET_REQUIRED');}
@@ -77,7 +83,7 @@ export class QuoteRehearsalBroker{
   // later initialization consumes the pilot conservatively. No resume path.
   const admitted=registry.claim(key,body);if(live){assert(admitted&&admitted.key===key&&admitted.body_sha256===digest(body)&&admitted.basis==='R2_CONDITIONAL_CREATE_ACK_AND_EXACT_READBACK','LIVE_REMOTE_CLAIM_REQUIRED');}this.#claim=admitted??{key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
   const admission={digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract,...(live?{live:true}:{})};
-  this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission});
+  this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd,p.plan_sha256),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission});
   const verifiedTrust={expectedHead:trust.expectedHead,expectedRunId:trust.expectedRunId,accountId:trust.accountId,trustedPublicKey:trust.trustedPublicKey,templates};
   const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),...(live?{transport}:{}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};
   try{this.#journal=new TransportJournal(path,live?responder(p.account_id,null,{bindingSocket:trust.nativeSocket}):respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,(r,options)=>this.#journal.send(r,options),transport);}catch(e){this.#guard.close();throw e;}

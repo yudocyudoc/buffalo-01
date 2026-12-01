@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {marked} from 'marked';
 import {POLICY} from './semantic-live-plan.mjs';
 import {quotedReserve,quotedUsage,endpoint} from './commercial-contract.mjs';
+import {verifyFullTerminal} from './full-saved-runs.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const parsed=a=>JSON.parse(a.response);
 const actions=attempts=>attempts.filter(a=>a.kind==='planner').flatMap(a=>parsed(a).choices[0].message.tool_calls??[]);
@@ -41,17 +42,25 @@ export function reconcileHostTransport(snapshot,attempt){
  return {attempt_id:attempt.id,request_sha256:attempt.request_sha,rest_body_sha256:r.body_sha256,response_sha256:r.response_sha256};
 }
 
-export function verifyDurableSlot({snapshot,slot,attempts,evidence,sessionId,offset,previousInvocationIds}){
+export function verifyDurableSlot({snapshot,slot,attempts,evidence,sessionId,offset,previousInvocationIds,full=false}){
  assert(attempts.length&&attempts.every(a=>a.status==='RETURNED'),'RECONCILIATION_ATTEMPTS');
  const rows=attempts.map(a=>({attempt_id:a.id,...reconcileHostTransport(snapshot,a)}));
  if(sessionId===null){assert.equal(rows.length,1);assert.equal(attempts[0].kind,'engine');assert.equal(evidence,null,'DIRECT_EVIDENCE_UNEXPECTED');return {rows:rows.map(r=>({...r,gateway:null,basis:'DIRECT_NO_GATEWAY'})),terminal:null};}
  assert(evidence&&evidence.result&&Array.isArray(evidence.requests)&&Array.isArray(evidence.receipts)&&Array.isArray(evidence.events),'SESSION_EVIDENCE_REQUIRED');
- const terminal=verifyHostTerminal(attempts,evidence.result,sessionId,evidence.requests);
- assert.equal(terminal.flags.at(-1),JSON.parse(slot.result).feedbackInformationRequired);
- assert.equal(evidence.events.length,3);assert(evidence.events.every(e=>e.sessionId===sessionId));
+ const terminal=full?verifyFullTerminal(attempts,evidence.result,sessionId):verifyHostTerminal(attempts,evidence.result,sessionId,evidence.requests);
+ if(full){
+  assert.deepEqual(evidence.result.tools.filter(t=>t.event==='tool_call_completed').map(t=>t.isError),evidence.events.map(e=>e.isError),'FULL_TOOL_OUTCOMES_CHANGED');
+  assert.equal(JSON.parse(slot.result).text,parsed(attempts.at(-1)).choices[0].message.content,'FULL_SLOT_RESULT_CHANGED');
+ }else{
+  assert.equal(terminal.flags.at(-1),JSON.parse(slot.result).feedbackInformationRequired);
+  assert.equal(evidence.events.length,3);
+ }
+ assert(evidence.events.every(e=>e.sessionId===sessionId));
  const last=snapshot.attempt_history.find(h=>h.attempt===attempts.at(-1).id);
  assert(last,'SESSION_HISTORY_MISSING');
- assert.deepEqual(evidence.events.map(e=>hash(JSON.stringify(e))),JSON.parse(last.evidence).tool_event_sha256,'SESSION_EVENTS_CHANGED');
+ const history=JSON.parse(last.evidence);
+ assert.deepEqual(evidence.events.map(e=>hash(JSON.stringify(e))),history.tool_event_sha256,'SESSION_EVENTS_CHANGED');
+ if(full)assert.deepEqual(evidence.requests.map(r=>hash(JSON.stringify(r))),history.client_request_sha256,'FULL_CLIENT_REQUESTS_CHANGED');
  assert.equal(evidence.receipts.length,rows.length,'SESSION_RECEIPT_COUNT');
  const ids=new Set(previousInvocationIds);
  for(const [i,a] of attempts.entries()){

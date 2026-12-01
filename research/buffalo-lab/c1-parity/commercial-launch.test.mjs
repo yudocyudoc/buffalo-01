@@ -10,6 +10,7 @@ test('activation candidate accepts only explicit independent pins and separated 
  for(const patch of [{expectedHead:null},{expectedRuntimeSha256:''},{providerToken:'fixture'},{out:'/srv/buffalo/output'},{out:'/srv/inputs/out'},{appUid:0},{appPath:'.:/usr/bin'}])assert.throws(()=>validateCommercialConfig({...c,...patch}));
  const e=commercialEnvironment(c,'/srv/trust');
  assert.equal(e.C1_PARITY_GUARDED_INPUT,c.input);assert.equal(e.BUFFALO_ISOLATED_APP_UID,'999');
+ assert(!Object.keys(e).some(k=>['C1_PARITY_STRICT_CACHE','C1_PARITY_COMPARISON','C1_PARITY_COMPARATIVE_FEEDBACK'].includes(k)));
  assert(!Object.keys(e).some(k=>/TOKEN|SECRET|AWS_/.test(k)));
 });
 test('scoped delegation shape must match the exact production claim key, no parent token',()=>{

@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {marked} from 'marked';
+import {completion} from '../../../infra/full-runtime/gateway.mjs';
+import {engineCompletion} from '../../../infra/full-runtime/engine-gateway.mjs';
+import {ENGINE_ALIAS,ENGINE_ENDPOINT,ENGINE_MAX_TOKENS} from '../../../infra/full-runtime/engine-protocol.mjs';
+import {ENDPOINT} from '../../../infra/private-merlin/protocol.mjs';
+import {makeUnsignedProposal,publicFingerprint,signApprovedProposal,verifySignedHandoff} from './pilot-permit-handoff.mjs';
+import {claimIdentity,openLivePilot} from './quote-rehearsal-broker.mjs';
+import {FULL_PHASE,fullPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {savedRunClient,validateFullPlanner,verifyFullPlannerHistory} from './full-saved-runs.mjs';
+import {POLICY} from './semantic-live-plan.mjs';
+import {exerciseFullPilotFixture} from './full-pilot-fixture.mjs';
+
+const model=POLICY.model;
+const feedbackCall={id:'feedback',type:'function',function:{name:'get_feedback_information',arguments:'{"runIds":["A"]}'}};
+const tool=name=>({type:'function',function:{name,parameters:{type:'object'}}});
+const usage={prompt_tokens:100,completion_tokens:7,total_tokens:107};
+const reply=tool_calls=>({model,usage,choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls}}]});
+
+test('Full offers native feedback, reading and analysis alongside run data without introducing a tool order',async()=>{
+ const tools=['get_feedback_information','read_file','get_variable_data','get_run_info','discuss_model_across_runs','run_model','update_model'].map(tool);
+ const messages=[{role:'user',content:fullPilotLedger().question}];
+ const binding={run(m,wire){
+  assert.equal(m,model);assert.deepEqual(wire.tools,tools.slice(0,-2));
+  validateFullPlanner(reply([feedbackCall]),wire,[]);
+  return reply([feedbackCall]);
+ }};
+ let receipt;
+ const result=await completion(new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model,messages,tools})}),binding,()=>1,(_,r)=>{receipt=r;},{fullSavedRuns:true,engineEnabled:true});
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).choices[0].message.tool_calls,[feedbackCall]);
+ assert.equal(receipt.channel,'original-planner');assert.match(receipt.request_sha256,/^[a-f0-9]{64}$/);
+ assert.throws(()=>validateFullPlanner(reply([{...feedbackCall,function:{...feedbackCall.function,name:'run_model'}}]),{tools:tools.slice(0,-2)},[]),/tools_offered/);
+});
+
+test('Full checks the model-selected tool history against completed events without comparing it to a template',()=>{
+ const question=fullPilotLedger().question,second={id:'data',type:'function',function:{name:'get_variable_data',arguments:'{}'}};
+ const choice=reply([feedbackCall,second]),prior=[{kind:'planner',response:JSON.stringify(choice)}];
+ const sessionId='sess_'+'a'.repeat(32);
+ const events=[feedbackCall,second].map(call=>({
+  type:'tool_call_completed',sessionId,callId:call.id,toolName:call.function.name,result:[{type:'text',text:call.id}]
+ }));
+ const wire={messages:[{role:'user',content:question},choice.choices[0].message,
+  ...events.map(event=>({role:'tool',tool_call_id:event.callId,content:event.callId}))]};
+ assert.equal(verifyFullPlannerHistory(wire,prior,{sessionId,events,requests:[]},question).tool_event_sha256.length,2);
+ assert.throws(()=>verifyFullPlannerHistory(wire,prior,{sessionId,events:events.toReversed(),requests:[]},question),/FULL_WS_TOOL_IDENTITY/);
+ assert.throws(()=>validateFullPlanner(reply([feedbackCall]),{tools:[tool('get_feedback_information')]},prior),/FULL_TOOL_ID_REPLAY/);
+});
+
+test('Full saved-run client answers requests in either order and rejects unknown runs and simulation',()=>{
+ const rows=['A','B'].map((id,i)=>({id,model:{variables:[{name:'My stock'}]},run:{series:{time:[0,1],my_stock:[i,i+1]}},feedback:{content:{feedbackLoops:[id]}}}));
+ const client=savedRunClient(rows);
+ assert.deepEqual(client({type:'feedback_request',runIds:[]}),{runIds:['A','B'],feedbackContent:rows.map(r=>r.feedback.content)});
+ assert.deepEqual(client({type:'get_variable_data',runIds:['B'],variableNames:['My stock']}),{B:{time:[0,1],'My stock':[1,2]}});
+ assert.deepEqual(client({type:'get_run_info'}).runs.map(r=>r.name),['Baseline','Intervention']);
+ assert.throws(()=>client({type:'feedback_request',runIds:['unknown']}),/FULL_UNKNOWN_SAVED_RUN/);
+ assert.throws(()=>client({type:'run_model'}),/FULL_SAVED_RUNS_READ_ONLY/);
+});
+
+test('The Full protocol binds a distinct claim, plan and permit while live launch is disabled',()=>{
+ const ledger=fullPilotLedger(),key=generateKeyPairSync('ed25519');
+ const publicPem=key.publicKey.export({type:'spki',format:'pem'}),privatePem=key.privateKey.export({type:'pkcs8',format:'pem'});
+ const signerSha256=publicFingerprint(publicPem);
+ const now=Date.now(),expectedHead='a'.repeat(40),accountId='b'.repeat(32),runId='c'.repeat(32);
+ const proposal=makeUnsignedProposal({templates:ledger,expectedHead,accountId,runId,signerSha256,budgetNano:450000000,
+  maxCalls:16,notBeforeMs:now-1000,expiresMs:now+1000,phase:FULL_PHASE});
+ const envelope=signApprovedProposal(proposal,privatePem,signerSha256,proposal.canonical_sha256);
+ const trust={templates:ledger,expectedHead,expectedRunId:runId,accountId,trustedPublicKey:publicPem};
+ assert.equal(verifySignedHandoff(proposal,envelope,trust,now).payload.plan_sha256,ledger.plan_sha256);
+ assert.throws(()=>verifySignedHandoff(proposal,envelope,{...trust,templates:{}},now),/FULL_PERMIT_PROTOCOL/);
+ assert.throws(()=>verifyFullPilotLedger({...ledger,rows:[ledger.rows[0]]}),/FULL_PILOT_PLAN/);
+ assert.notEqual(proposal.claim_key,claimIdentity({...proposal.payload,phase:'pilot_retry_2'}));
+ assert.throws(()=>openLivePilot(null,ledger,envelope,trust),/LIVE_ACTIVATION_DISABLED/);
+});
+
+// Runs with the pinned archive when supplied. The original app/WS is exercised
+// separately by offline.mjs. This rehearsal tests the actual gateway and broker
+// with an in-process session driver and no sockets or model provider.
+const archive=process.env.BUFFALO_FULL_TEST_ARCHIVE_DIR;
+test('Archived A/E through Full host, controlled original gateways and durable broker', {skip:!archive},async()=>{
+ const out=mkdtempSync(join(tmpdir(),'buffalo-full-rehearsal-'));
+ const receipts=new Map();let provider,sequence=0,sessionCount=0;
+ const reserve=()=>++sequence,record=(id,value)=>receipts.set(id,value);
+ const ai={run:(m,w)=>provider(m,w)},post=(url,body)=>new Request(url,{method:'POST',body:JSON.stringify(body)});
+ const runEngine=async question=>{
+  const response=await engineCompletion(post(ENGINE_ENDPOINT,{model:ENGINE_ALIAS,invocation_id:crypto.randomUUID(),stream:false,
+   messages:[{role:'user',content:question}],max_completion_tokens:ENGINE_MAX_TOKENS,response_format:{
+    type:'json_schema',json_schema:{type:'object',properties:{response:{type:'string'},feedbackInformationRequired:{type:'boolean'}}}
+   }}),ai,reserve,record);
+  assert.equal(response.status,200);return (await response.json()).choices[0].message.content;
+ };
+ try{
+  const report=await exerciseFullPilotFixture(archive,out,{
+   key:'fixture',bindProvider:callback=>{provider=callback;},
+   request:path=>receipts.has(Number(path.split('/').at(-1)))?Response.json(receipts.get(Number(path.split('/').at(-1)))):new Response(null,{status:404}),
+   session:async({model:current,scenario})=>{
+    const sessionId='sess_'+String(++sessionCount).padStart(32,'0'),trace=[];
+    const messages=[{role:'user',content:scenario.message}];
+    const tools=['get_run_info','get_variable_data','get_feedback_information','read_file','discuss_model_across_runs','run_model'].map(tool);
+    let feedback,behavior;
+    scenario.onSessionCreated(sessionId);
+    for(;;){
+     const http=await completion(post(ENDPOINT,{model,messages,tools}),ai,reserve,record,{fullSavedRuns:true,engineEnabled:true});
+     assert.equal(http.status,200);
+     const choice=(await http.json()).choices[0];
+     if(choice.finish_reason==='stop'){
+      scenario.verify(current,trace);
+      return {session_id:sessionId,updated:0,terminal_verified:true,output:marked.parse(choice.message.content),tools:trace};
+     }
+     messages.push({...choice.message,content:choice.message.content??''});
+     for(const call of choice.message.tool_calls){
+      const name=call.function.name,args=JSON.parse(call.function.arguments),frame={sessionId,requestId:call.id,...args};
+      const read=type=>{const reply=scenario.clientReply({...frame,type},current);assert.equal(reply.isError,false);return reply.result;};
+      let data;
+      if(name==='get_run_info')data=read(name);
+      if(name==='get_feedback_information'){feedback=read('feedback_request');data={runIds:feedback.runIds,filePath:'/session/feedback.json'};}
+      if(name==='get_variable_data'){behavior=read(name);data={filePath:'/session/variable_data_1.json'};}
+      if(name==='read_file')data={content:JSON.stringify(behavior)};
+      if(name==='discuss_model_across_runs')data=await runEngine(JSON.stringify({feedback,behavior}));
+      const content=JSON.stringify(data);
+      trace.push({event:'tool_call_notification',callId:call.id,name},{event:'tool_call_completed',callId:call.id,name,isError:false});
+      scenario.onToolCompleted({type:'tool_call_completed',sessionId,callId:call.id,toolName:name,result:[{type:'text',text:content}],isError:false});
+      messages.push({role:'tool',tool_call_id:call.id,content});
+     }
+    }
+   }
+  });
+  assert.equal(report.live_provider_calls,0);
+  assert.deepEqual(report.ledger.session_seals.map(s=>s.status),['VERIFIED','VERIFIED']);
+  assert.equal(report.ledger.reconciled_attempts.length,13);
+ }finally{rmSync(out,{recursive:true,force:true});}
+});

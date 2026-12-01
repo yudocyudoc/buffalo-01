@@ -50,7 +50,7 @@ export function pilotQuote(){
  const engine=quotedReserve({max_completion_tokens:POLICY.engine_max_output});
  return {planner_calls:8,engine_calls:8,planner_reserve_nano_usd:planner,engine_reserve_nano_usd:engine,full_route_reserve_nano_usd:8*planner+8*engine,basis:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'};
 }
-function fullPilotQuote(){
+export function fullPilotQuote(){
  const planner=quotedReserve({max_completion_tokens:POLICY.planner_max_output});
  const engine=quotedReserve({max_completion_tokens:POLICY.engine_max_output});
  return {max_calls:FULL_PILOT_MAX_CALLS,planner_reserve_nano_usd:planner,engine_reserve_nano_usd:engine,upper_bound_nano_usd:FULL_PILOT_MAX_CALLS*Math.max(planner,engine),basis:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'};

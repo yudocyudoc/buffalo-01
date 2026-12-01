@@ -9,7 +9,8 @@ import {completion} from '../../../infra/full-runtime/gateway.mjs';
 import {engineCompletion} from '../../../infra/full-runtime/engine-gateway.mjs';
 import {ENGINE_ALIAS,ENGINE_ENDPOINT,ENGINE_MAX_TOKENS} from '../../../infra/full-runtime/engine-protocol.mjs';
 import {ENDPOINT} from '../../../infra/private-merlin/protocol.mjs';
-import {makeUnsignedProposal,publicFingerprint,signApprovedProposal,verifySignedHandoff} from './pilot-permit-handoff.mjs';
+import {makeUnsignedProposal,publicFingerprint,signApprovedProposal,verifySignedHandoff,fullPilotQuote} from './pilot-permit-handoff.mjs';
+import {verifyNativeFullAdmission} from './native-binding-relay.mjs';
 import {claimIdentity,openLivePilot} from './quote-rehearsal-broker.mjs';
 import {FULL_PHASE,fullPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 import {savedRunClient,validateFullPlanner,verifyFullPlannerHistory} from './full-saved-runs.mjs';
@@ -111,6 +112,19 @@ test('Full accounting distinguishes returned planner, ambiguous engine, tool out
 // separately by offline.mjs. This rehearsal tests the actual gateway and broker
 // with an in-process session driver and no sockets or model provider.
 const archive=process.env.BUFFALO_FULL_TEST_ARCHIVE_DIR;
+test('Native relay verifies the same Full signed permit on the pinned archive before any binding or claim', {skip:!archive},async()=>{
+ const key=generateKeyPairSync('ed25519'),pub=key.publicKey.export({type:'spki',format:'pem'}),priv=key.privateKey.export({type:'pkcs8',format:'pem'});
+ const now=Date.now(),accountId='e0cb52526a69c0f48f001901a5b9a640',expectedHead='a'.repeat(40),runId='b'.repeat(32);
+ const signerSha256=publicFingerprint(pub),ledger=fullPilotLedger(),quote=fullPilotQuote();
+ assert.equal(quote.upper_bound_nano_usd,449152000);
+ const proposal=makeUnsignedProposal({templates:ledger,expectedHead,accountId,runId,signerSha256,budgetNano:quote.upper_bound_nano_usd,maxCalls:16,notBeforeMs:now-1000,expiresMs:now+60000,phase:FULL_PHASE});
+ const envelope=signApprovedProposal(proposal,priv,signerSha256,proposal.canonical_sha256);
+ const c={accountId,input:archive,expectedHead,expectedRunId:runId,signerSha256,expectedCanonicalSha256:proposal.canonical_sha256};
+ assert.equal((await verifyNativeFullAdmission(c,proposal,envelope,pub,now)).payload.plan_sha256,ledger.plan_sha256);
+ await assert.rejects(verifyNativeFullAdmission(c,{...proposal,payload:{...proposal.payload,phase:'pilot_retry_2'}},envelope,pub,now),/NATIVE_FULL_PERMIT_REQUIRED/);
+ await assert.rejects(verifyNativeFullAdmission({...c,expectedHead:'c'.repeat(40)},proposal,envelope,pub,now),/HEAD_MISMATCH/);
+ await assert.rejects(verifyNativeFullAdmission(c,proposal,envelope,pub,now+60001),/PERMIT_WINDOW/);
+});
 test('Archived A/E through Full host, controlled original gateways and durable broker', {skip:!archive},async()=>{
  const out=mkdtempSync(join(tmpdir(),'buffalo-full-rehearsal-'));
  const receipts=new Map();let provider,sequence=0,sessionCount=0;

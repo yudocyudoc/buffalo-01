@@ -12,3 +12,14 @@ test('transport has no default responder or arbitrary endpoint',()=>{
  assert.throws(()=>rehearsalTransport('1'.repeat(32)),undefined);
  assert.throws(()=>endpoint('https://elsewhere.test'),/ACCOUNT_IDENTITY/);
 });
+
+// Actual native provider usage observed in run 46581226525; full raw bytes in R2.
+test('native usage from actual Gemma accepts cache metadata and fractional neurons without changing raw object',()=>{
+ const u={prompt_tokens:6957,completion_tokens:11,total_tokens:6968,prompt_tokens_details:{cached_tokens:0},neurons:63.54545211791992};
+ const wire={max_completion_tokens:2048},raw=JSON.stringify(u);
+ assert.equal(quotedUsage(u,wire,'NATIVE_BINDING'),715000);
+ assert.equal(JSON.stringify(u),raw);
+ assert.throws(()=>quotedUsage(u,wire),/QUOTE_USAGE_FIELDS/);
+ for(const patch of [{total_tokens:6967},{neurons:-1},{neurons:NaN},{neurons:1e6},{prompt_tokens_details:{cached_tokens:6958}},{prompt_tokens_details:{cached_tokens:0,unknown:1}},{unknown_billable_tokens:1}])assert.throws(()=>quotedUsage({...u,...patch},wire,'NATIVE_BINDING'));
+ assert.equal(quotedUsage({...u,neurons:70},wire,'NATIVE_BINDING'),770000);
+});

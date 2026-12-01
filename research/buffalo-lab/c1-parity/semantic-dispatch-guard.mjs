@@ -32,7 +32,7 @@ export function fixtureAuthorization(budgetNano=500000000){
 }
 const charge=(input,output)=>input*FIXTURE_TARIFF.input_nano_usd_per_token+output*FIXTURE_TARIFF.output_nano_usd_per_token;
 const cap=wire=>charge(FIXTURE_TARIFF.max_input_tokens,wire.max_completion_tokens);
-function validateResponse(raw,wire,nested){
+export function validateResponse(raw,wire,nested,{native=false}={}){
  const r=JSON.parse(raw),c=r?.choices?.[0],m=c?.message,u=r?.usage;
  assert(acceptedGemmaModel(r?.model),'MODEL_IDENTITY');
  assert(r.choices.length===1&&m?.role==='assistant'&&!m.refusal&&!m.function_call,'RESPONSE_SHAPE');
@@ -41,7 +41,8 @@ function validateResponse(raw,wire,nested){
  assert(integer(u.total_tokens)&&u.total_tokens===u.prompt_tokens+u.completion_tokens,'TOTAL_USAGE_UNKNOWN');
  // Fixture charge basis is only prompt/completion; unknown separate billable
  // usage is not accepted. A real tariff/accounting adapter is still required.
- assert(Object.keys(u).every(k=>['prompt_tokens','completion_tokens','total_tokens'].includes(k)),'UNSUPPORTED_USAGE_FIELDS');
+ if(native)quotedUsage(u,wire,'NATIVE_BINDING');
+ else assert(Object.keys(u).every(k=>['prompt_tokens','completion_tokens','total_tokens'].includes(k)),'UNSUPPORTED_USAGE_FIELDS');
  let parsed=null;
  if(nested){
   assert.equal(c.finish_reason,'stop');assert(!m.tool_calls?.length);
@@ -207,8 +208,8 @@ export class FixtureDispatchGuard{
    const result=await Promise.race([deadline,transportTask]);
    assert(typeof result==='string','MISSING_RAW_RESPONSE');raw=result;
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
-   const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound):null;
-   const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested);const cost=quoteCost??fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
+   const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound,this.#admission?.live===true?'NATIVE_BINDING':'REST'):null;
+   const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested,{native:this.#admission?.live===true});const cost=quoteCost??fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
    if(!nested){validateGuidedPlanner(r,reservation.plannerStep,context);
     if(this.#dynamicPlannerIds&&r.choices[0].message.tool_calls?.length){const id=r.choices[0].message.tool_calls[0].id;const earlier=this.#db.prepare("SELECT response FROM attempts WHERE slot=? AND kind='planner' AND status='RETURNED'").all(slotId);assert(!earlier.some(x=>(JSON.parse(x.response).choices[0].message.tool_calls??[]).some(a=>a.id===id)),'DYNAMIC_ACTION_DUPLICATE');}
    }

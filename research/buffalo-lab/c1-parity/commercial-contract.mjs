@@ -11,12 +11,25 @@ export function quotedCharge(input,output){
  return Number((i+o)*BigInt(QUOTE.nano_usd_per_neuron));
 }
 export function quotedReserve(wire){return quotedCharge(QUOTE.context_tokens,wire.max_completion_tokens);}
-export function quotedUsage(usage,wire){
- assert(usage&&Object.keys(usage).sort().join(',')==='completion_tokens,prompt_tokens,total_tokens','QUOTE_USAGE_FIELDS');
+export function quotedUsage(usage,wire,transport='REST'){
+ assert(usage&&typeof usage==='object'&&!Array.isArray(usage),'QUOTE_USAGE_FIELDS');
+ const base=['completion_tokens','prompt_tokens','total_tokens'];
+ const native=transport==='NATIVE_BINDING';
+ assert(Object.keys(usage).every(k=>base.includes(k)||(native&&['prompt_tokens_details','neurons'].includes(k)))&&base.every(k=>Object.hasOwn(usage,k)),'QUOTE_USAGE_FIELDS');
+ if(Object.hasOwn(usage,'prompt_tokens_details')){
+  const details=usage.prompt_tokens_details;
+  assert(details&&Object.keys(details).join(',')==='cached_tokens'&&count(details.cached_tokens)&&details.cached_tokens<=usage.prompt_tokens,'QUOTE_CACHE_USAGE');
+ }
+ if(Object.hasOwn(usage,'neurons'))assert(Number.isFinite(usage.neurons)&&usage.neurons>=0,'QUOTE_NEURON_USAGE');
  assert(count(usage.prompt_tokens)&&usage.prompt_tokens>0&&usage.prompt_tokens<=QUOTE.context_tokens,'QUOTE_INPUT_BOUND');
  assert(count(usage.completion_tokens)&&usage.completion_tokens>0&&usage.completion_tokens<=wire.max_completion_tokens,'QUOTE_OUTPUT_BOUND');
  assert(count(usage.total_tokens)&&usage.total_tokens===usage.prompt_tokens+usage.completion_tokens,'QUOTE_TOTAL_MISMATCH');
- return quotedCharge(usage.prompt_tokens,usage.completion_tokens);
+ // Cache discounts are deliberately not applied. Keep the observed neuron
+ // count as independent provider evidence, and never settle below either basis.
+ const quote=quotedCharge(usage.prompt_tokens,usage.completion_tokens);
+ const observed=Object.hasOwn(usage,'neurons')?Math.ceil(usage.neurons)*QUOTE.nano_usd_per_neuron:0;
+ assert(Number.isSafeInteger(observed)&&observed<=quotedReserve(wire),'QUOTE_NEURON_OVER_RESERVE');
+ return Math.max(quote,observed);
 }
 export function endpoint(account,transport='REST'){assert(typeof account==='string'&&/^[a-f0-9]{32}$/.test(account),'ACCOUNT_IDENTITY');assert(['REST','NATIVE_BINDING'].includes(transport),'TRANSPORT_KIND');return transport==='NATIVE_BINDING'?'native-binding://'+account+'/AI/run/'+POLICY.model:'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions';}
 const hash=x=>createHash('sha256').update(x).digest('hex');

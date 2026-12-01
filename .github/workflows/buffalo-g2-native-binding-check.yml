@@ -1,0 +1,41 @@
+name: Buffalo native AI binding connection (no inference)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  binding:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event.head_commit.message == 'Connect existing deploy credential to native Workers AI binding'
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm install --prefix "$RUNNER_TEMP/native-tools" --no-audit --no-fund wrangler@4.166.0
+      - name: Initialize real remote binding with existing deploy secret, no run()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: e0cb52526a69c0f48f001901a5b9a640
+          CLOUDFLARE_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          mkdir -p "$RUNNER_TEMP/native-check"
+          cat > "$RUNNER_TEMP/native-check/wrangler.json" <<'JSON'
+          {"name":"buffalo-g2-native-binding","account_id":"e0cb52526a69c0f48f001901a5b9a640","compatibility_date":"2026-11-19","ai":{"binding":"AI","remote":true},"workers_dev":false,"preview_urls":false}
+          JSON
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {createRequire} from 'node:module';
+          import {pathToFileURL} from 'node:url';
+          const root=process.env.RUNNER_TEMP, req=createRequire(root+'/native-tools/package.json');
+          const {getPlatformProxy}=await import(pathToFileURL(req.resolve('wrangler')).href);
+          const p=await getPlatformProxy({configPath:root+'/native-check/wrangler.json',persist:false,remoteBindings:true});
+          try{
+            assert.equal(typeof p.env.AI.run,'function');
+            console.log('BUFFALO_NATIVE_AI_BINDING_READY '+JSON.stringify({existing_deploy_token:true,remote:true,inference_calls:0}));
+          }finally{await p.dispose();}
+          NODE

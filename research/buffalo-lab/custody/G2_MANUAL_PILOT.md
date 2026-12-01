@@ -1,0 +1,9 @@
+# G2 manual A/E release
+
+Operator dispatch as in previous Buffalo manual workflows: select research/buffalo-custody, enter exact orchestration SHA and RUN_G2_AE_MAX_16_USD_0_434368. No inference on push. No rerun. A/E only; 16 max, published quote reserve USD 0.434368; no authorization for remaining 12 held slots.
+
+Base candidate 66431fa29e24fa8014ac30556461f16fb8a14991 passed five workflows and R2 restore/actual original controlled WS in 46352635994. Activation release 04810d8f0bf668ce1e28ef5d56faa1f3f70c3db2 changes only live-activation.mjs. Exact R2 archived runtime is verified before overlay; after checkout of activation release, all runtime measurements except the independently pinned checkout identity must remain equal. Uses existing BUFFALO_CF_WORKERS_AI_TOKEN and buffalo-custody R2 parent secrets in trusted steps only. Temporary R2 key restricted to exact one-shot claim. Application receives no provider credentials. Results and failures preserved via existing custody.
+
+Trust decision: researcher dispatch with exact approval string is explicit authorization, and the trusted workflow acts as delegated per-run Ed25519 signer. It is NOT a separate researcher-held private key or independent signature attestation; workflow actor, exact checkout, approval and public signed envelope retained. No signer private key written or exported. This is a changed operator authorization path relative to earlier handoff, not an assertion that Sol previously reviewed it. The actual run is initiated only by the researcher. Catalog quote is not a guaranteed invoice or account limit. Credential presence is checked on dispatch. No scientific inference before manual dispatch.
+
+The actual enabled release is distinct from PR #126 and the accepted disabled #125. No application code merged to main; registration file only.

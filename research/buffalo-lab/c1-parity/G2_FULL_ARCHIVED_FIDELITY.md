@@ -1,0 +1,7 @@
+# G2 Full · V0/V1 archived scientific regression
+
+Inputs: original real run 46595032999, artifact 15460069558, plus original #107 families artifact 15275418147. Both ZIP SHA-256 pinned; no regeneration. Original V0 text retained with exact hashes, including nested Seldon response. V1 manually annotated exact spans (coder interpretation, not automatic or blind extraction), checked using existing computeLtmFacts/checkLtmClaim and narrow saved-grid changes. The checker deliberately does not equate qualitative strength with dominance, nor relative score with absolute activity. Counts cover selected spans only and must not be presented as overall accuracy. A's incorrect availability inference is separate from the tool identity defect; failed retrieval is not missing evidence. No runtime change, claim, provider call, rerun or altered historical result.
+
+V1 verifies the same prepared Full ledger and native run identities, and exact delivered E series. Tests bind expected verdicts and negative controls. Baseline's initial R1 strength phrasing is unverified, not silently strengthened to an exact R1 dominance claim; the R1 dominance control is independently refuted. Qualitative scope and omitted claims remain unresolved.
+
+Next: design a versioned session-local alias contract (no fuzzy matching, original UUID provenance retained); test it with the original WS and a controlled provider before using it in a new live protocol. V2 correction loop remains unexecuted, requires separate review and authorization. Current manual release/claim untouched.

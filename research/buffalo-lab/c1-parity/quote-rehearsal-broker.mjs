@@ -25,7 +25,7 @@ function verifyPermit(envelope,trust,now,mode){
  const p=envelope.payload;
  assert(p&&Object.keys(p).sort().join(',')===[...fields].sort().join(','),'QUOTE_PERMIT_FIELDS');
  assert.equal(p.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');assert.equal(p.mode,mode,'LIVE_DISABLED');
- assert.equal(p.plan_sha256,PLAN_HASH);assert.equal(p.model,POLICY.model);assert.equal(p.phase,'pilot');
+ assert.equal(p.plan_sha256,PLAN_HASH);assert.equal(p.model,POLICY.model);assert(p.phase==='pilot'||(mode==='LIVE_PILOT'&&p.phase==='pilot_retry_2'),'PERMIT_PHASE');
  assert(hex(trust.expectedHead,40)&&p.implementation_head===trust.expectedHead,'HEAD_MISMATCH');
  assert(hex(trust.expectedRunId,32)&&p.run_id===trust.expectedRunId,'RUN_MISMATCH');
  endpoint(trust.accountId);assert.equal(p.account_id,trust.accountId,'ACCOUNT_MISMATCH');
@@ -53,6 +53,8 @@ export function claimIdentity(p){return 'sha256/pilot-claims/'+sha([p.account_id
 const liveCapability=Symbol('trusted live host');
 export function openLivePilot(root,ledger,envelope,trust){
  assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
+ // The corrected release permits only the explicitly approved second attempt.
+ assert.equal(envelope?.payload?.phase,'pilot_retry_2','SECOND_ATTEMPT_PERMIT_REQUIRED');
  // No caller-supplied responder or registry in live mode. Host provisioning
  // must supply independently pinned trust and credentials in the activation delta.
  return new QuoteRehearsalBroker(root,ledger,envelope,trust,liveCapability);

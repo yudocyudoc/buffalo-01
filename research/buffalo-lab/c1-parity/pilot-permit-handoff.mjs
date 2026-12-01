@@ -38,13 +38,14 @@ export function pilotQuote(){
  const engine=quotedReserve({max_completion_tokens:POLICY.engine_max_output});
  return {planner_calls:8,engine_calls:8,planner_reserve_nano_usd:planner,engine_reserve_nano_usd:engine,full_route_reserve_nano_usd:8*planner+8*engine,basis:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'};
 }
-export function makeUnsignedProposal({templates,expectedHead,accountId,runId,signerSha256,budgetNano,maxCalls,notBeforeMs,expiresMs}){
+export function makeUnsignedProposal({templates,expectedHead,accountId,runId,signerSha256,budgetNano,maxCalls,notBeforeMs,expiresMs,phase='pilot'}){
  assert(hex(expectedHead,40)&&hex(runId,32)&&hex(signerSha256,64),'HANDOFF_IDENTITY');endpoint(accountId);
  assert(Number.isSafeInteger(maxCalls)&&maxCalls>=1&&maxCalls<=POLICY.pilot_max_calls,'HANDOFF_CALL_CAP');
  assert(Number.isSafeInteger(budgetNano)&&budgetNano>0,'HANDOFF_BUDGET_REQUIRED');
  assert(Number.isSafeInteger(notBeforeMs)&&Number.isSafeInteger(expiresMs)&&expiresMs>notBeforeMs&&expiresMs-notBeforeMs<=3600000,'HANDOFF_WINDOW');
  assert.deepEqual(Object.keys(templates),['A','E']);assert(Object.values(templates).every(t=>Array.isArray(t)&&t.length===6),'HANDOFF_TEMPLATES');
- const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'LIVE_PILOT',plan_sha256:PLAN_HASH,implementation_head:expectedHead,account_id:accountId,run_id:runId,model:POLICY.model,phase:'pilot',max_calls:maxCalls,budget_nano_usd:budgetNano,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:notBeforeMs,expires_ms:expiresMs};
+ assert(['pilot','pilot_retry_2'].includes(phase),'HANDOFF_PHASE');
+ const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'LIVE_PILOT',plan_sha256:PLAN_HASH,implementation_head:expectedHead,account_id:accountId,run_id:runId,model:POLICY.model,phase,max_calls:maxCalls,budget_nano_usd:budgetNano,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:notBeforeMs,expires_ms:expiresMs};
  return {contract:'BUFFALO_UNSIGNED_PILOT_PROPOSAL_V1',authorization:false,signer_sha256:signerSha256,payload,canonical_sha256:hash(permitBytes(payload)),canonical_base64:permitBytes(payload).toString('base64'),claim_key:claimIdentity(payload),quote:pilotQuote(),held_slots:12,activation_enabled:false};
 }
 export function verifySignedHandoff(proposal,envelope,trust,now=Date.now()){
@@ -66,7 +67,7 @@ export function signApprovedProposal(proposal,privatePem,expectedSigner,expected
  const key=createPrivateKey(privatePem);assert.equal(key.asymmetricKeyType,'ed25519','AUTHORIZER_KEY_TYPE');
  assert.equal(hash(createPublicKey(key).export({type:'spki',format:'der'})),expectedSigner,'AUTHORIZER_PRIVATE_KEY_MISMATCH');
  const bytes=permitBytes(proposal.payload);assert.equal(hash(bytes),expectedCanonical,'APPROVED_CANONICAL_CHANGED');assert.equal(bytes.toString('base64'),proposal.canonical_base64);
- assert.equal(proposal.payload.mode,'LIVE_PILOT');assert.equal(proposal.payload.phase,'pilot');assert.equal(proposal.payload.plan_sha256,PLAN_HASH);assert.equal(proposal.payload.quote_sha256,sha(QUOTE));assert.equal(proposal.payload.model,POLICY.model);
+ assert.equal(proposal.payload.mode,'LIVE_PILOT');assert(['pilot','pilot_retry_2'].includes(proposal.payload.phase),'HANDOFF_PHASE');assert.equal(proposal.payload.plan_sha256,PLAN_HASH);assert.equal(proposal.payload.quote_sha256,sha(QUOTE));assert.equal(proposal.payload.model,POLICY.model);
  assert.equal(proposal.payload.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');
  assert(Number.isSafeInteger(proposal.payload.max_calls)&&proposal.payload.max_calls>=1&&proposal.payload.max_calls<=16);
  assert(Number.isSafeInteger(proposal.payload.budget_nano_usd)&&proposal.payload.budget_nano_usd>0);

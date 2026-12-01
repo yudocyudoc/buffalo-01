@@ -1,16 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {computeLtmFacts} from '../../../infra/full-runtime/ltm-fidelity.mjs';
-import {checkChange,checkPolarity,exactAnnotation,auditFullV1} from './full-archived-fidelity.mjs';
+import {checkChange,checkTrajectory,checkCycleMembers,checkPolarity,exactAnnotation,auditFullV1} from './full-archived-fidelity.mjs';
 const time=[0,1,2],evidence={mode:'exhaustive',time,loops:[{id:'b1',partition:0,polarity:'B',signed:[0,-1,-1]}]};
 const facts=values=>computeLtmFacts({time,x:values},evidence);
 test('V1 checks signed changes only on exact compatible saved grids',()=>{
  const a=facts([10,8,6]),b=facts([10,9,8]),c={kind:'paired_change',variable:'x',start:0,end:2,direction:'decrease'};
  assert.equal(checkChange(a,c,b).status,'supported');
  assert.equal(checkChange(b,c,a).status,'contradicted');
+ assert.equal(checkChange(facts([10,10,11]),c,facts([10,11,12])).status,'contradicted');
+ assert.equal(checkChange(a,c,facts([10,10,10])).status,'contradicted');
+ const increase={...c,direction:'increase'};
+ assert.equal(checkChange(facts([10,11,12]),increase,facts([10,10,11])).status,'supported');
+ assert.equal(checkChange(b,increase,a).status,'contradicted');
  assert.equal(checkChange(a,{...c,end:1.5},b).status,'unverified');
  assert.equal(checkChange(a,c,{...b,time:[0,1,3]}).status,'unverified');
  assert.equal(checkChange(a,{...c,kind:'absolute_activity'},b).status,'unverified');
+});
+test('V1 trajectory claims require both endpoints and the asserted direction',()=>{
+ const claim={kind:'trajectory',variable:'x',start:0,end:2,from:10,to:12,direction:'increase',decimals:0};
+ assert.equal(checkTrajectory(facts([10,11,12.2]),claim).status,'supported');
+ const wrongStart=checkTrajectory(facts([11,11.5,12]),claim);
+ assert.equal(wrongStart.status,'contradicted');
+ assert.equal(wrongStart.observed.initial.status,'contradicted');
+ assert.equal(wrongStart.observed.final.status,'supported');
+ assert.equal(checkTrajectory(facts([13,12.5,12]),claim).observed.direction.status,'contradicted');
+ assert.equal(checkTrajectory(facts([10,11,13]),claim).observed.final.status,'contradicted');
+ assert.equal(checkTrajectory(facts([10,11,12]),{...claim,end:1.5}).status,'unverified');
+});
+test('V1 cycle mechanism is checked independently of coalition dominance',()=>{
+ const e={loops:[{id:'b6',partition:0,cycle:['food','food_regeneration_rate']}]};
+ const claim={partition:0,loop:'b6',members:['food','food_regeneration_rate']};
+ assert.equal(checkCycleMembers(e,claim).status,'supported');
+ assert.deepEqual(checkCycleMembers(e,{...claim,members:['food_availability','food_consumption_rate']}),
+  {status:'contradicted',observed:{cycle:['food','food_regeneration_rate']}});
+ assert.equal(checkCycleMembers(e,{...claim,partition:1}).status,'unverified');
 });
 test('V1 polarity is not inferred from stock trend; unknown samples stay unknown',()=>{
  const a=facts([1,2,3]),c={partition:0,start:1,end:2,polarity:'R'};
@@ -23,8 +47,11 @@ test('V1 polarity is not inferred from stock trend; unknown samples stay unknown
 const input=process.env.BUFFALO_V1_INPUT,zip=process.env.BUFFALO_V1_LIVE_ZIP;
 test('V0/V1 archived Full real A/E regression, no new inference', {skip:!input||!zip},async()=>{
  const r=await auditFullV1(input,zip),byId=Object.fromEntries(r.v1.claims.map(c=>[c.id,c.status]));
- assert.deepEqual(byId,{A1:'contradicted',A2:'contradicted',M1:'supported',M2:'supported',M3:'supported',M4:'supported',M5:'contradicted',M6:'supported',M7:'unverified',S1:'unverified',S2:'supported',S3:'contradicted',S4:'unverified'});
- assert.deepEqual(r.v1.counts,{supported:6,contradicted:4,unverified:3});
+ assert.deepEqual(byId,{A1:'contradicted',A2:'contradicted',M1:'supported',M2:'supported',M3:'supported',M4:'supported',M5:'contradicted',M6:'supported',M7:'unverified',S1:'unverified',S2:'supported',S2B6:'contradicted',S3:'contradicted',S4:'unverified'});
+ assert.deepEqual(r.v1.counts,{supported:6,contradicted:5,unverified:3});
+ const byClaim=new Map(r.v1.claims.map(c=>[c.id,c]));
+ for(const id of ['M1','M2','M3'])assert.deepEqual(Object.values(byClaim.get(id).observed).map(c=>c.status),['supported','supported','supported']);
+ assert.deepEqual(byClaim.get('S2B6').observed.cycle,['food','food_regeneration_rate']);
  assert.deepEqual(r.v1.controls.map(c=>c.status),['supported','supported','supported','contradicted','supported','supported']);
  assert.equal(r.v1.run_id_errors.length,3);
  assert.equal(r.live_provider_calls,0);assert.equal(r.new_simulations,0);

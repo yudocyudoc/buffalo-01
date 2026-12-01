@@ -37,9 +37,26 @@ export function checkChange(facts,claim,other=null){
  const b=other.variables.get(variable);
  if(!b)return unknown('missing_paired_variable');
  const otherDelta=b.values[j]-b.values[i];
- // 'decrease' means the primary change is smaller than the comparison change;
- // not an absolute slope or magnitude. Same time window on both sides.
- return verdict(direction==='increase'?delta>otherDelta:direction==='decrease'?delta<otherDelta:delta===otherDelta,{start,end,delta,other_delta:otherDelta});
+ // Over an identical window, compare the net rates in the stated direction.
+ const matches=direction==='increase'?delta>otherDelta&&otherDelta>0:
+  direction==='decrease'?delta<otherDelta&&otherDelta<0:delta===otherDelta;
+ return verdict(matches,{start,end,delta,other_delta:otherDelta});
+}
+export function checkTrajectory(facts,claim){
+ const {variable,start,end,from,to,decimals}=claim;
+ const initial=checkLtmClaim(facts,{kind:'value',variable,at:start,value:from,decimals});
+ const final=checkLtmClaim(facts,{kind:'value',variable,at:end,value:to,decimals});
+ const direction=checkChange(facts,{...claim,kind:'change'});
+ const observed={initial,final,direction};
+ const checks=Object.values(observed);
+ if(checks.some(c=>c.status==='unverified'))return unknown('unverified_trajectory_endpoint_or_direction');
+ return verdict(checks.every(c=>c.status==='supported'),observed);
+}
+export function checkCycleMembers(evidence,{partition,loop,members}){
+ const nativeLoop=evidence.loops.find(l=>l.partition===partition&&l.id===loop);
+ if(!Array.isArray(nativeLoop?.cycle)||!nativeLoop.cycle.length)return unknown('missing_cycle');
+ if(!Array.isArray(members)||!members.length)return unknown('missing_cycle_members');
+ return verdict(members.every(member=>nativeLoop.cycle.includes(member)),{cycle:nativeLoop.cycle});
 }
 export function checkPolarity(facts,evidence,{partition,start,end,polarity}){
  const periods=facts.periods.get(partition);
@@ -62,7 +79,7 @@ export function identifyRunErrors(session,selected){
 const outputPins={A:'1fa2f4656bf682439b4936cd82e923e65a03a45c19885cfa12daa133ee364c00',E:'4fac51975feb9786475a7db630a97369976e68e60f4c0eb4d4d8f19f68b98d97'};
 const start=1810,end=1812,activeStart=1810.125;
 const change=(variable,direction)=>({kind:'change',variable,start,end,direction});
-const value=(variable,at,value)=>({kind:'value',variable,at,value,decimals:0});
+const trajectory=(variable,from,to,direction)=>({kind:'trajectory',variable,start,end,from,to,direction,decimals:0});
 const dominance=(loops,start,end)=>({kind:'dominance',partition:0,loops,start,end});
 const polarity={partition:0,start:activeStart,end,polarity:'R'};
 export async function auditFullV1(input,liveZip){
@@ -113,19 +130,21 @@ export async function auditFullV1(input,liveZip){
  const s=(id,q,p,j)=>add('E','Seldon',id,q,p,j);
  a('A1','the feedback loop information is unavailable for the specified runs',{kind:'archived_feedback_unavailable'},verdict(false,{feedback_available:true,run_ids:cases.A.ids,request_errors:idErrors}));
  a('A2','turn on "calculate loop dominance information" in your client settings and re-run the model.',{kind:'necessity_of_rerun'},verdict(false,{reason:'both original feedback records already present; identifier mismatch, not missing calculation'}));
- const mb=(id,q,p)=>m(id,q,p,checkLtmClaim(b.facts,p)),mi=(id,q,p)=>m(id,q,p,checkLtmClaim(i.facts,p));
- mb('M1','increasing from 4,000 to ~4,332',value('deer_population',end,4332));
- mi('M2','dropping from 4,000 to ~2,838',value('deer_population',end,2838));
- mi('M3','from 8,000 to ~7,884',value('predator_population',end,7884));
+ const t=(id,q,p,facts)=>m(id,q,p,checkTrajectory(facts,p));
+ t('M1','increasing from 4,000 to ~4,332',trajectory('deer_population',4000,4332,'increase'),b.facts);
+ t('M2','dropping from 4,000 to ~2,838',trajectory('deer_population',4000,2838,'decrease'),i.facts);
+ t('M3','shows a decline in predators (from 8,000 to ~7,884)',trajectory('predator_population',8000,7884,'decrease'),i.facts);
  const bothFood=change('food','decrease');
  const fb=checkChange(b.facts,bothFood),fi=checkChange(i.facts,bothFood);
  m('M4','both runs show a decline in food',{...bothFood,scope:'both_runs'},verdict(fb.status==='supported'&&fi.status==='supported',{baseline:fb,intervention:fi}));
  m('M5','the **Baseline** is governed by a "Coalition of Growth,"',{kind:'coalition_polarity',...polarity},checkPolarity(b.facts,b.evidence,polarity));
  const dom=dominance(['P0/B3','P0/B6'],activeStart,end);
- mi('M6','The "Coalition of Scarcity" (food availability and consumption constraints) becomes the dominant structural driver',dom);
+ m('M6','becomes the dominant structural driver in the **Intervention**',dom,checkLtmClaim(i.facts,dom));
  m('M7','There is a massive shift in systemic activity',{kind:'absolute_activity_magnitude'},unknown('relative_scores_do_not_measure_absolute_activity'));
  s('S1','the reinforcing loop R1 (Deer growth) is initially strong',{kind:'qualitative_strength'},unknown('strong_is_not_a_defined_threshold_or_a_dominance_claim'));
- s('S2','the dominant dynamics shift to the negative feedback loops B3 (Deer growth limited by food availability) and B6 (Food availability limited by consumption)',dom,checkLtmClaim(i.facts,dom));
+ s('S2','the dominant dynamics shift',dom,checkLtmClaim(i.facts,dom));
+ const b6={kind:'cycle_membership',partition:0,loop:'b6',members:['food_availability','food_consumption_rate']};
+ s('S2B6','B6 (Food availability limited by consumption)',b6,checkCycleMembers(i.evidence,b6));
  const paired={kind:'paired_change',variable:'food',start,end,direction:'decrease'};
  s('S3','The Food stock also declines more rapidly in the Intervention',paired,checkChange(i.facts,paired,b.facts));
  s('S4',"which together exceed 50% of the model's activity",{kind:'whole_model_absolute_activity'},unknown('claim_exceeds_partition_relative_score_contract'));

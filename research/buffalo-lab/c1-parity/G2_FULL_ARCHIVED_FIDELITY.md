@@ -4,4 +4,6 @@ Inputs: original real run 46595032999, artifact 15460069558, plus original #107 
 
 V1 verifies the same prepared Full ledger and native run identities, and exact delivered E series. Tests bind expected verdicts and negative controls. Baseline's initial R1 strength phrasing is unverified, not silently strengthened to an exact R1 dominance claim; the R1 dominance control is independently refuted. Qualitative scope and omitted claims remain unresolved.
 
+Trajectory annotations check the initial value, final value and direction on the saved grid. A faster decline requires both stocks to fall over the same window and the larger loss to occur in the claimed run. V1 records separate verdicts for the supported B3+B6 coalition and the contradicted attribution of B6 to consumption. The archived B6 cycle connects Food and its regeneration rate.
+
 Next: design a versioned session-local alias contract (no fuzzy matching, original UUID provenance retained); test it with the original WS and a controlled provider before using it in a new live protocol. V2 correction loop remains unexecuted, requires separate review and authorization. Current manual release/claim untouched.

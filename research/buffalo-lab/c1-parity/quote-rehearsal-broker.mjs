@@ -6,7 +6,7 @@ import {realpathSync,lstatSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {POLICY,sha} from './semantic-live-plan.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyPilotLedger} from './semantic-dispatch-guard.mjs';
-import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_PLAN_HASH,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
+import {assertAliasLivePayload,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
 import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
 import {TransportJournal} from './transport-journal.mjs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
@@ -30,7 +30,7 @@ function verifyPermit(envelope,trust,now,mode){
  assert.equal(p.plan_sha256,full?.plan_sha256??PLAN_HASH);assert.equal(p.model,POLICY.model);
  assert(full?p.phase===full.phase:p.phase==='pilot'||(mode==='LIVE_PILOT'&&p.phase==='pilot_retry_2'),'PERMIT_PHASE');
  if(full){
-  assert(full.phase!==FULL_ALIAS_PHASE||mode==='QUOTE_REHEARSAL_ONLY','FULL_ALIASES_REHEARSAL_ONLY');
+  
   assert.deepEqual(trust.templates,full,'FULL_PERMIT_PROTOCOL');
  }
  assert(hex(trust.expectedHead,40)&&p.implementation_head===trust.expectedHead,'HEAD_MISMATCH');
@@ -60,8 +60,8 @@ export function claimIdentity(p){return 'sha256/pilot-claims/'+sha([p.account_id
 const liveCapability=Symbol('trusted live host');
 export function openLivePilot(root,ledger,envelope,trust){
  assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
- assert.equal(envelope?.payload?.phase,FULL_PHASE,'FULL_PILOT_PERMIT_REQUIRED');
- assert.equal(envelope?.payload?.plan_sha256,FULL_PLAN_HASH,'FULL_PILOT_PERMIT_REQUIRED');
+ assertAliasLivePayload(envelope?.payload);
+ 
  // No caller-supplied responder or registry in live mode. Host provisioning
  // must supply independently pinned trust and credentials in the activation delta.
  return new QuoteRehearsalBroker(root,ledger,envelope,trust,liveCapability);

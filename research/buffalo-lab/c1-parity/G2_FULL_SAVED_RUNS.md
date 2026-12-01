@@ -29,3 +29,7 @@ Para preparar la descripción y propuesta sin activar ni firmar, usar `node rese
 ## Manual preparation: native relay and inspection
 
 The previous real ILE attempt [46583263841](https://github.com/yudocyudoc/buffalo-01/actions/runs/46583263841) failed; its execution evidence ZIP `42e2e8ffb4093d721d4bd3f29432209355f24d1318d78e2cdeafb53979bacafb` and custody receipt remain separate. Full is a new plan/phase, not an ILE retry. The Full manual route must verify the same signed Full permit in the host, native relay and broker. The relay and host inspection previously still loaded historical ILE templates; the correction switches both to Full, with archive-backed negative tests for legacy phase, wrong HEAD and expiry before any Wrangler initialization. The maximum published-rate reservation is 449152000 nano USD (USD 0.449152) for 16 calls of the more expensive kind; this is a proposed ceiling, not authorization or invoice. Retain eight per case, no retry, no simulation or inference in preparation.
+
+## Alias live preparation
+
+The existing alias ledger is unchanged. The host, native relay, live broker factory and runner now require its exact plan/phase. Historical permits remain verifiable for audit but cannot open a new live run. Separate explicit operator approval remains required; LIVE_ACTIVATION_ENABLED=false. Use describe-full-aliases and prepare-full-aliases. No new cases, simulations, prompt changes or verifier feedback during the session. Post-run review remains a separate offline projection.

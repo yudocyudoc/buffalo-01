@@ -25,15 +25,20 @@ const plan={
 export const FULL_PLAN_HASH=sha(plan);
 export function fullPilotLedger(){return structuredClone({...plan,plan_sha256:FULL_PLAN_HASH});}
 const aliasPlan={...plan,contract:'BUFFALO_SD_AI_FULL_SAVED_RUNS_V2',phase:FULL_ALIAS_PHASE,run_identity:FULL_SAVED_RUN_ALIASES};
-const aliasPlanHash=sha(aliasPlan);
-export function fullAliasPilotLedger(){return structuredClone({...aliasPlan,plan_sha256:aliasPlanHash});}
+export const FULL_ALIAS_PLAN_HASH=sha(aliasPlan);
+export function fullAliasPilotLedger(){return structuredClone({...aliasPlan,plan_sha256:FULL_ALIAS_PLAN_HASH});}
 export function fullPilotLedgerForHash(hash){
  if(hash===FULL_PLAN_HASH)return fullPilotLedger();
- if(hash===aliasPlanHash)return fullAliasPilotLedger();
+ if(hash===FULL_ALIAS_PLAN_HASH)return fullAliasPilotLedger();
  return null;
 }
 export function verifyFullPilotLedger(ledger){
  const expected=fullPilotLedgerForHash(ledger?.plan_sha256);
  assert(expected,'FULL_PILOT_PLAN');
  assert.deepEqual(ledger,expected,'FULL_PILOT_PLAN');return expected.rows;
+}
+
+// Historical permits remain verifiable for audit, not usable for a new live run.
+export function assertAliasLivePayload(payload){
+ assert(payload?.phase===FULL_ALIAS_PHASE&&payload.plan_sha256===FULL_ALIAS_PLAN_HASH,'FULL_ALIAS_LIVE_PERMIT_REQUIRED');
 }

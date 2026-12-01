@@ -12,7 +12,7 @@ import {ENDPOINT} from '../../../infra/private-merlin/protocol.mjs';
 import {makeUnsignedProposal,publicFingerprint,signApprovedProposal,verifySignedHandoff,fullPilotQuote} from './pilot-permit-handoff.mjs';
 import {verifyNativeFullAdmission} from './native-binding-relay.mjs';
 import {claimIdentity,openLivePilot,verifyLivePermit} from './quote-rehearsal-broker.mjs';
-import {FULL_PHASE,fullPilotLedger,fullAliasPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {FULL_PHASE,FULL_ALIAS_PHASE,fullPilotLedger,fullAliasPilotLedger,verifyFullPilotLedger,assertAliasLivePayload} from './full-pilot-plan.mjs';
 import {savedRunClient,validateFullPlanner,verifyFullPlannerHistory} from './full-saved-runs.mjs';
 import {POLICY} from './semantic-live-plan.mjs';
 import {ARCHIVED_INVALID_BASELINE_ID,exerciseFullPilotFixture} from './full-pilot-fixture.mjs';
@@ -104,18 +104,30 @@ test('The Full protocol binds a distinct claim, plan and permit while live launc
  assert.throws(()=>openLivePilot(null,ledger,envelope,trust),/LIVE_ACTIVATION_DISABLED/);
  const alias=fullAliasPilotLedger();
  assert.notEqual(alias.plan_sha256,ledger.plan_sha256);
- assert.throws(()=>verifyLivePermit({payload:{...envelope.payload,phase:alias.phase,plan_sha256:alias.plan_sha256},
-  signature:envelope.signature},{...trust,templates:alias},now),/FULL_ALIASES_REHEARSAL_ONLY/);
+ assert.throws(()=>assertAliasLivePayload(envelope.payload),/FULL_ALIAS_LIVE_PERMIT_REQUIRED/);
+ const aliasProposal=makeUnsignedProposal({templates:alias,expectedHead,accountId,runId,signerSha256,budgetNano:449152000,
+  maxCalls:16,notBeforeMs:now-1000,expiresMs:now+1000,phase:FULL_ALIAS_PHASE});
+ const aliasEnvelope=signApprovedProposal(aliasProposal,privatePem,signerSha256,aliasProposal.canonical_sha256);
+ const aliasTrust={...trust,templates:alias};
+ assert.equal(verifySignedHandoff(aliasProposal,aliasEnvelope,aliasTrust,now).payload.plan_sha256,alias.plan_sha256);
+ assert.doesNotThrow(()=>assertAliasLivePayload(aliasEnvelope.payload));
+ assert.notEqual(aliasProposal.claim_key,proposal.claim_key);
+ assert.throws(()=>openLivePilot(null,alias,aliasEnvelope,aliasTrust),/LIVE_ACTIVATION_DISABLED/);
+ assert.throws(()=>verifyLivePermit(aliasEnvelope,trust,now),/FULL_PERMIT_PROTOCOL/);
+ assert.throws(()=>verifyLivePermit({payload:aliasEnvelope.payload,signature:envelope.signature},aliasTrust,now),/SIGNATURE_INVALID/);
+ assert.throws(()=>makeUnsignedProposal({templates:ledger,expectedHead,accountId,runId,signerSha256,budgetNano:449152000,
+  maxCalls:16,notBeforeMs:now-1000,expiresMs:now+1000,phase:FULL_ALIAS_PHASE}),/FULL_HANDOFF_PHASE_MISMATCH/);
 });
 
-test('The Full host rejects a mismatched permit and an alias plan in live mode before binding',async()=>{
+test('The Full host rejects mismatched and historical live plans before binding',async()=>{
  const ledger=fullAliasPilotLedger();
  const withPermit=(plan_sha256,live_transport)=>({
-  snapshot:()=>({attempts:[],quote_broker:{permit:{payload:{plan_sha256}},live_transport}})
+  snapshot:()=>({attempts:[],quote_broker:{permit:{payload:{plan_sha256,phase:plan_sha256===ledger.plan_sha256?FULL_ALIAS_PHASE:FULL_PHASE}},live_transport}})
  });
  const bindProvider=()=>assert.fail('binding must not be opened');
  await assert.rejects(runFullPilot({ledger,broker:withPermit(fullPilotLedger().plan_sha256,'DISABLED'),bindProvider}),/HOST_PERMIT_PLAN/);
- await assert.rejects(runFullPilot({ledger,broker:withPermit(ledger.plan_sha256,'LIVE'),bindProvider}),/FULL_ALIASES_REHEARSAL_ONLY/);
+ const old=fullPilotLedger();
+ await assert.rejects(runFullPilot({ledger:old,broker:withPermit(old.plan_sha256,'LIVE'),bindProvider}),/FULL_ALIAS_LIVE_PERMIT_REQUIRED/);
 });
 
 test('Full accounting distinguishes returned planner, ambiguous engine, tool outcomes and untouched E',()=>{
@@ -153,13 +165,13 @@ const archive=process.env.BUFFALO_FULL_TEST_ARCHIVE_DIR;
 test('Native relay verifies the same Full signed permit on the pinned archive before any binding or claim', {skip:!archive},async()=>{
  const key=generateKeyPairSync('ed25519'),pub=key.publicKey.export({type:'spki',format:'pem'}),priv=key.privateKey.export({type:'pkcs8',format:'pem'});
  const now=Date.now(),accountId='e0cb52526a69c0f48f001901a5b9a640',expectedHead='a'.repeat(40),runId='b'.repeat(32);
- const signerSha256=publicFingerprint(pub),ledger=fullPilotLedger(),quote=fullPilotQuote();
+ const signerSha256=publicFingerprint(pub),ledger=fullAliasPilotLedger(),quote=fullPilotQuote();
  assert.equal(quote.upper_bound_nano_usd,449152000);
- const proposal=makeUnsignedProposal({templates:ledger,expectedHead,accountId,runId,signerSha256,budgetNano:quote.upper_bound_nano_usd,maxCalls:16,notBeforeMs:now-1000,expiresMs:now+60000,phase:FULL_PHASE});
+ const proposal=makeUnsignedProposal({templates:ledger,expectedHead,accountId,runId,signerSha256,budgetNano:quote.upper_bound_nano_usd,maxCalls:16,notBeforeMs:now-1000,expiresMs:now+60000,phase:FULL_ALIAS_PHASE});
  const envelope=signApprovedProposal(proposal,priv,signerSha256,proposal.canonical_sha256);
  const c={accountId,input:archive,expectedHead,expectedRunId:runId,signerSha256,expectedCanonicalSha256:proposal.canonical_sha256};
  assert.equal((await verifyNativeFullAdmission(c,proposal,envelope,pub,now)).payload.plan_sha256,ledger.plan_sha256);
- await assert.rejects(verifyNativeFullAdmission(c,{...proposal,payload:{...proposal.payload,phase:'pilot_retry_2'}},envelope,pub,now),/NATIVE_FULL_PERMIT_REQUIRED/);
+ await assert.rejects(verifyNativeFullAdmission(c,{...proposal,payload:{...proposal.payload,phase:'pilot_retry_2'}},envelope,pub,now),/FULL_ALIAS_LIVE_PERMIT_REQUIRED/);
  await assert.rejects(verifyNativeFullAdmission({...c,expectedHead:'c'.repeat(40)},proposal,envelope,pub,now),/HEAD_MISMATCH/);
  await assert.rejects(verifyNativeFullAdmission(c,proposal,envelope,pub,now+60001),/PERMIT_WINDOW/);
 });

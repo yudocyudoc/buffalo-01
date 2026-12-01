@@ -13,7 +13,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {POLICY,checkWire} from './semantic-live-plan.mjs';
 import {quotedReserve} from './commercial-contract.mjs';
 import {loadFullPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
-import {FULL_PHASE,FULL_PLAN_HASH} from './full-pilot-plan.mjs';
+import {assertAliasLivePayload} from './full-pilot-plan.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
 export async function startNativeBindingRelay(dir,token,c){
@@ -42,8 +42,8 @@ export function nativeWire(body,requestHash){
 // Wrangler; this function has no provider or claim side effect.
 export async function verifyNativeFullAdmission(c,proposal,envelope,publicKey,now=Date.now()){
  assert.equal(c.accountId,ACCOUNT);
- assert(proposal.payload?.phase===FULL_PHASE&&proposal.payload.plan_sha256===FULL_PLAN_HASH,'NATIVE_FULL_PERMIT_REQUIRED');
- const {templates}=await loadFullPilotInputs(c.input);
+ assertAliasLivePayload(proposal.payload);
+ const {templates}=await loadFullPilotInputs(c.input,{aliases:true});
  const permit=verifySignedHandoff(proposal,envelope,{expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:publicKey},now);
  assert.equal(proposal.canonical_sha256,c.expectedCanonicalSha256);assert.equal(proposal.signer_sha256,c.signerSha256);
  return permit;

@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {POLICY,sha} from './semantic-live-plan.mjs';
-import {verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {verifyFullPilotLedger,assertAliasLivePayload} from './full-pilot-plan.mjs';
 import {SavedRunRequestError,savedRunClient,verifyFullTrace} from './full-saved-runs.mjs';
 
 // Derive the accounting from durable broker rows and observed WS events, not
@@ -46,7 +46,7 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
  assert.equal(fresh.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
  assert.equal(fresh.quote_broker.permit.payload.plan_sha256,ledger.plan_sha256,'HOST_PERMIT_PLAN');
  const live=fresh.quote_broker.live_transport==='LIVE';
- assert(!ledger.run_identity||!live,'FULL_ALIASES_REHEARSAL_ONLY');
+ if(live)assertAliasLivePayload(fresh.quote_broker.permit.payload);
  const report={contract:'BUFFALO_SD_AI_FULL_HOST_V1',status:'PENDING',origin:live?'live_provider_unverified':'controlled_fixture',
   semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[]};
  const save=()=>{

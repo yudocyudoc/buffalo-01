@@ -12,7 +12,7 @@ import {PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
 import {QUOTE,quotedReserve,endpoint} from './commercial-contract.mjs';
 import {permitBytes,verifyLivePermit,claimIdentity} from './quote-rehearsal-broker.mjs';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
-import {FULL_PHASE,FULL_PLAN_HASH,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,fullPilotLedgerForHash,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(s);
 export function publicFingerprint(pem){
@@ -60,16 +60,16 @@ export function makeUnsignedProposal({templates,expectedHead,accountId,runId,sig
  assert(Number.isSafeInteger(maxCalls)&&maxCalls>=1&&maxCalls<=POLICY.pilot_max_calls,'HANDOFF_CALL_CAP');
  assert(Number.isSafeInteger(budgetNano)&&budgetNano>0,'HANDOFF_BUDGET_REQUIRED');
  assert(Number.isSafeInteger(notBeforeMs)&&Number.isSafeInteger(expiresMs)&&expiresMs>notBeforeMs&&expiresMs-notBeforeMs<=3600000,'HANDOFF_WINDOW');
- const full=phase===FULL_PHASE;
+ const full=[FULL_PHASE,FULL_ALIAS_PHASE].includes(phase);
  if(full){
   verifyFullPilotLedger(templates);
-  assert.equal(templates.plan_sha256,FULL_PLAN_HASH,'FULL_ALIASES_REQUIRE_SEPARATE_LIVE_APPROVAL');
+  assert.equal(templates.phase,phase,'FULL_HANDOFF_PHASE_MISMATCH');
  }
  else{
   assert.deepEqual(Object.keys(templates),['A','E']);assert(Object.values(templates).every(t=>Array.isArray(t)&&t.length===6),'HANDOFF_TEMPLATES');
   assert(['pilot','pilot_retry_2'].includes(phase),'HANDOFF_PHASE');
  }
- const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'LIVE_PILOT',plan_sha256:full?FULL_PLAN_HASH:PLAN_HASH,implementation_head:expectedHead,account_id:accountId,run_id:runId,model:POLICY.model,phase,max_calls:maxCalls,budget_nano_usd:budgetNano,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:notBeforeMs,expires_ms:expiresMs};
+ const payload={contract:'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1',mode:'LIVE_PILOT',plan_sha256:full?templates.plan_sha256:PLAN_HASH,implementation_head:expectedHead,account_id:accountId,run_id:runId,model:POLICY.model,phase,max_calls:maxCalls,budget_nano_usd:budgetNano,quote_sha256:sha(QUOTE),template_sha256:sha(templates),not_before_ms:notBeforeMs,expires_ms:expiresMs};
  return {contract:'BUFFALO_UNSIGNED_PILOT_PROPOSAL_V1',authorization:false,signer_sha256:signerSha256,payload,canonical_sha256:hash(permitBytes(payload)),canonical_base64:permitBytes(payload).toString('base64'),claim_key:claimIdentity(payload),quote:full?fullPilotQuote():pilotQuote(),held_slots:full?0:12,activation_enabled:false};
 }
 export function verifySignedHandoff(proposal,envelope,trust,now=Date.now()){
@@ -92,10 +92,10 @@ export function signApprovedProposal(proposal,privatePem,expectedSigner,expected
  assert.equal(hash(createPublicKey(key).export({type:'spki',format:'der'})),expectedSigner,'AUTHORIZER_PRIVATE_KEY_MISMATCH');
  const bytes=permitBytes(proposal.payload);assert.equal(hash(bytes),expectedCanonical,'APPROVED_CANONICAL_CHANGED');assert.equal(bytes.toString('base64'),proposal.canonical_base64);
  assert.equal(proposal.payload.mode,'LIVE_PILOT');
- const full=proposal.payload.phase===FULL_PHASE;
- assert(full||['pilot','pilot_retry_2'].includes(proposal.payload.phase),'HANDOFF_PHASE');
- assert.equal(proposal.payload.plan_sha256,full?FULL_PLAN_HASH:PLAN_HASH);assert.equal(proposal.payload.quote_sha256,sha(QUOTE));assert.equal(proposal.payload.model,POLICY.model);
- if(full)assert.equal(proposal.payload.template_sha256,sha(fullPilotLedger()),'FULL_PERMIT_PROTOCOL');
+ const full=fullPilotLedgerForHash(proposal.payload.plan_sha256);
+ assert(full?proposal.payload.phase===full.phase:['pilot','pilot_retry_2'].includes(proposal.payload.phase),'HANDOFF_PHASE');
+ assert.equal(proposal.payload.plan_sha256,full?.plan_sha256??PLAN_HASH);assert.equal(proposal.payload.quote_sha256,sha(QUOTE));assert.equal(proposal.payload.model,POLICY.model);
+ if(full)assert.equal(proposal.payload.template_sha256,sha(full),'FULL_PERMIT_PROTOCOL');
  assert.equal(proposal.payload.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');
  assert(Number.isSafeInteger(proposal.payload.max_calls)&&proposal.payload.max_calls>=1&&proposal.payload.max_calls<=16);
  assert(Number.isSafeInteger(proposal.payload.budget_nano_usd)&&proposal.payload.budget_nano_usd>0);
@@ -104,14 +104,14 @@ export function signApprovedProposal(proposal,privatePem,expectedSigner,expected
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [cmd,...a]=process.argv.slice(2);const read=f=>JSON.parse(readFileSync(f,'utf8'));const write=(f,v)=>writeFileSync(f,JSON.stringify(v,null,2)+'\n',{flag:'wx',mode:0o600});
- if(cmd==='describe-full'){
+ if(cmd==='describe-full'||cmd==='describe-full-aliases'){
   assert.equal(a.length,2,'describe-full INPUT_DIR OUTPUT_JSON');
-  const {ledger,templates}=await loadFullPilotInputs(a[0]);
+  const {ledger,templates}=await loadFullPilotInputs(a[0],{aliases:cmd==='describe-full-aliases'});
   write(a[1],{contract:'BUFFALO_FULL_PILOT_DESCRIPTION_V1',ledger,template_sha256:sha(templates),quote_sha256:sha(QUOTE),quote:fullPilotQuote(),authorization:false,activation_enabled:LIVE_ACTIVATION_ENABLED});
- }else if(cmd==='prepare-full'){
+ }else if(cmd==='prepare-full'||cmd==='prepare-full-aliases'){
   assert.equal(a.length,3,'prepare-full INPUT_DIR OPERATOR_CONFIG_JSON OUTPUT_JSON');
-  const {templates}=await loadFullPilotInputs(a[0]),config=read(a[1]);
-  write(a[2],makeUnsignedProposal({...config,templates,phase:FULL_PHASE,runId:config.runId??randomBytes(16).toString('hex')}));
+  const {templates}=await loadFullPilotInputs(a[0],{aliases:cmd==='prepare-full-aliases'}),config=read(a[1]);
+  write(a[2],makeUnsignedProposal({...config,templates,phase:cmd==='prepare-full-aliases'?FULL_ALIAS_PHASE:FULL_PHASE,runId:config.runId??randomBytes(16).toString('hex')}));
  }else if(cmd==='describe'){
   assert.equal(a.length,2,'describe INPUT_DIR OUTPUT_JSON');
   const {templates}=await loadPilotInputs(a[0]);

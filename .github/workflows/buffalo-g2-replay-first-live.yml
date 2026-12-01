@@ -72,7 +72,9 @@ jobs:
           const raw=t.response,wire=JSON.parse(a.request),h=createHash('sha256').update(raw).digest('hex');
           assert.equal(h,'ebfe706668a8876801662d3bf903c66ae3bdf344215d1e173ee5f60f6c471f06');
           const {r}=validateResponse(raw,wire,false,{native:true});
-          validateGuidedPlanner(r,0,{});
+          // Step zero only compares get_run_info with empty arguments; later-step
+          // context is unused but the validator eagerly constructs all expectations.
+          validateGuidedPlanner(r,0,{ids:[]});
           const charge=quotedUsage(r.usage,wire,'NATIVE_BINDING');
           assert.equal(charge,715000);
           assert(charge<=a.reserved);

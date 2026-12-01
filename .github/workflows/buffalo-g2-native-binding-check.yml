@@ -27,7 +27,7 @@ jobs:
           cat > "$RUNNER_TEMP/native-check/wrangler.json" <<'JSON'
           {"name":"buffalo-g2-native-binding","account_id":"e0cb52526a69c0f48f001901a5b9a640","compatibility_date":"2026-11-19","ai":{"binding":"AI","remote":true},"workers_dev":false,"preview_urls":false}
           JSON
-          node --input-type=module <<'NODE'
+          cat > "$RUNNER_TEMP/native-check/check.mjs" <<'NODE'
           import assert from 'node:assert/strict';
           import {createRequire} from 'node:module';
           import {pathToFileURL} from 'node:url';
@@ -39,3 +39,4 @@ jobs:
             console.log('BUFFALO_NATIVE_AI_BINDING_READY '+JSON.stringify({existing_deploy_token:true,remote:true,inference_calls:0}));
           }finally{await p.dispose();}
           NODE
+          node "$RUNNER_TEMP/native-check/check.mjs"

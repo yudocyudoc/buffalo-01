@@ -15,6 +15,7 @@ import {FULL_PHASE,fullPilotLedger,verifyFullPilotLedger} from './full-pilot-pla
 import {savedRunClient,validateFullPlanner,verifyFullPlannerHistory} from './full-saved-runs.mjs';
 import {POLICY} from './semantic-live-plan.mjs';
 import {exerciseFullPilotFixture} from './full-pilot-fixture.mjs';
+import {summarizeFullExecution} from './full-pilot-runner.mjs';
 
 const model=POLICY.model;
 const feedbackCall={id:'feedback',type:'function',function:{name:'get_feedback_information',arguments:'{"runIds":["A"]}'}};
@@ -78,6 +79,34 @@ test('The Full protocol binds a distinct claim, plan and permit while live launc
  assert.throws(()=>openLivePilot(null,ledger,envelope,trust),/LIVE_ACTIVATION_DISABLED/);
 });
 
+test('Full accounting distinguishes returned planner, ambiguous engine, tool outcomes and untouched E',()=>{
+ const ledger=fullPilotLedger(),[a,e]=ledger.rows;
+ const attempts=[
+  {id:a.id+':1',slot:a.id,kind:'planner',status:'RETURNED',response:JSON.stringify(reply([feedbackCall])),reserved:100,charged:20},
+  {id:a.id+':2',slot:a.id,kind:'engine',status:'FAILED_OR_AMBIGUOUS',reserved:200,charged:null}
+ ];
+ const snapshot={attempts,slots:[{id:a.id,status:'FAILED_OR_AMBIGUOUS'},{id:e.id,status:'PENDING'}],
+  transport_receipts:[{attempt_id:attempts[0].id,status:'OBSERVED'},{attempt_id:attempts[1].id,status:'AMBIGUOUS'}],
+  session_seals:[{slot:a.id,status:'FAILED',reason:'SESSION_VERIFICATION_FAILED'}],
+  reconciled_attempts:[],preflight_rejections:[{slot:a.id}],quote_broker:{live_transport:'LIVE'}};
+ const sessions=[{slot:a.id,status:'FAILED',error:'engine failed',events:[{isError:true}],requests:[{is_error:true}],gateway_receipts:[]}];
+ const report=summarizeFullExecution(ledger,sessions,snapshot);
+ assert.equal(report.live_provider_calls,null);
+ assert.equal(report.totals.planner_reservations,1);
+ assert.equal(report.totals.engine_reservations,1);
+ assert.equal(report.totals.tools_requested_in_accepted_turns,1);
+ assert.equal(report.totals.tools_completed,1);
+ assert.equal(report.totals.tool_errors,1);
+ assert.equal(report.totals.client_errors,1);
+ assert.equal(report.totals.charged_or_held_nano_usd,220);
+ assert.equal(report.totals.reconciled_attempts,0);
+ assert.deepEqual(report.cases[0].transport_statuses,{AMBIGUOUS:1,OBSERVED:1});
+ assert.equal(report.cases[0].terminal_reason,'engine failed');
+ assert.equal(report.cases[1].status,'NOT_EXECUTED');
+ assert.equal(report.cases[1].reservations,0);
+ assert.equal(summarizeFullExecution(ledger,sessions,{...snapshot,quote_broker:{live_transport:'DISABLED'}}).live_provider_calls,0);
+});
+
 // Runs with the pinned archive when supplied. The original app/WS is exercised
 // separately by offline.mjs. This rehearsal tests the actual gateway and broker
 // with an in-process session driver and no sockets or model provider.
@@ -133,5 +162,13 @@ test('Archived A/E through Full host, controlled original gateways and durable b
   assert.equal(report.live_provider_calls,0);
   assert.deepEqual(report.ledger.session_seals.map(s=>s.status),['VERIFIED','VERIFIED']);
   assert.equal(report.ledger.reconciled_attempts.length,13);
+  assert.equal(report.accounting.totals.planner_reservations,11);
+  assert.equal(report.accounting.totals.engine_reservations,2);
+  assert.equal(report.accounting.totals.tools_requested_in_accepted_turns,10);
+  assert.equal(report.accounting.totals.tools_completed,10);
+  assert.equal(report.accounting.totals.client_requests,6);
+  assert.equal(report.accounting.totals.reconciled_attempts,13);
+  assert.deepEqual(report.accounting.cases.map(c=>c.status),['VERIFIED','VERIFIED']);
+  assert.deepEqual(report.sessions.map(s=>s.output_text),['Controlled terminal output A.','Controlled terminal output E.']);
  }finally{rmSync(out,{recursive:true,force:true});}
 });

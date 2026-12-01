@@ -15,6 +15,7 @@ import {claimIdentity,openLivePilot} from './quote-rehearsal-broker.mjs';
 import {runBrokerPilot} from './pilot-host-runner.mjs';
 import {DESTINATIONS,tlsOnly,verifyCleanEnvironment} from './commercial-host-preflight.mjs';
 import {session} from '../../../infra/full-runtime/test-session.mjs';
+import {startNativeBindingRelay} from './native-binding-relay.mjs';
 const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hex=(v,n)=>typeof v==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(v);
@@ -111,14 +112,18 @@ export async function executeCommercialPilot(dir,prepared,{request,key,bindProvi
  assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
  assert(out===prepared.c.out,'COMMERCIAL_OUTPUT_MISMATCH');
  // After actual app startup witness, recheck permit and expiry through the original factory.
- const providerToken=protectedRead(dir,'provider-token.txt',4096).toString('utf8').trim();
- assert(/^[A-Za-z0-9._~-]+$/.test(providerToken),'COMMERCIAL_PROVIDER_TOKEN_SHAPE');
+ const deployToken=protectedRead(dir,'workers-deploy-token.txt',4096).toString('utf8').trim();
+ assert(/^[A-Za-z0-9._~-]+$/.test(deployToken),'COMMERCIAL_DEPLOY_TOKEN_SHAPE');
  const r2Credentials=validateScopedCredential(json(protectedRead(dir,'r2-session.json')),prepared.claimKey);
+ // The native proxy may expose local RPC listeners. The actual app was already
+ // witnessed; block new app connections to arbitrary local ports before opening it.
+ for(const command of ['/usr/sbin/iptables','/usr/sbin/ip6tables'])execFileSync('/usr/bin/sudo',['-n',command,'-I','OUTPUT','1','-m','owner','--uid-owner',String(prepared.c.appUid),'-p','tcp','-m','conntrack','--ctstate','NEW','-m','multiport','!','--dports','80,8080,8081,8793','-j','REJECT'],{env:{PATH:'/usr/bin:/bin',HOME:'/tmp'},timeout:5000});
+ const relay=await startNativeBindingRelay(dir,deployToken,prepared.c);
  let broker;
  try{
-  broker=openLivePilot(out,prepared.ledger,prepared.envelope,{...prepared.trust,providerToken,r2Credentials});
+  broker=openLivePilot(out,prepared.ledger,prepared.envelope,{...prepared.trust,nativeSocket:relay.socket,r2Credentials});
   return await runBrokerPilot({broker,ledger:prepared.ledger,cases:prepared.cases,families:prepared.families,request,key,bindProvider,session,out});
- }finally{broker?.close();}
+ }finally{try{broker?.close();}finally{await relay.stop();}}
 }
 export function commercialEnvironment(c,dir){
  return {BUFFALO_COMMERCIAL_CONFIG:dir,C1_PARITY_REPORT:c.out,C1_PARITY_ACCUMULATE:'true',C1_PARITY_STRICT_CACHE:'true',C1_PARITY_COMPARISON:'true',C1_PARITY_COMPARATIVE_FEEDBACK:'true',C1_PARITY_GUARDED_INPUT:c.input,C1_PARITY_BROKER_HEAD:c.expectedHead,C1_PARITY_QUOTE_BROKER:'true',C1_PARITY_HOST_REHEARSAL:'true',FULL_TEST_TOOLS:c.tools,BUFFALO_SIMLIN_PYTHON:join(c.venv,'bin','python'),BUFFALO_ISOLATED_APP_UID:String(c.appUid),BUFFALO_ISOLATED_APP_GID:String(c.appGid),BUFFALO_ISOLATED_APP_HOME:c.appHome,BUFFALO_ISOLATED_APP_PATH:c.appPath};

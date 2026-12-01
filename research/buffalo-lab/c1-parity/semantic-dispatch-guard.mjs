@@ -101,8 +101,8 @@ export class FixtureDispatchGuard{
  #reconcile(slotId,sessionId,evidence){
   const slot=this.#db.prepare('SELECT * FROM slots WHERE id=?').get(slotId);assert.equal(slot?.status,'RETURNED','RECONCILIATION_SLOT_NOT_RETURNED');
   const attempts=this.#db.prepare('SELECT * FROM attempts WHERE slot=? ORDER BY seq').all(slotId);
-  const permit=JSON.parse(this.#db.prepare('SELECT evidence FROM transport_admission WHERE id=1').get().evidence).permit;
-  const snapshot={quote_broker:{permit},transport_receipts:this.#db.prepare('SELECT * FROM transport_receipts ORDER BY rowid').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all()};
+  const transportEvidence=JSON.parse(this.#db.prepare('SELECT evidence FROM transport_admission WHERE id=1').get().evidence);
+  const snapshot={quote_broker:{permit:transportEvidence.permit,transport:transportEvidence.transport},transport_receipts:this.#db.prepare('SELECT * FROM transport_receipts ORDER BY rowid').all(),attempt_history:this.#db.prepare('SELECT * FROM attempt_history ORDER BY rowid').all()};
   const prior=this.#db.prepare('SELECT evidence FROM reconciled_attempts ORDER BY rowid').all().map(r=>JSON.parse(r.evidence));
   const {rows,terminal}=verifyDurableSlot({snapshot,slot,attempts,evidence,sessionId,offset:prior.filter(r=>r.gateway!==null).length,previousInvocationIds:prior.filter(r=>r.gateway?.channel==='original-engine').map(r=>r.gateway.invocation_id)});
   for(const r of rows){const text=json(r);this.#db.prepare('INSERT INTO reconciled_attempts VALUES(?,?,?,?)').run(r.attempt_id,slotId,text,hashText(text));}

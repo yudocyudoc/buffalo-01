@@ -12,7 +12,7 @@ export class TransportJournal{
  constructor(path,respond,admission){
   assert(typeof respond==='function'&&admission&&typeof admission.validate==='function','TRANSPORT_ADMISSION_REQUIRED');
   this.#respond=respond;this.#validate=admission.validate;
-  this.#admission=structuredClone({permit:admission.permit,claim:admission.claim,guard_config:admission.guard_config});
+  this.#admission=structuredClone({permit:admission.permit,claim:admission.claim,guard_config:admission.guard_config,...(admission.transport?{transport:admission.transport}:{})});
   this.#db=new DatabaseSync(path);
   try{
    this.#db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS transport_receipts (attempt_id TEXT PRIMARY KEY, request_sha256 TEXT NOT NULL, body TEXT NOT NULL, body_sha256 TEXT NOT NULL, endpoint TEXT NOT NULL, status TEXT NOT NULL, http_status INTEGER, response TEXT, response_sha256 TEXT, response_bytes INTEGER, reason TEXT, failure_evidence TEXT); CREATE TABLE IF NOT EXISTS transport_admission (id INTEGER PRIMARY KEY CHECK(id=1), evidence TEXT NOT NULL)");
@@ -43,7 +43,7 @@ export class TransportJournal{
    const totals=this.#db.prepare("SELECT count(*) n,coalesce(sum(coalesce(charged,reserved)),0) spend,sum(CASE WHEN status='RESERVED' THEN 1 ELSE 0 END) outstanding FROM attempts").get();
    assert(totals.n<=p.max_calls&&totals.spend<=p.budget_nano_usd&&totals.outstanding===1,'TRANSPORT_LIMITS');
    const body=JSON.stringify({...wire,model:POLICY.model});
-   packet={url:endpoint(p.account_id),method:'POST',body,body_sha256:hash(body),request_sha256:a.request_sha,attempt_id:a.id,redirect:'error',retry:0};
+   packet={url:endpoint(p.account_id,evidence.transport),method:'POST',body,body_sha256:hash(body),request_sha256:a.request_sha,attempt_id:a.id,redirect:'error',retry:0};
    assert.deepEqual(r,packet,'TRANSPORT_PACKET_MISMATCH');
    this.#db.prepare("INSERT INTO transport_receipts VALUES(?,?,?,?,?,'STARTED',NULL,NULL,NULL,NULL,NULL,NULL)").run(a.id,a.request_sha,body,packet.body_sha256,packet.url);
    this.#db.exec('COMMIT');

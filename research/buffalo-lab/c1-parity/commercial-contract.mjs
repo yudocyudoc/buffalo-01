@@ -18,12 +18,12 @@ export function quotedUsage(usage,wire){
  assert(count(usage.total_tokens)&&usage.total_tokens===usage.prompt_tokens+usage.completion_tokens,'QUOTE_TOTAL_MISMATCH');
  return quotedCharge(usage.prompt_tokens,usage.completion_tokens);
 }
-export function endpoint(account){assert(typeof account==='string'&&/^[a-f0-9]{32}$/.test(account),'ACCOUNT_IDENTITY');return 'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions';}
+export function endpoint(account,transport='REST'){assert(typeof account==='string'&&/^[a-f0-9]{32}$/.test(account),'ACCOUNT_IDENTITY');assert(['REST','NATIVE_BINDING'].includes(transport),'TRANSPORT_KIND');return transport==='NATIVE_BINDING'?'native-binding://'+account+'/AI/run/'+POLICY.model:'https://api.cloudflare.com/client/v4/accounts/'+account+'/ai/v1/chat/completions';}
 const hash=x=>createHash('sha256').update(x).digest('hex');
 // The adapter has no default fetch, no credentials and no retry. Only the
 // trusted rehearsal harness provides a local responder. G2 wiring is absent.
-export function rehearsalTransport(account,respond){
- const url=endpoint(account);assert(typeof respond==='function');
+export function rehearsalTransport(account,respond,transport='REST'){
+ const url=endpoint(account,transport);assert(typeof respond==='function');
  return async (packet,{signal}={})=>{
   assert.equal(packet.model,POLICY.model,'TRANSPORT_MODEL');
   assert.equal(hash(packet.request),packet.request_sha256,'TRANSPORT_WIRE_HASH');

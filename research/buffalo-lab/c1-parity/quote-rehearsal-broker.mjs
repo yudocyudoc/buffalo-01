@@ -10,6 +10,7 @@ import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
 import {TransportJournal} from './transport-journal.mjs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
 import {request as httpsRequest} from 'node:https';
+import {request as httpRequest} from 'node:http';
 import {TextDecoder} from 'node:util';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
 export {LIVE_ACTIVATION_ENABLED};
@@ -65,6 +66,8 @@ export class QuoteRehearsalBroker{
   const templates=structuredClone(trust.templates);this.#permit=(live?verifyLivePermit:verifyQuotePermit)(envelope,{...trust,templates});const p=this.#permit.payload;
   const dir=realpathSync(root),path=join(dir,'pilot.sqlite');assert(lstatSync(dir).isDirectory()&&!existsSync(path),'FRESH_PILOT_REQUIRED');
   const respond=live?null:trust.respond;
+  if(live){assert(typeof trust.nativeSocket==='string'&&trust.nativeSocket.startsWith('/')&&lstatSync(trust.nativeSocket).isSocket(),'NATIVE_BINDING_SOCKET_REQUIRED');}
+  const transport=live?'NATIVE_BINDING':'REST';
   assert(live||typeof respond==='function','REHEARSAL_RESPONDER_REQUIRED');
   const registry=live?new R2ClaimRegistry({mode:'LIVE',credentials:trust.r2Credentials}):trust.registry;
   const key=claimIdentity(p),body=JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key,permit:this.#permit});
@@ -74,8 +77,8 @@ export class QuoteRehearsalBroker{
   const admission={digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract,...(live?{live:true}:{})};
   this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission});
   const verifiedTrust={expectedHead:trust.expectedHead,expectedRunId:trust.expectedRunId,accountId:trust.accountId,trustedPublicKey:trust.trustedPublicKey,templates};
-  const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};
-  try{this.#journal=new TransportJournal(path,live?responder(p.account_id,trust.providerToken,{}):respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,(r,options)=>this.#journal.send(r,options));}catch(e){this.#guard.close();throw e;}
+  const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),...(live?{transport}:{}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};
+  try{this.#journal=new TransportJournal(path,live?responder(p.account_id,null,{bindingSocket:trust.nativeSocket}):respond,transportAdmission);this.#transport=rehearsalTransport(p.account_id,(r,options)=>this.#journal.send(r,options),transport);}catch(e){this.#guard.close();throw e;}
  }
  async dispatch(request,options){
   assert(!this.#closed,'BROKER_CLOSED');assert(!this.#active,'BROKER_BUSY');this.#active=true;
@@ -85,7 +88,7 @@ export class QuoteRehearsalBroker{
  sealSession(slot,session,evidence){return this.#guard.sealSession(slot,session,evidence);}
  haltPilot(reason){return this.#guard.haltPilot(reason);}
  failSession(slot,session,reason){return this.#guard.failSession(slot,session,reason);}
- snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:this.#permit.payload.mode==='LIVE_PILOT'?'LIVE':'DISABLED',accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
+ snapshot(){return {...this.#guard.snapshot(),transport_receipts:this.#journal.snapshot(),quote_broker:{permit:structuredClone(this.#permit),claim:structuredClone(this.#claim),live_transport:this.#permit.payload.mode==='LIVE_PILOT'?'LIVE':'DISABLED',...(this.#permit.payload.mode==='LIVE_PILOT'?{transport:'NATIVE_BINDING',http_status_basis:'LOCAL_PRIVATE_BINDING_RELAY_NOT_PROVIDER_HTTP',provider_call:'env.AI.run'}:{}),accounting:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE'}};}
  close(){
   assert(!this.#closed,'BROKER_CLOSED');assert(!this.#active,'BROKER_BUSY');
   // Check both owners synchronously before closing either connection.
@@ -95,8 +98,8 @@ export class QuoteRehearsalBroker{
 }
 
 // Private native responder: no exported token-owning transport factory.
-function responder(account,token,{request=httpsRequest,timeoutMs=25000,maxBytes=1024*1024}={}){
- const url=endpoint(account);assert(typeof token==='string'&&/^[A-Za-z0-9._~-]+$/.test(token),'PROVIDER_TOKEN_INVALID');
+function responder(account,token,{request=httpsRequest,timeoutMs=25000,maxBytes=1024*1024,bindingSocket=null}={}){
+ const url=endpoint(account,bindingSocket?'NATIVE_BINDING':'REST');if(!bindingSocket)assert(typeof token==='string'&&/^[A-Za-z0-9._~-]+$/.test(token),'PROVIDER_TOKEN_INVALID');
  assert(Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=25000);assert(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=1024*1024);
  return (packet,{signal}={})=>{
   assert.equal(packet.url,url,'HTTP_ENDPOINT_MISMATCH');assert.equal(packet.method,'POST');assert.equal(packet.redirect,'error');assert.equal(packet.retry,0);
@@ -109,14 +112,16 @@ function responder(account,token,{request=httpsRequest,timeoutMs=25000,maxBytes=
    signal?.addEventListener('abort',onAbort,{once:true});
    timer=setTimeout(()=>finish('HTTP_ABSOLUTE_TIMEOUT'),timeoutMs);
    try{
-    req=request(url,{method:'POST',agent:false,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Accept':'application/json','Accept-Encoding':'identity','Content-Length':Buffer.byteLength(packet.body)}},res=>{
+    const headers={'Content-Type':'application/json','Accept':'application/json','Accept-Encoding':'identity','Content-Length':Buffer.byteLength(packet.body)};
+    const onResponse=res=>{
      if(settled){res.destroy?.();return;}
      status=Number.isSafeInteger(res.statusCode)?res.statusCode:null;
      res.on('error',()=>finish('HTTP_RESPONSE_ERROR'));
      res.on('aborted',()=>finish('HTTP_RESPONSE_ABORTED'));
      res.on('data',chunk=>{if(settled)return;const b=Buffer.from(chunk);length+=b.length;observed.update(b);const part=b.subarray(0,Math.min(b.length,maxBytes-kept));chunks.push(part);kept+=part.length;if(length>maxBytes){finish('HTTP_RESPONSE_OVER_CAP');return;}});
      res.on('end',()=>{if(settled)return;try{const body=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks));finish(null,{status:res.statusCode,body});}catch{finish('HTTP_RESPONSE_NOT_UTF8');}});
-    });
+    };
+    req=bindingSocket?httpRequest({socketPath:bindingSocket,path:'/infer',method:'POST',agent:false,headers:{...headers,'X-Buffalo-Attempt':String(packet.attempt_id),'X-Buffalo-Request-Sha256':packet.request_sha256}},onResponse):request(url,{method:'POST',agent:false,headers:{...headers,Authorization:'Bearer '+token}},onResponse);
     req.on('error',()=>finish('HTTP_REQUEST_ERROR'));
     req.end(packet.body);
    }catch{finish('HTTP_REQUEST_ERROR');}

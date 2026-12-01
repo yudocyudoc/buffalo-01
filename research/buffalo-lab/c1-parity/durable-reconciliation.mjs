@@ -35,7 +35,7 @@ export function reconcileHostTransport(snapshot,attempt){
  assert.equal(r.body_sha256,hash(r.body));assert.equal(r.response,attempt.response);
  assert.equal(r.response_sha256,attempt.response_sha);assert.equal(hash(r.response),r.response_sha256);
  assert.equal(r.response_bytes,Buffer.byteLength(r.response));
- assert.equal(r.endpoint,endpoint(snapshot.quote_broker.permit.payload.account_id));
+ assert.equal(r.endpoint,endpoint(snapshot.quote_broker.permit.payload.account_id,snapshot.quote_broker.transport));
  assert.equal(attempt.reserved,quotedReserve(JSON.parse(attempt.request)));
  assert.equal(attempt.charged,quotedUsage(parsed(attempt).usage,JSON.parse(attempt.request)));
  return {attempt_id:attempt.id,request_sha256:attempt.request_sha,rest_body_sha256:r.body_sha256,response_sha256:r.response_sha256};

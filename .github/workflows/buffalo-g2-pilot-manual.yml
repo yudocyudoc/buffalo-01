@@ -1,0 +1,26 @@
+name: Buffalo G2 A/E pilot (manual real Gemma, max 16)
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact approved orchestration checkout SHA
+        required: true
+        type: string
+      approval:
+        description: Enter RUN_G2_AE_MAX_16_USD_0_434368
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: buffalo-g2-one-shot
+  cancel-in-progress: false
+# Workflow registration only. Select research/buffalo-custody in Run workflow.
+jobs:
+  branch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Select branch research/buffalo-custody; main never executes the pilot."
+          exit 1

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'research/buffalo-lab/c1-parity/full-archived-fidelity*'
+      - 'research/buffalo-lab/c1-parity/full-review-evidence.mjs'
       - 'infra/full-runtime/ltm-fidelity.mjs'
       - '.github/workflows/buffalo-g2-full-fidelity.yml'
 permissions:

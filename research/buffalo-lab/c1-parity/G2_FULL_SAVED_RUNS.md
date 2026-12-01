@@ -8,6 +8,16 @@ Los dos brazos ILE directos quedan en el protocolo histórico. El nuevo piloto t
 
 El ensayo offline usa el archivo `families.zip` con SHA-256 `594b25f3fc1344352cd92585527edb9cc8d3ba29d7ca3fbc463d80aad4436bd4`. Con ese archivo en el directorio de entrada, `pilot-permit-handoff.mjs describe-full INPUT_DIR OUTPUT_JSON` genera la descripción sin firmar y sin abrir una admisión. El workflow `Buffalo G2 SD-AI Full saved runs (offline)` prueba dos órdenes distintos de herramientas con un proveedor controlado y el WebSocket original en una red aislada.
 
+## Identidad de corridas en el ensayo V2
+
+El plan firmado de ensayo V2 usa los alias exactos `baseline` e `intervention` dentro de cada sesión. `get_run_info`, las claves de las series y las solicitudes a los motores comparten ese espacio de nombres. Los datos originales de feedback conservan su procedencia y llevan el alias correspondiente. El diario vincula cada identificador solicitado con el UUID nativo o con un rechazo de identidad. La sesión A del ensayo reproduce el UUID incorrecto con `45c8` en el acceso a feedback y en la herramienta de análisis. Luego usa los alias y comprueba que las series y el feedback de ambas corridas llegan a los motores nativos. V2 está habilitado para ensayo offline. Su plan y su admisión son distintos de los del piloto histórico.
+
+## Revisión posterior
+
+Con `families.zip` y el informe del host, ejecutar `node research/buffalo-lab/c1-parity/full-review-evidence.mjs INPUT_DIR HOST_REPORT REVIEW_JSON`. El workflow genera `post-run-review.json` con las solicitudes rechazadas, los datos entregados al cliente y las coincidencias exactas de esos datos en las entradas a Merlin y a cada motor. Una entrega de feedback al cliente puede quedar en caché. El informe solo la acredita a Merlin si la lectura se observa en su mensaje al proveedor.
+
+Cada caso incluye el texto original con su hash, la referencia y los objetivos de la rúbrica congelada. El revisor puede usar `validateAnnotation` de `semantic-packets.mjs` para registrar citas exactas, afirmaciones atómicas y omisiones separadas. Las afirmaciones estructuradas pueden contrastarse con el comprobador factual usado por BRG-09. Los resultados del proveedor controlado sirven para probar la entrega de evidencia.
+
 ## Evidencia offline y preparación del permiso
 
 Corte de Sol `729593d2249bad69a0d38b14377f647018481327`: [CI Linux 46590965755](https://github.com/yudocyudoc/buffalo-01/actions/runs/46590965755), job `142448410799`: 21 tests aprobados, cero omitidos; el WebSocket original completó A/E en red aislada. El [artefacto 15459581214](https://github.com/yudocyudoc/buffalo-01/actions/runs/46590965755/artifacts/15459581214) tiene digest ZIP SHA-256 `f1f0018ae41f0a799c98491c4ea98986d60a35589e593e628e979270244fe0e2` publicado por el CI, no recálculo independiente de los bytes. La selección de herramientas en este ensayo proviene del proveedor controlado; no mide autonomía del proveedor real.

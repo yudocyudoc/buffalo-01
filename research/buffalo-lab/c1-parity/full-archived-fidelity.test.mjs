@@ -54,5 +54,14 @@ test('V0/V1 archived Full real A/E regression, no new inference', {skip:!input||
  assert.deepEqual(byClaim.get('S2B6').observed.cycle,['food','food_regeneration_rate']);
  assert.deepEqual(r.v1.controls.map(c=>c.status),['supported','supported','supported','contradicted','supported','supported']);
  assert.equal(r.v1.run_id_errors.length,3);
+ const [a,e]=r.v1.evidence;
+ assert.equal(a.client_failed.length,3);
+ assert.deepEqual(a.merlin_delivered,[]);
+ assert.deepEqual(a.engines,[]);
+ assert.deepEqual(e.client_delivered.map(f=>f.kind),['feedback','series']);
+ assert.deepEqual(e.merlin_delivered.map(f=>f.kind),['series']);
+ assert.deepEqual(e.engines[0].delivered.map(f=>f.kind),['feedback','series']);
+ assert.deepEqual(r.v1.omissions.map(o=>o.caseId),['A']);
+ assert(r.v1.omissions[0].targets.includes('dominance'));
  assert.equal(r.live_provider_calls,0);assert.equal(r.new_simulations,0);
 });

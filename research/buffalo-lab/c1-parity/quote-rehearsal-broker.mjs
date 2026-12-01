@@ -6,7 +6,7 @@ import {realpathSync,lstatSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {POLICY,sha} from './semantic-live-plan.mjs';
 import {FixtureDispatchGuard,fixtureAuthorization,PLAN_HASH,verifyPilotLedger} from './semantic-dispatch-guard.mjs';
-import {FULL_PHASE,FULL_PLAN_HASH,fullPilotLedger} from './full-pilot-plan.mjs';
+import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_PLAN_HASH,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
 import {QUOTE,endpoint,rehearsalTransport} from './commercial-contract.mjs';
 import {TransportJournal} from './transport-journal.mjs';
 import {R2ClaimRegistry} from './r2-claim-registry.mjs';
@@ -26,10 +26,13 @@ function verifyPermit(envelope,trust,now,mode){
  const p=envelope.payload;
  assert(p&&Object.keys(p).sort().join(',')===[...fields].sort().join(','),'QUOTE_PERMIT_FIELDS');
  assert.equal(p.contract,'BUFFALO_COMMERCIAL_QUOTE_PERMIT_V1');assert.equal(p.mode,mode,'LIVE_DISABLED');
- const full=p.plan_sha256===FULL_PLAN_HASH;
- assert.equal(p.plan_sha256,full?FULL_PLAN_HASH:PLAN_HASH);assert.equal(p.model,POLICY.model);
- assert(full?p.phase===FULL_PHASE:p.phase==='pilot'||(mode==='LIVE_PILOT'&&p.phase==='pilot_retry_2'),'PERMIT_PHASE');
- if(full)assert.deepEqual(trust.templates,fullPilotLedger(),'FULL_PERMIT_PROTOCOL');
+ const full=fullPilotLedgerForHash(p.plan_sha256);
+ assert.equal(p.plan_sha256,full?.plan_sha256??PLAN_HASH);assert.equal(p.model,POLICY.model);
+ assert(full?p.phase===full.phase:p.phase==='pilot'||(mode==='LIVE_PILOT'&&p.phase==='pilot_retry_2'),'PERMIT_PHASE');
+ if(full){
+  assert(full.phase!==FULL_ALIAS_PHASE||mode==='QUOTE_REHEARSAL_ONLY','FULL_ALIASES_REHEARSAL_ONLY');
+  assert.deepEqual(trust.templates,full,'FULL_PERMIT_PROTOCOL');
+ }
  assert(hex(trust.expectedHead,40)&&p.implementation_head===trust.expectedHead,'HEAD_MISMATCH');
  assert(hex(trust.expectedRunId,32)&&p.run_id===trust.expectedRunId,'RUN_MISMATCH');
  endpoint(trust.accountId);assert.equal(p.account_id,trust.accountId,'ACCOUNT_MISMATCH');

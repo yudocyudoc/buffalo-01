@@ -11,12 +11,13 @@ import {ENGINE_ALIAS,ENGINE_ENDPOINT,ENGINE_MAX_TOKENS} from '../../../infra/ful
 import {ENDPOINT} from '../../../infra/private-merlin/protocol.mjs';
 import {makeUnsignedProposal,publicFingerprint,signApprovedProposal,verifySignedHandoff,fullPilotQuote} from './pilot-permit-handoff.mjs';
 import {verifyNativeFullAdmission} from './native-binding-relay.mjs';
-import {claimIdentity,openLivePilot} from './quote-rehearsal-broker.mjs';
-import {FULL_PHASE,fullPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {claimIdentity,openLivePilot,verifyLivePermit} from './quote-rehearsal-broker.mjs';
+import {FULL_PHASE,fullPilotLedger,fullAliasPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 import {savedRunClient,validateFullPlanner,verifyFullPlannerHistory} from './full-saved-runs.mjs';
 import {POLICY} from './semantic-live-plan.mjs';
-import {exerciseFullPilotFixture} from './full-pilot-fixture.mjs';
-import {summarizeFullExecution} from './full-pilot-runner.mjs';
+import {ARCHIVED_INVALID_BASELINE_ID,exerciseFullPilotFixture} from './full-pilot-fixture.mjs';
+import {runFullPilot,summarizeFullExecution} from './full-pilot-runner.mjs';
+import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES,FULL_SAVED_RUN_ALIASES,validateAnalysisRunAliases} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
 const model=POLICY.model;
 const feedbackCall={id:'feedback',type:'function',function:{name:'get_feedback_information',arguments:'{"runIds":["A"]}'}};
@@ -64,6 +65,29 @@ test('Full saved-run client answers requests in either order and rejects unknown
  assert.throws(()=>client({type:'run_model'}),/FULL_SAVED_RUNS_READ_ONLY/);
 });
 
+test('Full aliases are session-local, exact and preserve native evidence identity',()=>{
+ const rows=['original-A','original-B'].map((id,i)=>({id,model:{variables:[{name:'x'}]},
+  run:{series:{time:[0,1],x:[i,i+1]}},feedback:{content:{feedbackLoops:[id],provenance:{run_id:id}}}}));
+ const client=savedRunClient(rows,FULL_SAVED_RUN_ALIASES);
+ const bindings=[];
+ assert.deepEqual(client({type:'get_run_info'}).runs.map(r=>r.id),FULL_RUN_ALIASES);
+ assert.throws(()=>client({type:'feedback_request',runIds:[ARCHIVED_INVALID_BASELINE_ID,'intervention']},bindings),/FULL_UNKNOWN_SAVED_RUN: use baseline or intervention/);
+ assert.deepEqual(bindings,[{requested_id:ARCHIVED_INVALID_BASELINE_ID,native_run_id:null},{requested_id:'intervention',native_run_id:'original-B'}]);
+ assert.throws(()=>client({type:'feedback_request',runIds:['Baseline']}),/FULL_UNKNOWN_SAVED_RUN/);
+ assert.throws(()=>client({type:'feedback_request',runIds:['baseline','baseline']}),/FULL_UNKNOWN_SAVED_RUN/);
+ const feedback=client({type:'feedback_request',runIds:['intervention','baseline']});
+ assert.deepEqual(feedback.feedbackContent.map(x=>[x.run_alias,x.provenance.run_id]),[['intervention','original-B'],['baseline','original-A']]);
+ assert.equal(rows[0].feedback.content.run_alias,undefined);
+ assert.deepEqual(client({type:'get_variable_data',runIds:['baseline'],variableNames:['x']}),{baseline:{time:[0,1],x:[0,1]}});
+ const other=savedRunClient(rows.toReversed(),FULL_SAVED_RUN_ALIASES);
+ assert.deepEqual(other({type:'get_variable_data',runIds:['baseline'],variableNames:['x']}),{baseline:{time:[0,1],x:[1,2]}});
+ const session={context:{savedRunIdentity:FULL_SAVED_RUN_ALIASES}};
+ assert.throws(()=>validateAnalysisRunAliases(session,[ARCHIVED_INVALID_BASELINE_ID]),/FULL_UNKNOWN_SAVED_RUN/);
+ assert.throws(()=>validateAnalysisRunAliases(session,['baseline'],ARCHIVED_INVALID_BASELINE_ID),/FULL_UNKNOWN_SAVED_RUN/);
+ assert.doesNotThrow(()=>validateAnalysisRunAliases(session,[...FULL_RUN_ALIASES],'intervention'));
+ assert.doesNotThrow(()=>validateAnalysisRunAliases({},[ARCHIVED_INVALID_BASELINE_ID]));
+});
+
 test('The Full protocol binds a distinct claim, plan and permit while live launch is disabled',()=>{
  const ledger=fullPilotLedger(),key=generateKeyPairSync('ed25519');
  const publicPem=key.publicKey.export({type:'spki',format:'pem'}),privatePem=key.privateKey.export({type:'pkcs8',format:'pem'});
@@ -78,6 +102,20 @@ test('The Full protocol binds a distinct claim, plan and permit while live launc
  assert.throws(()=>verifyFullPilotLedger({...ledger,rows:[ledger.rows[0]]}),/FULL_PILOT_PLAN/);
  assert.notEqual(proposal.claim_key,claimIdentity({...proposal.payload,phase:'pilot_retry_2'}));
  assert.throws(()=>openLivePilot(null,ledger,envelope,trust),/LIVE_ACTIVATION_DISABLED/);
+ const alias=fullAliasPilotLedger();
+ assert.notEqual(alias.plan_sha256,ledger.plan_sha256);
+ assert.throws(()=>verifyLivePermit({payload:{...envelope.payload,phase:alias.phase,plan_sha256:alias.plan_sha256},
+  signature:envelope.signature},{...trust,templates:alias},now),/FULL_ALIASES_REHEARSAL_ONLY/);
+});
+
+test('The Full host rejects a mismatched permit and an alias plan in live mode before binding',async()=>{
+ const ledger=fullAliasPilotLedger();
+ const withPermit=(plan_sha256,live_transport)=>({
+  snapshot:()=>({attempts:[],quote_broker:{permit:{payload:{plan_sha256}},live_transport}})
+ });
+ const bindProvider=()=>assert.fail('binding must not be opened');
+ await assert.rejects(runFullPilot({ledger,broker:withPermit(fullPilotLedger().plan_sha256,'DISABLED'),bindProvider}),/HOST_PERMIT_PLAN/);
+ await assert.rejects(runFullPilot({ledger,broker:withPermit(ledger.plan_sha256,'LIVE'),bindProvider}),/FULL_ALIASES_REHEARSAL_ONLY/);
 });
 
 test('Full accounting distinguishes returned planner, ambiguous engine, tool outcomes and untouched E',()=>{
@@ -144,7 +182,7 @@ test('Archived A/E through Full host, controlled original gateways and durable b
    session:async({model:current,scenario})=>{
     const sessionId='sess_'+String(++sessionCount).padStart(32,'0'),trace=[];
     const messages=[{role:'user',content:scenario.message}];
-    const tools=['get_run_info','get_variable_data','get_feedback_information','read_file','discuss_model_across_runs','run_model'].map(tool);
+    const tools=['get_run_info','get_variable_data','get_feedback_information','read_file','discuss_model_across_runs','discuss_model_with_seldon','run_model'].map(tool);
     let feedback,behavior;
     scenario.onSessionCreated(sessionId);
     for(;;){
@@ -158,16 +196,28 @@ test('Archived A/E through Full host, controlled original gateways and durable b
      messages.push({...choice.message,content:choice.message.content??''});
      for(const call of choice.message.tool_calls){
       const name=call.function.name,args=JSON.parse(call.function.arguments),frame={sessionId,requestId:call.id,...args};
-      const read=type=>{const reply=scenario.clientReply({...frame,type},current);assert.equal(reply.isError,false);return reply.result;};
-      let data;
+      const read=(type,accept=value=>value)=>{
+       const reply=scenario.clientReply({...frame,type},current);
+       if(reply.isError){isError=true;return reply.result;}
+       return accept(reply.result);
+      };
+      let data,isError=false;
       if(name==='get_run_info')data=read(name);
-      if(name==='get_feedback_information'){feedback=read('feedback_request');data={runIds:feedback.runIds,filePath:'/session/feedback.json'};}
-      if(name==='get_variable_data'){behavior=read(name);data={filePath:'/session/variable_data_1.json'};}
+      if(name==='get_feedback_information')data=read('feedback_request',value=>{
+       feedback=value;return {runIds:value.runIds,filePath:'/session/feedback.json'};
+      });
+      if(name==='get_variable_data')data=read(name,value=>{
+       behavior=value;return {filePath:'/session/variable_data_1.json'};
+      });
       if(name==='read_file')data={content:JSON.stringify(behavior)};
-      if(name==='discuss_model_across_runs')data=await runEngine(JSON.stringify({feedback,behavior}));
-      const content=JSON.stringify(data);
-      trace.push({event:'tool_call_notification',callId:call.id,name},{event:'tool_call_completed',callId:call.id,name,isError:false});
-      scenario.onToolCompleted({type:'tool_call_completed',sessionId,callId:call.id,toolName:name,result:[{type:'text',text:content}],isError:false});
+      if(name.startsWith('discuss_model_')){
+       try{validateAnalysisRunAliases({context:scenario.capabilities.context},args.parameters?.runIds,args.runName);}
+       catch(error){assert.equal(error.message,FULL_ALIAS_ERROR);isError=true;data=error.message;}
+       if(!isError)data=await runEngine(JSON.stringify({feedback,behavior}));
+      }
+      const content=typeof data==='string'?data:JSON.stringify(data);
+      trace.push({event:'tool_call_notification',callId:call.id,name},{event:'tool_call_completed',callId:call.id,name,isError});
+      scenario.onToolCompleted({type:'tool_call_completed',sessionId,callId:call.id,toolName:name,result:[{type:'text',text:content}],isError});
       messages.push({role:'tool',tool_call_id:call.id,content});
      }
     }
@@ -175,13 +225,14 @@ test('Archived A/E through Full host, controlled original gateways and durable b
   });
   assert.equal(report.live_provider_calls,0);
   assert.deepEqual(report.ledger.session_seals.map(s=>s.status),['VERIFIED','VERIFIED']);
-  assert.equal(report.ledger.reconciled_attempts.length,13);
-  assert.equal(report.accounting.totals.planner_reservations,11);
+  assert.equal(report.ledger.reconciled_attempts.length,14);
+  assert.equal(report.accounting.totals.planner_reservations,12);
   assert.equal(report.accounting.totals.engine_reservations,2);
-  assert.equal(report.accounting.totals.tools_requested_in_accepted_turns,10);
-  assert.equal(report.accounting.totals.tools_completed,10);
-  assert.equal(report.accounting.totals.client_requests,6);
-  assert.equal(report.accounting.totals.reconciled_attempts,13);
+  assert.equal(report.accounting.totals.tools_requested_in_accepted_turns,12);
+  assert.equal(report.accounting.totals.tools_completed,12);
+  assert.equal(report.accounting.totals.tool_errors,2);
+  assert.equal(report.accounting.totals.client_requests,7);
+  assert.equal(report.accounting.totals.reconciled_attempts,14);
   assert.deepEqual(report.accounting.cases.map(c=>c.status),['VERIFIED','VERIFIED']);
   assert.deepEqual(report.sessions.map(s=>s.output_text),['Controlled terminal output A.','Controlled terminal output E.']);
  }finally{rmSync(out,{recursive:true,force:true});}

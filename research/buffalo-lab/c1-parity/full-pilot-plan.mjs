@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import {PINS,POLICY,sha} from './semantic-live-plan.mjs';
 import {RUBRIC} from './intervention-families.mjs';
 import {SOURCE} from './semantic-packets.mjs';
+import {FULL_SAVED_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
 export const FULL_PHASE='full_saved_runs';
+export const FULL_ALIAS_PHASE='full_saved_runs_aliases';
 export const FULL_PILOT_MAX_CALLS=POLICY.pilot_max_calls;
 const pins=PINS.filter(pin=>pin.caseId==='A'||pin.caseId==='E');
 const plan={
@@ -22,4 +24,16 @@ const plan={
 };
 export const FULL_PLAN_HASH=sha(plan);
 export function fullPilotLedger(){return structuredClone({...plan,plan_sha256:FULL_PLAN_HASH});}
-export function verifyFullPilotLedger(ledger){assert.deepEqual(ledger,fullPilotLedger(),'FULL_PILOT_PLAN');return structuredClone(plan.rows);}
+const aliasPlan={...plan,contract:'BUFFALO_SD_AI_FULL_SAVED_RUNS_V2',phase:FULL_ALIAS_PHASE,run_identity:FULL_SAVED_RUN_ALIASES};
+const aliasPlanHash=sha(aliasPlan);
+export function fullAliasPilotLedger(){return structuredClone({...aliasPlan,plan_sha256:aliasPlanHash});}
+export function fullPilotLedgerForHash(hash){
+ if(hash===FULL_PLAN_HASH)return fullPilotLedger();
+ if(hash===aliasPlanHash)return fullAliasPilotLedger();
+ return null;
+}
+export function verifyFullPilotLedger(ledger){
+ const expected=fullPilotLedgerForHash(ledger?.plan_sha256);
+ assert(expected,'FULL_PILOT_PLAN');
+ assert.deepEqual(ledger,expected,'FULL_PILOT_PLAN');return expected.rows;
+}

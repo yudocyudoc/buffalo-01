@@ -12,7 +12,7 @@ import {PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
 import {QUOTE,quotedReserve,endpoint} from './commercial-contract.mjs';
 import {permitBytes,verifyLivePermit,claimIdentity} from './quote-rehearsal-broker.mjs';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
-import {FULL_PHASE,FULL_PLAN_HASH,FULL_PILOT_MAX_CALLS,fullPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {FULL_PHASE,FULL_PLAN_HASH,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(s);
 export function publicFingerprint(pem){
@@ -34,8 +34,8 @@ export async function loadPilotInputs(root){
  }
  return {ledger,templates,cases,families};
 }
-export async function loadFullPilotInputs(root){
- const ledger=fullPilotLedger();
+export async function loadFullPilotInputs(root,{aliases=false}={}){
+ const ledger=aliases?fullAliasPilotLedger():fullPilotLedger();
  const families=readZip(root,'families.zip',SOURCE.archive_sha256,'c1-parity-families-false-false-false-false-false-false-false-true.json');
  const cases={};
  for(const row of ledger.rows){
@@ -43,7 +43,7 @@ export async function loadFullPilotInputs(root){
   assert.equal(prepared.evidence_sha256,row.evidence_sha256,'FULL_PILOT_SOURCE');
   cases[row.caseId]=prepared;
  }
- return {ledger,templates:fullPilotLedger(),cases};
+ return {ledger,templates:structuredClone(ledger),cases};
 }
 export function pilotQuote(){
  const planner=quotedReserve({max_completion_tokens:POLICY.planner_max_output});
@@ -61,7 +61,10 @@ export function makeUnsignedProposal({templates,expectedHead,accountId,runId,sig
  assert(Number.isSafeInteger(budgetNano)&&budgetNano>0,'HANDOFF_BUDGET_REQUIRED');
  assert(Number.isSafeInteger(notBeforeMs)&&Number.isSafeInteger(expiresMs)&&expiresMs>notBeforeMs&&expiresMs-notBeforeMs<=3600000,'HANDOFF_WINDOW');
  const full=phase===FULL_PHASE;
- if(full)verifyFullPilotLedger(templates);
+ if(full){
+  verifyFullPilotLedger(templates);
+  assert.equal(templates.plan_sha256,FULL_PLAN_HASH,'FULL_ALIASES_REQUIRE_SEPARATE_LIVE_APPROVAL');
+ }
  else{
   assert.deepEqual(Object.keys(templates),['A','E']);assert(Object.values(templates).every(t=>Array.isArray(t)&&t.length===6),'HANDOFF_TEMPLATES');
   assert(['pilot','pilot_retry_2'].includes(phase),'HANDOFF_PHASE');

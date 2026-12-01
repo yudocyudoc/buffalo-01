@@ -44,7 +44,9 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
  const rows=verifyFullPilotLedger(ledger);
  const fresh=broker.snapshot();
  assert.equal(fresh.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
+ assert.equal(fresh.quote_broker.permit.payload.plan_sha256,ledger.plan_sha256,'HOST_PERMIT_PLAN');
  const live=fresh.quote_broker.live_transport==='LIVE';
+ assert(!ledger.run_identity||!live,'FULL_ALIASES_REHEARSAL_ONLY');
  const report={contract:'BUFFALO_SD_AI_FULL_HOST_V1',status:'PENDING',origin:live?'live_provider_unverified':'controlled_fixture',
   semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[]};
  const save=()=>{
@@ -59,7 +61,7 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
   for(const row of rows){
    const prepared=cases[row.caseId];
    assert.equal(prepared.evidence_sha256,row.evidence_sha256,'FULL_PILOT_SOURCE');
-   const model=prepared.selected[1].model,clientRequest=savedRunClient(prepared.selected);
+   const model=prepared.selected[1].model,clientRequest=savedRunClient(prepared.selected,ledger.run_identity);
    const observed={slot:row.id,caseId:row.caseId,session:null,requests:[],events:[],gateway_receipts:[],status:'PENDING'};
    const attempts=()=>broker.snapshot().attempts.filter(a=>a.slot===row.id);
    report.sessions.push(observed);save();
@@ -81,17 +83,20 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
    try{
     const result=await session({key,mode:'sfd',agent:'merlin',edit:true,model,deadline:Date.now()+180000,scenario:{
      message:ledger.question,readOnly:true,requireTerminal:true,
+     ...(ledger.run_identity?{capabilities:{context:{savedRunIdentity:ledger.run_identity}}}:{}),
      onSessionCreated(id){assert.equal(observed.session,null);observed.session=id;save();},
      onToolCompleted(event){observed.events.push(structuredClone(event));save();},
      clientReply(message,current){
       assert.deepEqual(current,model,'FULL_MODEL_CHANGED');
+      const bindings=ledger.run_identity?[]:undefined;
       let reply;
-      try{reply={result:clientRequest(message),isError:false};}
+      try{reply={result:clientRequest(message,bindings),isError:false};}
       catch(error){
        if(!(error instanceof SavedRunRequestError))throw error;
        reply={result:error.message,isError:true};
       }
-      observed.requests.push({request:structuredClone(message),response_sha256:sha(reply),is_error:reply.isError});save();
+      observed.requests.push({request:structuredClone(message),response_sha256:sha(reply),is_error:reply.isError,
+       ...(ledger.run_identity?{run_bindings:bindings}:{})});save();
       return reply;
      },
      verify(current,tools){assert.deepEqual(current,model,'FULL_MODEL_CHANGED');verifyFullTrace(attempts(),tools);}

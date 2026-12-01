@@ -2,6 +2,7 @@ import { strictCacheEnabled, cacheLease, cacheModelHash } from './c1ParityCache.
 import { recoverComparativeFeedback } from './c1ParityComparativeFeedback.js';
 import { comparisonEnabled, comparativeFeedbackEnabled, loadComparisonCache } from './c1ParityComparison.js';
 import { z } from 'zod';
+import { validateAnalysisRunAliases } from './fullSavedRunAliases.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { createFeedbackRequestMessage } from '../../utilities/MessageProtocol.js';
@@ -33,6 +34,7 @@ export function createDiscussModelAcrossRunsTool(sessionManager, sessionId, send
           throw new Error(`Session not found: ${sessionId}`);
         }
 
+        validateAnalysisRunAliases(session, parameters?.runIds, runName);
         const model = sessionManager.getClientModel(sessionId);
         if (!model) {
           return createErrorResponse('No model available in session');

@@ -3,6 +3,7 @@ import {marked} from 'marked';
 import {sha} from './semantic-live-plan.mjs';
 import {SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS,responseDiagnostic} from '../../../infra/full-runtime/gateway.mjs';
 import {toolResultToText} from '../../../agent/utilities/ToolResultFormatter.js';
+import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES,FULL_SAVED_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
 const toolNames=new Set([...SAVED_RUN_TOOLS,...SAVED_RUN_ENGINE_TOOLS]);
 const normalize=name=>name.toLowerCase().replace(/\s+/g,'_');
@@ -12,26 +13,31 @@ const actions=attempts=>plannerTurns(attempts).flatMap(turn=>turn.message.tool_c
 
 export class SavedRunRequestError extends Error{}
 
-export function savedRunClient(selected){
- const saved=new Map(selected.map((run,index)=>[run.id,{...run,name:index===0?'Baseline':'Intervention',
+export function savedRunClient(selected,identity){
+ assert(identity===undefined||identity===FULL_SAVED_RUN_ALIASES,'FULL_RUN_IDENTITY_CONTRACT');
+ const aliases=identity===FULL_SAVED_RUN_ALIASES;
+ if(aliases)assert(selected.length===2&&new Set(selected.map(run=>run.id)).size===2,'FULL_ALIAS_PAIR');
+ const saved=new Map(selected.map((run,index)=>[aliases?FULL_RUN_ALIASES[index]:run.id,{...run,name:index===0?'Baseline':'Intervention',
   variables:run.model.variables.map(v=>v.name).filter(name=>Array.isArray(run.run.series[normalize(name)]))
  }]));
- function select(ids){
-  if(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(id=>!saved.has(id)))throw new SavedRunRequestError('FULL_UNKNOWN_SAVED_RUN');
-  return ids.map(id=>saved.get(id));
+ function select(ids,bindings){
+  if(bindings&&Array.isArray(ids))for(const id of ids)bindings.push({requested_id:id,native_run_id:saved.get(id)?.id??null});
+  if(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(id=>!saved.has(id)))throw new SavedRunRequestError(aliases?FULL_ALIAS_ERROR:'FULL_UNKNOWN_SAVED_RUN');
+  return ids.map(id=>[id,saved.get(id)]);
  }
- return message=>{
+ return (message,bindings)=>{
   switch(message.type){
    case 'get_run_info':
-    return {runs:[...saved.values()].map(({id,name,variables})=>({id,name,variables}))};
+    return {runs:select([...saved.keys()],bindings).map(([id,{name,variables}])=>({id,name,variables}))};
    case 'feedback_request':{
-    const runs=select(Array.isArray(message.runIds)&&message.runIds.length===0?[...saved.keys()]:message.runIds);
-    return {runIds:runs.map(r=>r.id),feedbackContent:structuredClone(runs.length===1?runs[0].feedback.content:runs.map(r=>r.feedback.content))};
+    const runs=select(Array.isArray(message.runIds)&&message.runIds.length===0?[...saved.keys()]:message.runIds,bindings);
+    const feedback=runs.map(([id,run])=>aliases?{...run.feedback.content,run_alias:id}:run.feedback.content);
+    return {runIds:runs.map(([id])=>id),feedbackContent:structuredClone(feedback.length===1?feedback[0]:feedback)};
    }
    case 'get_variable_data':
     if(!Array.isArray(message.variableNames)||message.variableNames.some(n=>typeof n!=='string'))throw new SavedRunRequestError('FULL_VARIABLES');
     if(message.detailed!==undefined&&typeof message.detailed!=='boolean')throw new SavedRunRequestError('FULL_DETAIL_MODE');
-    return Object.fromEntries(select(message.runIds).map(({id,run})=>{
+    return Object.fromEntries(select(message.runIds,bindings).map(([id,{run}])=>{
      const times=run.series.time, count=Math.min(times.length,message.detailed?200:50);
      const indices=Array.from({length:count},(_,i)=>count===1?0:Math.round(i*(times.length-1)/(count-1)));
      const columns={time:indices.map(i=>times[i])};

@@ -7,6 +7,7 @@ import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {computeLtmFacts,checkLtmClaim} from '../../../infra/full-runtime/ltm-fidelity.mjs';
 import {loadFullPilotInputs} from './pilot-permit-handoff.mjs';
+import {prepareFullReview} from './full-review-evidence.mjs';
 
 export const LIVE_SHA='1f9622071da9cb32353b3db9f6d27315ec6eecbef73ec3d58b7009300b947818';
 export const FAMILY_SHA='594b25f3fc1344352cd92585527edb9cc8d3ba29d7ca3fbc463d80aad4436bd4';
@@ -156,7 +157,12 @@ export async function auditFullV1(input,liveZip){
   {name:'baseline_B3_inactive',...checkLtmClaim(b.facts,{kind:'active',loop:'P0/B3',value:false})},
   {name:'intervention_B3_active',...checkLtmClaim(i.facts,{kind:'active',loop:'P0/B3',value:true})}
  ];
- return {contract:'BUFFALO_FULL_ARCHIVED_FIDELITY_V1',source:{run:46595032999,live_sha256:LIVE_SHA,families_sha256:FAMILY_SHA},scope:'MANUAL_SPAN_ANNOTATIONS_NOT_AUTOMATIC_EXTRACTION_OR_FULL_SEMANTIC_SCORE',v0,v1:{claims,controls,run_id_errors:idErrors,counts:Object.fromEntries(['supported','contradicted','unverified'].map(k=>[k,claims.filter(c=>c.status===k).length]))},v2:'NOT_EXECUTED_REQUIRES_NEW_AUTHORIZATION',live_provider_calls:0,new_simulations:0};
+ const review=prepareFullReview(live,ledger,cases);
+ const omissions=[{caseId:'A',actor:'Merlin',targets:['trajectories','structure','activity','relative_scores','dominance'],
+  reason:'The final answer ends after failed feedback lookups and does not compare the saved runs.'}];
+ return {contract:'BUFFALO_FULL_ARCHIVED_FIDELITY_V1',source:{run:46595032999,live_sha256:LIVE_SHA,families_sha256:FAMILY_SHA},scope:'MANUAL_SPAN_ANNOTATIONS_NOT_AUTOMATIC_EXTRACTION_OR_FULL_SEMANTIC_SCORE',v0,v1:{claims,controls,omissions,run_id_errors:idErrors,
+  evidence:review.cases.map(({caseId,evidence})=>({caseId,...evidence})),
+  counts:Object.fromEntries(['supported','contradicted','unverified'].map(k=>[k,claims.filter(c=>c.status===k).length]))},v2:'NOT_EXECUTED_REQUIRES_NEW_AUTHORIZATION',live_provider_calls:0,new_simulations:0};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  assert.equal(process.argv.length,5,'INPUT_DIR LIVE_ZIP OUTPUT_JSON');

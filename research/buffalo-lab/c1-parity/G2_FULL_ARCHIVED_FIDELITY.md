@@ -6,4 +6,4 @@ V1 verifies the same prepared Full ledger and native run identities, and exact d
 
 Trajectory annotations check the initial value, final value and direction on the saved grid. A faster decline requires both stocks to fall over the same window and the larger loss to occur in the claimed run. V1 records separate verdicts for the supported B3+B6 coalition and the contradicted attribution of B6 to consumption. The archived B6 cycle connects Food and its regeneration rate.
 
-Next: design a versioned session-local alias contract (no fuzzy matching, original UUID provenance retained); test it with the original WS and a controlled provider before using it in a new live protocol. V2 correction loop remains unexecuted, requires separate review and authorization. Current manual release/claim untouched.
+V1 includes per-surface evidence delivery and separately records the confirmed omissions in the original case A response. The session alias rehearsal and review packet are described in [G2 Full saved runs](G2_FULL_SAVED_RUNS.md). A live V2 requires a separately approved release and permit.

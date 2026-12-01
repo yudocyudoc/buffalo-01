@@ -12,7 +12,7 @@ import {verifyDurableSlot} from './durable-reconciliation.mjs';
 import {RUBRIC} from './intervention-families.mjs';
 import {comparisonHash} from '../../../agent/tools/builtin/c1ParityComparison.js';
 import {acceptedGemmaModel} from '../../../infra/private-merlin/gemma-response.mjs';
-import {FULL_PLAN_HASH,fullPilotLedger,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {fullPilotLedgerForHash,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 import {fullOfferedTools,validateFullPlanner,verifyFullPlannerHistory,verifyFullEngineTurn} from './full-saved-runs.mjs';
 export const PLAN_HASH='5c7062ba3f38771870a36b7c2aecec9867a4e9f1ed5ba49b5470035e76eebfa3';
 export const FIXTURE_TARIFF=Object.freeze({origin:'synthetic_historical_not_current_billing',max_input_tokens:256000,input_nano_usd_per_token:100,output_nano_usd_per_token:300});
@@ -29,7 +29,7 @@ export function verifyDisabledLedger(l){
  return structuredClone(plan.rows);
 }
 export function verifyPilotLedger(ledger){
- return ledger?.plan_sha256===FULL_PLAN_HASH?verifyFullPilotLedger(ledger):verifyDisabledLedger(ledger);
+ return fullPilotLedgerForHash(ledger?.plan_sha256)?verifyFullPilotLedger(ledger):verifyDisabledLedger(ledger);
 }
 export function fixtureAuthorization(budgetNano=500000000,planHash=PLAN_HASH){
  assert(integer(budgetNano)&&budgetNano>0);
@@ -60,9 +60,9 @@ export function validateResponse(raw,wire,nested,{native=false,full=false}={}){
 export class FixtureDispatchGuard{
  #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#full;#active=false;#persistenceFailed=false;
  constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false,requireSessionSeal=false,admission=null}={}){
-  this.#rows=verifyPilotLedger(ledger);this.#full=ledger.plan_sha256===FULL_PLAN_HASH;
+  this.#rows=verifyPilotLedger(ledger);const full=fullPilotLedgerForHash(ledger.plan_sha256);this.#full=!!full;
   if(admission!==null){assert(requireSessionSeal&&dynamicPlannerIds&&templates!==null,'BROKER_REQUIRES_STRICT_SESSION');assert(/^[a-f0-9]{64}$/.test(admission.digest)&&Number.isSafeInteger(admission.max_calls)&&admission.max_calls>=1&&admission.max_calls<=16&&Number.isSafeInteger(admission.not_before_ms)&&Number.isSafeInteger(admission.expires_ms)&&admission.not_before_ms<admission.expires_ms,'BROKER_ADMISSION_SHAPE');if(!this.#full)assert(Object.values(templates).every(c=>c.length===6),'BROKER_REQUIRES_FULL_ROUTE_TEMPLATES');}
-  if(this.#full){assert(admission?.billing===QUOTE.contract,'FULL_PILOT_REQUIRES_BROKER');exact(templates,fullPilotLedger());}
+  if(full){assert(admission?.billing===QUOTE.contract,'FULL_PILOT_REQUIRES_BROKER');exact(templates,full);}
   if(admission?.billing!==undefined)assert.equal(admission.billing,QUOTE.contract,'BROKER_QUOTE_MODE');
   this.#admission=structuredClone(admission);
   assert(typeof requireSessionSeal==='boolean'&&(!requireSessionSeal||dynamicPlannerIds),'SESSION_SEAL_REQUIRES_DYNAMIC');this.#requireSessionSeal=requireSessionSeal;

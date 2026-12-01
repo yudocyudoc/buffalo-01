@@ -1,2 +1,2 @@
-// The saved-run SD-AI Full protocol requires its own reviewed commercial release.
-export const LIVE_ACTIVATION_ENABLED=false;
+// Isolated manual alias release only: exact signed alias permit, explicit dispatch and one-shot claim required.
+export const LIVE_ACTIVATION_ENABLED=true;

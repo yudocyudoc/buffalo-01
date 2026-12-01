@@ -17,8 +17,8 @@ concurrency:
   group: buffalo-g2-one-shot
   cancel-in-progress: false
 env:
-  RELEASE_HEAD: '04810d8f0bf668ce1e28ef5d56faa1f3f70c3db2'
-  RELEASE_TREE: 'd49c24c16b0472a9dce09874fc5bb009cd2fc983'
+  RELEASE_HEAD: '2d76b32d4c8489128e37a223ea6b694cfcff8301'
+  RELEASE_TREE: '255a3008e608c494b9dac26212cc172fc402c592'
   BASE_HEAD: '66431fa29e24fa8014ac30556461f16fb8a14991'
   RELEASE_ROOT: /tmp/buffalo-release
   RELEASE_SHA: '247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd'
@@ -58,12 +58,12 @@ jobs:
       artifact_id: ${{ steps.evidence.outputs.artifact-id }}
       artifact_digest: ${{ steps.evidence.outputs.artifact-digest }}
     steps:
-      - name: Check existing Workers AI credential (no inference)
+      - name: Check existing Workers deployment credential (no inference)
         env:
-          BUFFALO_WORKERS_AI_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_AI_TOKEN }}
+          BUFFALO_WORKERS_DEPLOY_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$BUFFALO_WORKERS_AI_TOKEN" || { echo "::error::Existing BUFFALO_CF_WORKERS_AI_TOKEN is missing"; exit 1; }
+          test -n "$BUFFALO_WORKERS_DEPLOY_TOKEN" || { echo "::error::Existing BUFFALO_CF_WORKERS_DEPLOY_TOKEN is missing"; exit 1; }
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_HEAD }}
@@ -92,7 +92,7 @@ jobs:
           cmp "$RELEASE_ROOT/runtime-witness.json" "$RUNNER_TEMP/base-witness.json"
           test "$(git -C "$GITHUB_WORKSPACE/live-src" rev-parse HEAD)" = "$RELEASE_HEAD"
           test "$(git -C "$GITHUB_WORKSPACE/live-src" rev-parse HEAD^{tree})" = "$RELEASE_TREE"
-          test "$(git -C "$GITHUB_WORKSPACE/live-src" diff --name-only "$BASE_HEAD" "$RELEASE_HEAD")" = research/buffalo-lab/c1-parity/live-activation.mjs
+          diff -u <(printf '%s\n' research/buffalo-lab/c1-parity/G2_NATIVE_BINDING.md research/buffalo-lab/c1-parity/commercial-contract.mjs research/buffalo-lab/c1-parity/commercial-launch.mjs research/buffalo-lab/c1-parity/durable-reconciliation.mjs research/buffalo-lab/c1-parity/live-activation.mjs research/buffalo-lab/c1-parity/native-binding-relay.mjs research/buffalo-lab/c1-parity/quote-rehearsal-broker.mjs research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs research/buffalo-lab/c1-parity/transport-journal.mjs | sort) <(git -C "$GITHUB_WORKSPACE/live-src" diff --name-only "$BASE_HEAD" "$RELEASE_HEAD" | sort)
           git fetch --no-tags "$GITHUB_WORKSPACE/live-src" "$RELEASE_HEAD"
           git checkout --detach "$RELEASE_HEAD"
           node research/buffalo-lab/c1-parity/measure-runtime.mjs "$RELEASE_ROOT/repo" "$RELEASE_HEAD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" > "$RUNNER_TEMP/g2-live-evidence/runtime.json"
@@ -141,11 +141,13 @@ jobs:
           put('host.json',config);put('proposal.json',p);put('permit.json',envelope);put('authorizer.pem',pub);
           writeFileSync(out+'/manual-authorization.json',JSON.stringify({basis:'EXPLICIT_GITHUB_WORKFLOW_DISPATCH_DELEGATED_SIGNER',actor:e.GITHUB_ACTOR,triggering_actor:e.GITHUB_TRIGGERING_ACTOR,run_id:e.GITHUB_RUN_ID,orchestration_head:e.GITHUB_SHA,release_head:e.RELEASE_HEAD,base_archive_sha256:e.RELEASE_SHA,approval:e.APPROVAL,proposal:p,envelope,public_key:pub,runtime_sha256:config.expectedRuntimeSha256},null,2),{mode:0o600,flag:'wx'});
           NODE
-      - name: Mint exact-object temporary R2 delegation and stage provider credential
+      - name: Install verified Wrangler native-binding version (no credentials)
+        run: npm install --prefix "$RUNNER_TEMP/g2-trust/native-tools" --no-audit --no-fund wrangler@4.166.0
+      - name: Mint exact-object temporary R2 delegation and stage existing deployment credential
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
-          BUFFALO_WORKERS_AI_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_AI_TOKEN }}
+          BUFFALO_WORKERS_DEPLOY_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           cd "$RELEASE_ROOT/repo"
@@ -154,13 +156,13 @@ jobs:
           import {readFileSync,writeFileSync} from 'node:fs';
           import {mintClaimCredentials} from './research/buffalo-lab/c1-parity/r2-scoped-credentials.mjs';
           const e=process.env, d=e.RUNNER_TEMP+'/g2-trust';
-          assert(e.BUFFALO_WORKERS_AI_TOKEN,'MISSING_WORKERS_AI_TOKEN');
+          assert(e.BUFFALO_WORKERS_DEPLOY_TOKEN,'MISSING_WORKERS_DEPLOY_TOKEN');
           const p=JSON.parse(readFileSync(d+'/proposal.json'));
           const c=mintClaimCredentials({parent:{accessKeyId:e.AWS_ACCESS_KEY_ID,secretAccessKey:e.AWS_SECRET_ACCESS_KEY},objectKey:p.claim_key,ttlSeconds:1800});
           writeFileSync(d+'/r2-session.json',JSON.stringify(c),{mode:0o600,flag:'wx'});
-          writeFileSync(d+'/provider-token.txt',e.BUFFALO_WORKERS_AI_TOKEN,{mode:0o600,flag:'wx'});
+          writeFileSync(d+'/workers-deploy-token.txt',e.BUFFALO_WORKERS_DEPLOY_TOKEN,{mode:0o600,flag:'wx'});
           NODE
-      - name: Run real A/E one-shot (no fallback, no rerun)
+      - name: Run real native-binding A/E one-shot (no fallback, no rerun)
         timeout-minutes: 25
         run: |
           set -euo pipefail
@@ -173,7 +175,7 @@ jobs:
             exec runuser -u runner -- env -i PATH="$TRUSTED_PATH" HOME=/home/runner BUFFALO_FAKE_PROVIDER_TOKEN="$canary" "$FULL_NODE" research/buffalo-lab/c1-parity/commercial-pilot-entry.mjs "$TRUST_DIR" --execute-approved-pilot'
       - name: Remove private credential material
         if: always()
-        run: rm -f "$RUNNER_TEMP/g2-trust/provider-token.txt" "$RUNNER_TEMP/g2-trust/r2-session.json"
+        run: rm -f "$RUNNER_TEMP/g2-trust/workers-deploy-token.txt" "$RUNNER_TEMP/g2-trust/r2-session.json"
       - uses: actions/upload-artifact@v4
         id: evidence
         if: always()

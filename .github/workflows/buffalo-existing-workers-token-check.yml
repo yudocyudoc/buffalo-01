@@ -1,0 +1,21 @@
+name: Buffalo existing Workers token permission check (no inference)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event.head_commit.message == 'Check existing Workers token catalog access without inference'
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 3
+    steps:
+      - name: Verify Workers AI catalog with existing deploy token
+        env:
+          EXISTING_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$EXISTING_TOKEN" || { echo "::error::Existing deploy token missing"; exit 1; }
+          status=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/catalog.json" --write-out '%{http_code}' --header "Authorization: Bearer $EXISTING_TOKEN" 'https://api.cloudflare.com/client/v4/accounts/e0cb52526a69c0f48f001901a5b9a640/ai/models/search?search=gemma-4-26b-a4b-it&per_page=20')
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps({"http":int(sys.argv[2]),"success":d.get("success"),"models":[m.get("name") for m in (d.get("result") or [])] if isinstance(d.get("result"),list) else [],"error_codes":[e.get("code") for e in d.get("errors",[])],"inference_calls":0})); sys.exit(0 if sys.argv[2]=="200" and d.get("success") is True and any(m.get("name")=="@cf/google/gemma-4-26b-a4b-it" for m in d.get("result",[])) else 1)' "$RUNNER_TEMP/catalog.json" "$status"

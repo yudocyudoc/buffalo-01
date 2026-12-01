@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "artifacts": [
+    {
+      "file": "g2-live.zip",
+      "artifact_id": 15454438713,
+      "run_id": 46581226525,
+      "head_sha": "2d76b32d4c8489128e37a223ea6b694cfcff8301",
+      "sha256": "5469579cf281b740fe6df3fada325e2c9a7131e17c87b04e121d1682e1ae1919",
+      "size_bytes": 58435,
+      "kind": "evidence_audit",
+      "key": "sha256/5469579cf281b740fe6df3fada325e2c9a7131e17c87b04e121d1682e1ae1919.zip"
+    }
+  ]
+}

@@ -1,2 +1,2 @@
-// The saved-run SD-AI Full protocol requires its own reviewed commercial release.
-export const LIVE_ACTIVATION_ENABLED=false;
+// Isolated manual release for the separately identified V3 recovery experiment.
+export const LIVE_ACTIVATION_ENABLED=true;

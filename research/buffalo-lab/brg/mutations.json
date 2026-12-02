@@ -171,6 +171,7 @@
     "replacement": "// Mutant: issued payload and event alone count as delivered.",
     "failure": "BRG-13 calculated fact identity is not evidence of delivery",
     "witness": "BRG_MUTATION_WITNESS_FACT_DELIVERY",
-    "operator": "strictEqual"
+    "operator": "strictEqual",
+    "witness_type": "assertion_message"
   }
 ]

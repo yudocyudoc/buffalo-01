@@ -14,7 +14,7 @@ on:
           - live
         default: preflight
       approval:
-        description: Required for live execution. Enter RUN_G2_FULL_RECOVERY_AE_MAX_16_USD_0_449152
+        description: Required for live execution. Enter RUN_G2_FULL_V3_RECOVERY_AE_MAX_16_USD_0_449152
         required: false
         type: string
 permissions:
@@ -24,15 +24,15 @@ concurrency:
   group: buffalo-g2-one-shot
   cancel-in-progress: false
 env:
-  REVIEW_HEAD: '7d7ddb859eee96c6e78039a89344054f4f6fb7b5'
-  RELEASE_HEAD: '50a4b2831c81f5e40c3193d377b5d86c52545bfc'
-  RELEASE_TREE: 'd1723655498c1784f60abb1bd299edc2f4809f25'
+  REVIEW_HEAD: '9924f6d0da2a133a069586df5e6e0502b4768262'
+  RELEASE_HEAD: '24ddab697669730a575b2dcf6186162dae5894ab'
+  RELEASE_TREE: '5dfceb89980fec60537983fd1e96107c41f550b8'
   BASE_HEAD: '66431fa29e24fa8014ac30556461f16fb8a14991'
   RELEASE_ROOT: /tmp/buffalo-release
   RELEASE_SHA: '247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd'
 jobs:
   restore:
-    if: ${{ github.repository == 'yudocyudoc/buffalo-01' && github.ref == 'refs/heads/research/buffalo-custody' && inputs.source_commit == github.sha && ((inputs.mode == 'preflight' && !inputs.approval) || (inputs.mode == 'live' && inputs.approval == 'RUN_G2_FULL_RECOVERY_AE_MAX_16_USD_0_449152')) && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'yudocyudoc/buffalo-01' && github.ref == 'refs/heads/research/buffalo-custody' && inputs.source_commit == github.sha && ((inputs.mode == 'preflight' && !inputs.approval) || (inputs.mode == 'live' && inputs.approval == 'RUN_G2_FULL_V3_RECOVERY_AE_MAX_16_USD_0_449152')) && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     environment: buffalo-custody
     timeout-minutes: 15
@@ -52,14 +52,14 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.status,.conclusion,.path] | @tsv' |
               grep -Fx "$(printf '%s\tcompleted\tsuccess\t%s' "$REVIEW_HEAD" "$path")"
           done <<'RUNS'
-          46781385827 .github/workflows/buffalo-full-runtime.yml
-          46781385750 .github/workflows/buffalo-g1-live-host.yml
-          46781385718 .github/workflows/buffalo-g2-full-offline.yml
-          46781385716 .github/workflows/buffalo-g1-commercial.yml
-          46781385732 .github/workflows/buffalo-g2-full-fidelity.yml
-          46781385719 .github/workflows/buffalo-control-plane-worker-ci.yml
-          46781385837 .github/workflows/private-merlin-offline.yml
-          46781385800 .github/workflows/buffalo-brg.yml
+          46783661041 .github/workflows/buffalo-control-plane-worker-ci.yml
+          46783661100 .github/workflows/buffalo-brg.yml
+          46783661093 .github/workflows/buffalo-g1-commercial.yml
+          46783661061 .github/workflows/buffalo-full-runtime.yml
+          46783661087 .github/workflows/buffalo-g2-full-offline.yml
+          46783661142 .github/workflows/private-merlin-offline.yml
+          46783661086 .github/workflows/buffalo-g2-full-fidelity.yml
+          46783661152 .github/workflows/buffalo-g1-live-host.yml
           RUNS
           echo BUFFALO_FULL_OFFLINE_CI_PINS_VERIFIED
       - name: Restore exact executable package from R2
@@ -99,7 +99,7 @@ jobs:
               assert hashlib.sha256(target.read_bytes()).hexdigest()==claim["body_sha256"]
               prior.append(dict(run=run,status=status,phase=phase,evidence_sha256=digest,claim=claim,native_starts_observed=sum(x.get("status")=="STARTED" for x in native),native_returns_observed=sum(x.get("status")=="RETURNED" for x in native),attempt_errors=[a.get("error") for a in report["ledger"]["attempts"]]))
           assert len({x["claim"]["key"] for x in prior})==4
-          (root/"restored/prior-attempt.json").write_text(json.dumps({"historical_attempts":prior,"new_phase":"full_saved_runs_aliases","retry":False},indent=2))
+          (root/"restored/prior-attempt.json").write_text(json.dumps({"historical_attempts":prior,"new_phase":"full_saved_runs_alias_recovery","retry":False},indent=2))
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -142,7 +142,7 @@ jobs:
         with:
           name: g2-live-restored-release
           path: ${{ runner.temp }}/restored
-      - name: Verify the measured V2 release on restored bytes
+      - name: Verify the measured V3 release on restored bytes
         run: |
           set -euo pipefail
           echo "$RELEASE_SHA  $RUNNER_TEMP/restored/release.zip" | sha256sum -c -
@@ -212,7 +212,7 @@ jobs:
           assert.deepEqual(a,b,'RELEASE_RUNTIME_CHANGED_BEYOND_PINNED_ACTIVATION');
           writeFileSync(e.RUNNER_TEMP+'/runtime-pin.txt',createHash('sha256').update(JSON.stringify(a)).digest('hex'),{mode:0o600,flag:'wx'});
           NODE
-      - name: Verify the V2 plan, source evidence and ceiling without provider access
+      - name: Verify the V3 plan, source evidence and ceiling without provider access
         run: |
           set -euo pipefail
           cd "$RELEASE_ROOT/repo"
@@ -220,9 +220,9 @@ jobs:
           import assert from 'node:assert/strict';
           import {writeFileSync} from 'node:fs';
           import {loadFullPilotInputs,fullPilotQuote} from './research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs';
-          import {FULL_ALIAS_PHASE,FULL_ALIAS_PLAN_HASH} from './research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
-          const e=process.env, {ledger}=await loadFullPilotInputs(e.RELEASE_ROOT+'/input',{aliases:true});
-          assert.equal(ledger.phase,FULL_ALIAS_PHASE);assert.equal(ledger.plan_sha256,FULL_ALIAS_PLAN_HASH);
+          import {FULL_RECOVERY_PHASE,FULL_RECOVERY_PLAN_HASH} from './research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
+          const e=process.env, {ledger}=await loadFullPilotInputs(e.RELEASE_ROOT+'/input',{recovery:true});
+          assert.equal(ledger.phase,FULL_RECOVERY_PHASE);assert.equal(ledger.plan_sha256,FULL_RECOVERY_PLAN_HASH);
           assert.deepEqual(ledger.rows.map(r=>[r.caseId,r.max_calls]),[['A',8],['E',8]]);
           const quote=fullPilotQuote();assert.equal(quote.upper_bound_nano_usd,449152000);
           writeFileSync(e.RUNNER_TEMP+'/g2-live-evidence/alias-plan-preflight.json',JSON.stringify({review_head:e.REVIEW_HEAD,release_head:e.RELEASE_HEAD,ledger,quote,authorization:false,provider_calls:0,claim_created:false},null,2)+'\n',{flag:'wx',mode:0o600});
@@ -238,7 +238,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUN_MODE" = live
-          test "$APPROVAL" = RUN_G2_FULL_RECOVERY_AE_MAX_16_USD_0_449152
+          test "$APPROVAL" = RUN_G2_FULL_V3_RECOVERY_AE_MAX_16_USD_0_449152
           test "$APPROVED_SOURCE" = "$GITHUB_SHA"
           test "$GITHUB_RUN_ATTEMPT" = 1
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin buffalo-app
@@ -253,15 +253,15 @@ jobs:
           import {generateKeyPairSync,createHash} from 'node:crypto';
           import {writeFileSync,readFileSync} from 'node:fs';
           import {loadFullPilotInputs,publicFingerprint,makeUnsignedProposal,signApprovedProposal,verifySignedHandoff,fullPilotQuote} from './research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs';
-          import {FULL_ALIAS_PHASE} from './research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
+          import {FULL_RECOVERY_PHASE} from './research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
           const e=process.env, root=e.RELEASE_ROOT, dir=e.RUNNER_TEMP+'/g2-trust', out=e.RUNNER_TEMP+'/g2-live-evidence';
-          const {templates,ledger}=await loadFullPilotInputs(root+'/input',{aliases:true});
+          const {templates,ledger}=await loadFullPilotInputs(root+'/input',{recovery:true});
           assert.equal(fullPilotQuote().upper_bound_nano_usd,449152000);
           assert.deepEqual(ledger.rows.map(r=>[r.caseId,r.max_calls]),[['A',8],['E',8]]);
           const key=generateKeyPairSync('ed25519'), pub=key.publicKey.export({type:'spki',format:'pem'}), signerSha256=publicFingerprint(pub);
           const runId=createHash('sha256').update(e.GITHUB_REPOSITORY+':'+e.GITHUB_RUN_ID+':'+e.RELEASE_HEAD).digest('hex').slice(0,32);
           const now=Date.now(), accountId='e0cb52526a69c0f48f001901a5b9a640';
-          const p=makeUnsignedProposal({templates,expectedHead:e.RELEASE_HEAD,accountId,runId,signerSha256,budgetNano:449152000,maxCalls:16,phase:FULL_ALIAS_PHASE,notBeforeMs:now-1000,expiresMs:now+1800000});
+          const p=makeUnsignedProposal({templates,expectedHead:e.RELEASE_HEAD,accountId,runId,signerSha256,budgetNano:449152000,maxCalls:16,phase:FULL_RECOVERY_PHASE,notBeforeMs:now-1000,expiresMs:now+1800000});
           const prior=JSON.parse(readFileSync(out+'/prior-attempt.json','utf8'));
           assert(prior.historical_attempts.every(x=>x.claim.key!==p.claim_key),'FULL_CLAIM_MUST_BE_NEW');
           const envelope=signApprovedProposal(p,key.privateKey.export({type:'pkcs8',format:'pem'}),signerSha256,p.canonical_sha256);
@@ -269,7 +269,7 @@ jobs:
           const config={contract:'BUFFALO_COMMERCIAL_HOST_CONFIG_V1',expectedHead:e.RELEASE_HEAD,expectedRunId:runId,signerSha256,expectedCanonicalSha256:p.canonical_sha256,expectedRuntimeSha256:readFileSync(e.RUNNER_TEMP+'/runtime-pin.txt','utf8'),accountId,repoRoot:root+'/repo',tools:root+'/tools',venv:root+'/venv',input:root+'/input',out,appUid:Number(e.APP_UID),appGid:Number(e.APP_GID),appHome:e.APP_HOME,appPath:e.APP_PATH};
           const put=(f,v)=>writeFileSync(dir+'/'+f,typeof v==='string'?v:JSON.stringify(v,null,2),{mode:0o600,flag:'wx'});
           put('host.json',config);put('proposal.json',p);put('permit.json',envelope);put('authorizer.pem',pub);
-          writeFileSync(out+'/manual-authorization.json',JSON.stringify({basis:'EXPLICIT_GITHUB_WORKFLOW_DISPATCH_DELEGATED_SIGNER',actor:e.GITHUB_ACTOR,triggering_actor:e.GITHUB_TRIGGERING_ACTOR,run_id:e.GITHUB_RUN_ID,orchestration_head:e.GITHUB_SHA,release_head:e.RELEASE_HEAD,base_archive_sha256:e.RELEASE_SHA,approval:e.APPROVAL,phase:FULL_ALIAS_PHASE,review_head:e.REVIEW_HEAD,prior_attempts:prior.historical_attempts.map(x=>({run:x.run,evidence_sha256:x.evidence_sha256,claim_key:x.claim.key})),proposal:p,envelope,public_key:pub,runtime_sha256:config.expectedRuntimeSha256},null,2),{mode:0o600,flag:'wx'});
+          writeFileSync(out+'/manual-authorization.json',JSON.stringify({basis:'EXPLICIT_GITHUB_WORKFLOW_DISPATCH_DELEGATED_SIGNER',actor:e.GITHUB_ACTOR,triggering_actor:e.GITHUB_TRIGGERING_ACTOR,run_id:e.GITHUB_RUN_ID,orchestration_head:e.GITHUB_SHA,release_head:e.RELEASE_HEAD,base_archive_sha256:e.RELEASE_SHA,approval:e.APPROVAL,phase:FULL_RECOVERY_PHASE,review_head:e.REVIEW_HEAD,prior_attempts:prior.historical_attempts.map(x=>({run:x.run,evidence_sha256:x.evidence_sha256,claim_key:x.claim.key})),proposal:p,envelope,public_key:pub,runtime_sha256:config.expectedRuntimeSha256},null,2),{mode:0o600,flag:'wx'});
           NODE
       - name: Install verified Wrangler native-binding version (no credentials)
         if: ${{ inputs.mode == 'live' }}

@@ -28,6 +28,7 @@ import {exerciseDocumentation} from './test-document-project-model.mjs';
 import {seedNarrativeRuns, exerciseRunNarratives} from './test-run-narrative.mjs';
 
 import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
+import {exerciseModelLab,reopenModelLab} from './test-model-lab.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
 import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
@@ -465,6 +466,17 @@ try{
   mf=new Miniflare(nativeOptions);await mf.ready;
   start(true);await rest(base,key);
   await reopenNativeLtm(request,other,key,nativeRuns,provider=>{engineFixture=provider;});
+  // New bounded offline B1 laboratory; no existing provider grants or runs reused.
+  // Keep the live matrix separate: this branch runs only without a live socket.
+  if(!process.env.FULL_LTM_LIVE_SOCKET){
+    await stop();await mf.dispose();
+    const labOptions={...fixtureOptions(8),resourcePersistencePath:join(disk,'model-lab')};
+    mf=new Miniflare(labOptions);await mf.ready;
+    start(true);await rest(base,key);
+    const labState=await exerciseModelLab(request,other,key,provider=>{engineFixture=provider;});
+    await stop();await mf.dispose();mf=new Miniflare(labOptions);await mf.ready;
+    await reopenModelLab(request,labState);
+  }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.
   if(process.env.FULL_LTM_MATRIX_REPORT){

@@ -183,3 +183,17 @@ test('calibration tools are opt-in, session-offered and excluded from prior comp
   assert.equal(response.status,allowed?200:422);
  }
 });
+
+import {OPTIMIZATION_CLIENT_TOOLS} from './optimization-tool-contract.mjs';
+test('optimization tools are separately opt-in, session-offered and excluded from comparison lanes',async()=>{
+ for(const [options,declare] of [[{},true],[{optimizationEnabled:true},true],[{optimizationEnabled:true},false],[{optimizationEnabled:true,fullSavedRuns:true},true],[{optimizationEnabled:true,parityComparisonEnabled:true},true],[{calibrationEnabled:true,sensitivityEnabled:true},true]]){
+  const names=[...(declare?OPTIMIZATION_CLIENT_TOOLS:[]),'client_apply_optimization','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'optimize'}],tools:names.map(tool)})});
+  const allowed=declare&&options.optimizationEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?OPTIMIZATION_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'optimize',type:'function',function:{name:'client_run_optimization',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});

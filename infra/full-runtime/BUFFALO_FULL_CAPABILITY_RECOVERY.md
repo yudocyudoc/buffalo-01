@@ -1,0 +1,41 @@
+# Buffalo Full — recuperar el alcance original
+
+Corte inicial: PR #127, después de la comparación Full/Directo V2. No autoriza nuevas inferencias ni mutaciones de modelos comerciales.
+
+## Decisión de dirección
+
+A/E es un banco de ensayo de solo lectura, no el producto. El objetivo vuelve a ser la hoja de ruta original: generar, editar, simular, analizar, documentar, visualizar, calibrar, comparar y reabrir proyectos con los motores originales. No reconstruir los motores con un LLM. Integrar por familias y probar cada herramienta con su contrato, dependencias y estado real. No retirar Seldon por no uso en dos casos. No convertir toda la arquitectura en un clasificador de afirmaciones.
+
+## Inventario del proveedor original (25 herramientas)
+
+| Familia | Herramientas originales | Trabajo pendiente en Buffalo Full |
+|---|---|---|
+| Lectura y corridas | get_current_model, read_model_section, get_run_info, get_variable_data, get_feedback_information | Conservar rutas probadas; combinar datos exactos y hechos calculados, comprobar identidad por revisión. |
+| Discusión y explicación | discuss_model_with_seldon, discuss_model_across_runs, generate_ltm_narrative, discuss_with_mentor | Tres primeras disponibles en A/E (Seldon y LTM no necesariamente ejercitados); mentor fuera de ese techo. Validar cada contrato original con evidencia; probar crítica iterativa separada. |
+| Construcción | generate_quantitative_model, generate_qualitative_model | Ya existen controles de integración anteriores; probar ciclo completo en proyecto privado. |
+| Edición y simulación | update_model, edit_variables, edit_relationships, edit_specs, edit_modules, run_model | En modo modelo original; no habilitar en corridas congeladas. Validar modificaciones en ramas/revisiones de laboratorio, simulación y contraste. |
+| Representación | create_visualization, draw_causal_loop_diagram | Integrar entrega al cliente, identidad de datos, formatos, errores y artefactos; no confundir dibujo con simulación. |
+| Archivos y conocimiento | read_file, write_file, edit_file, search_documents | Lectura disponible en A/E; validar escritura aislada, búsqueda e identidad de documentos por proyecto. |
+| Medios | generate_image, view_media | Validar proveedor, formatos, límites y aislamiento; no asumir valor científico. |
+
+## Motores originales (21 directorios) y perfiles
+
+- Matemáticos/causales: causal-chains, causal-decoder, predprey, recursivecausal.
+- Modelado: qualitative, qualitative-experimental, qualitative-zero, quantitative, quantitative-experimental, quantitative-mentor, quantitative-sdcode.
+- Interpretación: seldon, seldon-ile-user, seldon-mentor, seldon-experimental, ltm-narrative, generate-documentation.
+- Pruebas: test-agent-build, test-agent-converse, test-agent-discuss, test-simlin-agent. No tratar sus rutas como capacidad comercial.
+- Perfiles: merlin, socrates, themis, athena_CLD, athena_SFD. Mantener disponibilidad original por modo, estado y permisos.
+
+Calibración, payoffs, optimización, sensibilidad y assemblies son herramientas definidas por el cliente según el prompt original de Merlin; no aparecen como built-ins. Inventariar protocolos reales del cliente y dependencias antes de implementar adaptadores; no inventar resultados. Simlin/PySD, unidades, formatos y evaluaciones originales también deben estar cubiertos.
+
+## Orden de integración (no un nuevo calendario de investigación)
+
+1. BRG v7: registrar y ejecutar los hallazgos de adquisición y cierre, mantener los contratos históricos. Separar invariantes de ejecución, matemáticos y científicos de heurísticas de calidad.
+2. Laboratorio analítico: reutilizar el mismo WebSocket, habilitar y probar todas las herramientas de lectura e interpretación originales, incluido mentor; LTM narrativo con datos de la corrida correcta. Añadir una ruta de cierre supervisado separada de los pilotos congelados: hipótesis -> hechos -> contraste -> pregunta específica -> revisión; publicar solo afirmaciones verificadas como tales, límites explícitos y cobertura aparte. No imponer consulta indiscriminada a todos los motores en cada vuelta. Evaluar Seldon obligatorio y crítico, no inferir superioridad por disponibilidad. BRG-09 ya tiene actividad y dominancia separadas; conectar las comprobaciones de bajo nivel al contrato comparativo para errores reales de A/E.
+3. Laboratorio de modelos: generación cuantitativa/cualitativa, edición, unidades, validación, simulación, extremos y sensibilidad; revisión nueva por intervención; mantener base inmutable. Reutilizar evaluación upstream y pruebas del runtime ya realizadas.
+4. Representación, documentación, mentoría, archivos, búsqueda, medios; verificar engines de REST que no son herramientas de Merlin. Calibración y optimización según contratos reales del cliente. Integrar otros perfiles CLD/SFD.
+5. Recorrido de producto completo: construir -> validar -> simular -> comparar -> explicar -> revisar -> modificar -> volver a simular -> guardar -> reabrir. Registrar evidencia y nuevos contraejemplos en BRG; ninguna regresión previa se descarta. Cada familia necesita contrato real, prueba positiva, negativa y recibo; catálogo no equivale a soporte funcional. Activación comercial separada.
+
+## Frontera de este corte
+
+Inventario y nueva regla BRG, no incorporación funcional de todos los motores. Se preserva el release comercial anterior; ninguna admisión se reactiva. Los 25 nombres y 21 directorios provienen del árbol original, no de una estimación de soporte. Cada nueva fase debe actualizar el estado con evidencia reproducible y declarar explícitamente cualquier herramienta pendiente.

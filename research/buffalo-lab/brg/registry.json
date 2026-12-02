@@ -780,7 +780,52 @@
         }
       ],
       "profile": "deep"
+    },
+    {
+      "id": "BRG-13",
+      "version": 1,
+      "kind": "contract",
+      "origin": [
+        127
+      ],
+      "invariant": "Calculated facts preserve requested scope; exact issued identity is insufficient without observed planner delivery; contradicted claims cannot close the structured review.",
+      "scope": "Synthetic positive/negative controls invoking current facts V2 and structured review; scoped terminal contract only.",
+      "sources": [
+        "research/buffalo-lab/c1-parity/full-calculated-facts.mjs",
+        "infra/full-runtime/ltm-fidelity.mjs",
+        "agent/utilities/ToolResultFormatter.js",
+        "research/buffalo-lab/brg/full-analysis-probes.test.mjs"
+      ],
+      "oracles": [
+        "calculatedFacts",
+        "createStructuredReview"
+      ],
+      "positive_controls": [
+        "broad exact facts",
+        "partial coverage with explicit omissions",
+        "matching tool result delivered to planner",
+        "approved terminal"
+      ],
+      "negative_controls": [
+        "unavailable variable",
+        "issued but not delivered fact",
+        "contradiction",
+        "unverified extra terminal text"
+      ],
+      "gap": "Not free-prose review, scientific completeness, or runtime enforcement in the commercial optional-review profile. Historical A/E archive replay remains in Full CI.",
+      "integration": "executable",
+      "severity": "blocking",
+      "tests": [
+        {
+          "path": "research/buffalo-lab/brg/full-analysis-probes.test.mjs",
+          "names": [
+            "BRG-13 broad fact requests preserve exact scope and distinguish absent variables",
+            "BRG-13 calculated fact identity is not evidence of delivery",
+            "BRG-13 structured closure rejects extra claims and preserves contradictions"
+          ]
+        }
+      ]
     }
   ],
-  "catalog_version": 6
+  "catalog_version": 7
 }

@@ -155,3 +155,17 @@ test('Matched availability removes only Seldon tools and rejects an unavailable 
  assert.deepEqual(offered[0],definitions);
  assert.deepEqual(offered[1],offered[0].filter(t=>!SAVED_RUN_SELDON_TOOLS.includes(t.function.name)));
 });
+
+import {SENSITIVITY_CLIENT_TOOLS} from './sensitivity-tool-contract.mjs';
+test('sensitivity opt-in is scoped and cannot widen saved-run or comparison lanes',async()=>{
+ for(const options of [{},{sensitivityEnabled:true},{sensitivityEnabled:true,fullSavedRuns:true},{sensitivityEnabled:true,parityComparisonEnabled:true}]){
+  const names=[...SENSITIVITY_CLIENT_TOOLS,'client_unknown','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'grid'}],tools:names.map(tool)})});
+  const allowed=options.sensitivityEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?SENSITIVITY_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'grid',type:'function',function:{name:'client_run_sensitivity',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});

@@ -78,3 +78,37 @@ test('Archived alias A/E: six invalid arguments rejected before handler, two fal
  const r=await auditAliasRun(input,process.env.BUFFALO_ALIAS_LIVE_ZIP);
  assert.equal(r.rejected.length,6);assert.equal(r.valid_control.handler_invocations,1);assert.equal(r.lint.results.length,2);
 });
+
+
+import {auditV3} from './full-v3-archived-regression.mjs';
+import {claimEvidenceSufficiency} from './full-review-evidence.mjs';
+import {checkPairedComparisonClaim} from '../../../infra/full-runtime/ltm-fidelity.mjs';
+test('Claim sufficiency checks actor, exact variable and saved time coverage, not count alone',()=>{
+ const grid=[0,1,2], reference={samples:3,identities:[{run_id:'a'},{run_id:'b'}]};
+ const series={request_id:'r',kind:'series',run_ids:['a','b'],series:{baseline:{variables:['x'],time:grid,samples:3},intervention:{variables:['x'],time:grid,samples:3}}};
+ const c={review:{reference,saved_grid:grid},evidence:{merlin_delivered:[{...series,attempt_id:'slot:3'}],engines:[{attempt_id:'slot:2',delivered:[]}]}};
+ const claim={kind:'peak_to_peak_changed',variable:'x',start:0,end:2,changed:true};
+ const merlin={actor:'Merlin',id:'slot:4'};
+ assert.equal(claimEvidenceSufficiency(c,merlin,claim).status,'SUFFICIENT_DIRECT_EVIDENCE');
+ assert.equal(claimEvidenceSufficiency(c,{actor:'nested_engine',id:'slot:2'},claim).status,'DIRECT_EVIDENCE_NOT_ESTABLISHED');
+ assert.equal(claimEvidenceSufficiency(c,merlin,{...claim,variable:'y'}).status,'DIRECT_EVIDENCE_NOT_ESTABLISHED');
+ series.series.intervention.time=[0,1,3];
+ assert.equal(claimEvidenceSufficiency(c,merlin,claim).status,'DIRECT_EVIDENCE_NOT_ESTABLISHED');
+ assert.equal(claimEvidenceSufficiency(c,merlin,{...claim,end:1}).status,'SUFFICIENT_DIRECT_EVIDENCE');
+ assert.equal(claimEvidenceSufficiency(c,{actor:'Merlin',id:'slot:1'},claim).status,'DIRECT_EVIDENCE_NOT_ESTABLISHED');
+});
+test('V3 paired range does not confuse translated levels or a partial interval with amplitude change',()=>{
+ const ref={samples:3,trajectories:[{variable:'x',baseline:{min:{value:0,times:[0]},max:{value:2,times:[2]}},comparison:{min:{value:10,times:[0]},max:{value:12,times:[2]}}}]};
+ const claim={kind:'peak_to_peak_changed',variable:'x',start:0,end:2,changed:true};
+ assert.equal(checkPairedComparisonClaim(ref,claim,[0,1,2]).status,'contradicted');
+ assert.equal(checkPairedComparisonClaim(ref,{...claim,changed:false},[0,1,2]).status,'supported');
+ assert.equal(checkPairedComparisonClaim(ref,{...claim,end:1},[0,1,2]).status,'unverified');
+ assert.equal(checkPairedComparisonClaim(ref,{...claim,kind:'extrema_times_changed'},[0,1,2]).status,'contradicted');
+});
+test('V3 archived A/E sufficiency and factual claims, including preserved coalition shift', {skip:!input||!process.env.BUFFALO_V3_LIVE_ZIP},async()=>{
+ const r=await auditV3(input,process.env.BUFFALO_V3_LIVE_ZIP);
+ assert.equal(r.lint.results.length,11);assert.equal(r.lint.results.filter(x=>x.reference_verdict.status==='contradicted').length,8);
+ assert.equal(r.lint.results.filter(x=>x.reference_verdict.status==='supported').length,2);
+ assert.equal(r.lint.results.filter(x=>x.reference_verdict.status==='unverified').length,1);
+ assert.equal(r.live_provider_calls,0);assert.equal(r.new_simulations,0);
+});

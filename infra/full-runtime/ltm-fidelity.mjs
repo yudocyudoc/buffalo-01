@@ -115,3 +115,73 @@ export function checkPairedTrajectoryEquality(reference, variable, tolerance = 0
     max_abs_delta: d.max_abs, tolerance
   });
 }
+
+
+// Comparison of the independently validated native saved-grid reference.
+export function checkPairedComparisonClaim(reference, claim, grid) {
+  const {kind,variable,start,end,changed}=claim;
+  if (!Array.isArray(grid)||grid.length!==reference?.samples||!grid.length||
+      !grid.every((t,i)=>finite(t)&&(!i||grid[i-1]<t))) return unknown('invalid_reference_grid');
+  const whole=start===grid[0]&&end===grid.at(-1);
+  if (!finite(start)||!finite(end)||start>end||!grid.includes(start)||!grid.includes(end))
+    return unknown('invalid_saved_interval');
+  if (kind==='identical_trajectory') return whole?checkPairedTrajectoryEquality(reference,variable):unknown('interval_not_in_projection');
+  if (['peak_to_peak_changed','extrema_times_changed'].includes(kind)) {
+    if (!whole||typeof changed!=='boolean') return unknown('invalid_full_grid_change');
+    const row=reference.trajectories?.find(t=>t.variable===variable);
+    if(!row) return unknown('missing_variable');
+    const {baseline:a,comparison:b}=row;
+    if(kind==='peak_to_peak_changed'){
+      const x=a.max.value-a.min.value,y=b.max.value-b.min.value;
+      if(!finite(x)||!finite(y)||x<0||y<0) return unknown('invalid_range');
+      const tolerance=1e-10*Math.max(1,Math.abs(x),Math.abs(y));
+      const actual=Math.abs(y-x)>tolerance;
+      return result(actual===changed,{variable,start,end,baseline_range:x,comparison_range:y,tolerance,changed:actual});
+    }
+    const extrema=claim.extrema??['min','max'];
+    if(!Array.isArray(extrema)||!extrema.length||extrema.some(k=>!['min','max'].includes(k)))return unknown('invalid_extrema');
+    const valid=times=>Array.isArray(times)&&times.length>0&&times.every(t=>grid.includes(t));
+    if(extrema.some(k=>!valid(a[k]?.times)||!valid(b[k]?.times)))return unknown('invalid_extrema_times');
+    const observed=Object.fromEntries(extrema.map(k=>[k,{baseline:a[k].times,comparison:b[k].times}]));
+    const actual=extrema.some(k=>!sameMembers(a[k].times,b[k].times));
+    return result(actual===changed,{variable,start,end,extrema:observed,changed:actual,scope:'saved_global_extrema_not_general_phase'});
+  }
+  if (['structural_cycles_changed','normalization_groups_changed','normalization_method_changed'].includes(kind)){
+    if(!whole||typeof changed!=='boolean')return unknown('invalid_full_grid_change');
+    if(kind==='structural_cycles_changed'){
+      const c=reference.structural_cycles;
+      if(!c||!['shared','added','removed'].every(k=>Array.isArray(c[k])))return unknown('missing_structure');
+      return result((c.added.length+c.removed.length>0)===changed,{shared:c.shared.length,added:c.added,removed:c.removed});
+    }
+    if(kind==='normalization_groups_changed'){
+      if(!Array.isArray(reference.comparableGroups)||!Array.isArray(reference.unmatchedGroups))return unknown('missing_groups');
+      return result((reference.unmatchedGroups.length>0)===changed,{comparable_groups:reference.comparableGroups.length,unmatched_groups:reference.unmatchedGroups});
+    }
+    if(!Array.isArray(reference.normalization_rules)||reference.normalization_rules.length!==2||
+      reference.normalization_rules.some(r=>typeof r!=='string'||!r))return unknown('missing_normalization_rule');
+    return result((reference.normalization_rules[0]!==reference.normalization_rules[1])===changed,{rules:reference.normalization_rules});
+  }
+  if(kind==='dominance_changed'){
+    if(typeof changed!=='boolean'||!Array.isArray(reference.comparableGroups)||!reference.comparableGroups.length||
+      reference.unmatchedGroups?.length!==0)return unknown('incompatible_groups');
+    const samples=reference.comparableGroups.map(g=>({baseline_partition:g.baseline_partition,comparison_partition:g.comparison_partition,
+      changed_samples:g.dominance_changed_times.filter(t=>t>=start&&t<=end).length}));
+    return result(samples.some(g=>g.changed_samples>0)===changed,{start,end,groups:samples});
+  }
+  if(kind==='coalition_membership_shift'){
+    const {baseline_partition,comparison_partition,leaving,entering}=claim;
+    const gs=reference.comparableGroups?.filter(g=>g.baseline_partition===baseline_partition&&g.comparison_partition===comparison_partition)??[];
+    const g=gs[0];
+    if(gs.length!==1||typeof leaving!=='string'||typeof entering!=='string'||leaving===entering)return unknown('ambiguous_coalition_claim');
+    const ids=(side,cycles)=>cycles.map(c=>reference.activity.find(a=>JSON.stringify(a.cycle)===JSON.stringify(c))?.[side]?.id);
+    const periods=(side)=>g[side+'_periods'].filter(p=>p.start<=end&&p.end>=start).map(p=>({start:Math.max(start,p.start),end:Math.min(end,p.end),loops:ids(side,p.cycles)}));
+    const a=periods('baseline'),b=periods('comparison');
+    const covered=(ps,t)=>ps.find(p=>p.start<=t&&p.end>=t)?.loops;
+    const pairs=grid.filter(t=>t>=start&&t<=end).map(t=>[covered(a,t),covered(b,t)]);
+    if(!pairs.length||pairs.some(pair=>pair.some(ls=>!ls?.length||ls.some(id=>typeof id!=='string'))))return unknown('inactive_or_missing_coalition_samples');
+    const matches=pairs.every(([x,y])=>x.includes(leaving)&&!y.includes(leaving)&&!x.includes(entering)&&y.includes(entering));
+    const retained=[...new Set(pairs[0][0])].filter(id=>pairs.every(([x,y])=>x.includes(id)&&y.includes(id)));
+    return result(matches,{start,end,baseline:a,comparison:b,retained_members:retained,samples:pairs.length});
+  }
+  return unknown('interpretation_outside_contract');
+}

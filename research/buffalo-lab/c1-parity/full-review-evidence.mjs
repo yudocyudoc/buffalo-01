@@ -10,7 +10,7 @@ import {loadFullPilotInputs} from './pilot-permit-handoff.mjs';
 import {TARGETS} from './semantic-packets.mjs';
 import {sha} from './semantic-live-plan.mjs';
 import {savedRunClient} from './full-saved-runs.mjs';
-import {checkPairedTrajectoryEquality} from '../../../infra/full-runtime/ltm-fidelity.mjs';
+import {checkPairedComparisonClaim} from '../../../infra/full-runtime/ltm-fidelity.mjs';
 
 function parseJson(text){
  if(typeof text!=='string')return null;
@@ -34,7 +34,7 @@ function observedEvidence(session,attempts,client){
   if(entry.run_bindings!==undefined)assert.deepEqual(entry.run_bindings,bindings,'REVIEW_EVIDENCE_RUN_BINDINGS');
   if(fact.kind==='series'&&Object.values(payload).every(s=>Object.keys(s).length===1))continue;
   const series = fact.kind==='series' ? Object.fromEntries(Object.entries(payload).map(([id,data])=>[
-   id,{variables:Object.keys(data).filter(k=>k!=='time').map(k=>k.toLowerCase().replace(/\s+/g,'_')),samples:data.time.length}
+   id,{variables:Object.keys(data).filter(k=>k!=='time'&&Array.isArray(data[k])&&data[k].length===data.time.length&&data[k].every(Number.isFinite)).map(k=>k.toLowerCase().replace(/\s+/g,'_')),samples:data.time.length,time:[...data.time]}
   ])) : undefined;
   received.push({...fact,payload,run_ids:bindings.map(b=>b.native_run_id),...(series?{series}: {})});
  }
@@ -63,25 +63,47 @@ function observedEvidence(session,attempts,client){
  return {client_delivered:received.map(({payload,...fact})=>fact),client_failed:failed,merlin_delivered:merlin,engines};
 }
 
+// Direct, exact archived deliveries only; indirect summaries are not raw data.
+export function claimEvidenceSufficiency(caseReview,output,claim){
+ const {kind,variable,start,end}=claim,reference=caseReview.review.reference;
+ const grid=caseReview.review.saved_grid;
+ const valid=Array.isArray(grid)&&grid.length===reference.samples&&grid.includes(start)&&grid.includes(end)&&start<=end;
+ const evidence=caseReview.evidence;
+ const deliveries=output.actor==='Merlin' ? (evidence?.merlin_delivered??[]).filter(d=>d.attempt_id===output.id||Number(d.attempt_id?.split(':').at(-1))<Number(output.id.split(':').at(-1))) :
+  (evidence?.engines??[]).filter(e=>e.attempt_id===output.id).flatMap(e=>e.delivered);
+ const ids=reference.identities.map(i=>i.run_id);
+ const required=grid?.filter(t=>t>=start&&t<=end)??[];
+ const series=['identical_trajectory','peak_to_peak_changed','extrema_times_changed'].includes(kind);
+ const feedback=['dominance_changed','structural_cycles_changed','normalization_groups_changed','normalization_method_changed','coalition_membership_shift'].includes(kind);
+ const relevant=deliveries.filter(d=>d.kind===(series?'series':'feedback'));
+ let covered=false;
+ if(valid&&series&&typeof variable==='string'){
+  covered=relevant.some(d=>d.run_ids?.length===2&&ids.every(id=>d.run_ids.includes(id))&&
+   Object.values(d.series??{}).length===2&&Object.values(d.series).every(v=>v.variables.includes(variable)&&required.every(t=>v.time?.includes(t))));
+ }else if(valid&&feedback){
+  covered=relevant.some(d=>ids.every(id=>d.run_ids.includes(id)));
+ }
+ return {status:covered?'SUFFICIENT_DIRECT_EVIDENCE':'DIRECT_EVIDENCE_NOT_ESTABLISHED',
+  required_kind:series?'series':feedback?'feedback':'unsupported',variable:variable??null,interval:{start,end},required_samples:required.length,
+  matched_request_ids:relevant.map(d=>d.request_id),basis:'EXACT_ARCHIVED_PAYLOAD_MATCHES_NOT_COMPREHENSION'};
+}
+
 // Explicit reviewer projection, not an automatic natural-language classifier.
 export function lintTrajectoryAnnotation(caseReview,annotation){
  const {output_id,start,end,quote,variable}=annotation;
  const output=caseReview.review.outputs.find(o=>o.id===output_id);
  assert(output&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>start&&end<=output.text.length,'REVIEW_ANNOTATION_SPAN');
  assert.equal(output.text.slice(start,end),quote,'REVIEW_ANNOTATION_QUOTE');
- assert.equal(annotation.kind,'identical_trajectory','REVIEW_ANNOTATION_KIND');
- const evidence=caseReview.evidence;
- const deliveries=output.actor==='Merlin' ? (evidence?.merlin_delivered??[]) :
-  (evidence?.engines??[]).filter(e=>e.attempt_id===output.id).flatMap(e=>e.delivered);
- // A pair must be observed in the exact evidence sent to this actor, not merely in the client cache.
- const reference=caseReview.review.reference;
- const ids=reference.identities.map(i=>i.run_id);
- const delivered=deliveries.filter(d=>d.kind==='series');
- const observed=delivered.some(d=>ids.every(id=>d.run_ids.includes(id))&&
-  Object.values(d.series??{}).length===2&&Object.values(d.series).every(s=>s.variables.includes(variable)&&s.samples===reference.samples));
- return {output_id,output_sha256:output.output_sha256,start,end,quote,kind:annotation.kind,variable,
-  execution_evidence:observed?'FULL_GRID_PAIR_DELIVERED':'FULL_GRID_PAIR_NOT_ESTABLISHED',
-  reference_verdict:checkPairedTrajectoryEquality(reference,variable)};
+ const reference=caseReview.review.reference,grid=caseReview.review.saved_grid;
+ const claim={...annotation,start:annotation.interval?.start??grid[0],end:annotation.interval?.end??grid.at(-1)};
+ const sufficiency=claimEvidenceSufficiency(caseReview,output,claim);
+ const proposition=checkPairedComparisonClaim(reference,claim,grid);
+ const reference_verdict=annotation.modality==='tentative'?{status:'unverified',reason:'tentative_not_categorical',proposition}:proposition;
+ const execution_evidence=sufficiency.required_kind==='series'?
+  (sufficiency.status==='SUFFICIENT_DIRECT_EVIDENCE'?'FULL_GRID_PAIR_DELIVERED':'FULL_GRID_PAIR_NOT_ESTABLISHED'):
+  sufficiency.status;
+ return {output_id,actor:output.actor,output_sha256:output.output_sha256,start,end,quote,kind:annotation.kind,...(variable?{variable}:{}),
+  modality:annotation.modality??'asserted',execution_evidence,sufficiency,reference_verdict};
 }
 
 // Create a post-run review packet. Evidence delivery is verified independently
@@ -118,7 +140,7 @@ export function prepareFullReview(report,ledger,cases){
    }
    const evidence=session?observedEvidence(session,attempts,savedRunClient(prepared.selected,ledger.run_identity)):null;
    return {caseId:row.caseId,session_status:session?.status??'NOT_EXECUTED',evidence,
-    review:{question:ledger.question,reference:prepared.reference,targets:[...TARGETS],outputs}};
+    review:{question:ledger.question,reference:{...prepared.reference,normalization_rules:prepared.feedbacks.map(f=>f.normalization)},saved_grid:[...prepared.selected[0].run.series.time],targets:[...TARGETS],outputs}};
   })};
 }
 
@@ -127,11 +149,14 @@ export function lintFullReview(packet,annotations){
  assert(Array.isArray(annotations)&&annotations.length,'REVIEW_ANNOTATIONS_REQUIRED');
  assert(packet.origin!=='controlled_fixture','CONTROLLED_OUTPUT_NOT_SEMANTIC_EVIDENCE');
  const seen=new Set();
- return {contract:'BUFFALO_FULL_FACTUAL_LINT_V1',scope:'ANNOTATED_CLAIMS_ONLY',results:annotations.map(a=>{
+ const results=annotations.map(a=>{
   const c=packet.cases.find(c=>c.caseId===a.caseId);assert(c,'REVIEW_UNKNOWN_CASE');
-  const key=JSON.stringify([a.caseId,a.output_id,a.start,a.end,a.variable]);assert(!seen.has(key),'REVIEW_DUPLICATE_ANNOTATION');seen.add(key);
+  const key=JSON.stringify([a.caseId,a.output_id,a.start,a.end,a.kind,a.variable,a.interval,a.extrema,a.baseline_partition,a.comparison_partition,a.leaving,a.entering]);assert(!seen.has(key),'REVIEW_DUPLICATE_ANNOTATION');seen.add(key);
   return {caseId:a.caseId,...lintTrajectoryAnnotation(c,a)};
- })};
+ });
+ return {contract:'BUFFALO_FULL_FACTUAL_LINT_V1',scope:'ANNOTATED_CLAIMS_ONLY',results,
+  acceptance:{status:results.some(r=>r.reference_verdict.status!=='supported'||r.sufficiency.status!=='SUFFICIENT_DIRECT_EVIDENCE')?'REVIEW_REQUIRED':'ANNOTATED_CLAIMS_ONLY_NO_BLOCKER',complete_analysis_certified:false,
+   action:'Agent may obtain relevant evidence or explicitly limit the claim; no prescribed tool order.'}};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

@@ -313,11 +313,18 @@ import {FACT_CLIENT_TOOLS_V2} from './full-calculated-facts.mjs';
 import {loadFullPilotInputs as loadFactInputs} from './pilot-permit-handoff.mjs';
 test('All seven archived fact requests return exact scoped facts or explicit diagnostics', {skip:!archive},async()=>{
  const {cases}=await loadFactInputs(archive,{comparisonArm:'full'});
+ const archivedZip=process.env.BUFFALO_FACT_FAILURE_ZIP;
+ assert(archivedZip,'FACT_FAILURE_ARCHIVE_REQUIRED');
+ const archiveBytes=readFactArchive(archivedZip);
+ assert.equal(hashFactArchive('sha256').update(archiveBytes).digest('hex'),'c2dde76edd313a920baaab94568d114613cf9cc1c23e460550f461fa7fe415b0');
+ const failed=JSON.parse(unzipFactArchive('unzip',['-p',archivedZip,'bound-pilot-report.json'],{maxBuffer:32*1024*1024}));
  const sections=['trajectories','structure','activity','relative_scores','dominance','normalization'];
  const requests=[
  ['A',undefined,'COMPLETE_REQUESTED_SCOPE',3],['A',['*'],'COMPLETE_REQUESTED_SCOPE',3],
  ['A',['Population','Resources','Consumption'],'PARTIAL',0],['A',['Inventory','Workers','demand'],'PARTIAL',2],
  ['E',[],'COMPLETE_REQUESTED_SCOPE',3],['E',['*'],'COMPLETE_REQUESTED_SCOPE',3],['E',['Deer Population','Predator Population','Food'],'PARTIAL',2]];
+ const archivedRequests=failed.sessions.flatMap(s=>s.requests.filter(r=>r.request.toolName==='get_saved_comparison_facts').map(r=>[s.caseId,r.request.arguments]));
+ assert.deepEqual(archivedRequests,requests.map(([caseId,variables])=>[caseId,{sections,...(variables===undefined?{}:{variables})}]));
  for(const [caseId,variables,status,n] of requests){
   const args={sections,...(variables===undefined?{}:{variables})};
   assert.throws(()=>calculatedFacts(cases[caseId],args));
@@ -340,3 +347,7 @@ test('All seven archived fact requests return exact scoped facts or explicit dia
  assert.notEqual(prior.plan_sha256,next.plan_sha256);
  assert.throws(()=>assertAliasLivePayload({phase:prior.phase,plan_sha256:prior.plan_sha256,max_calls:16,budget_nano_usd:449152000}),/HISTORICAL_COMPARISON_ADMISSION/);
 });
+
+import {readFileSync as readFactArchive} from 'node:fs';
+import {createHash as hashFactArchive} from 'node:crypto';
+import {execFileSync as unzipFactArchive} from 'node:child_process';

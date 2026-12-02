@@ -62,8 +62,8 @@ function calculatedFactsV2(prepared,args){
  const all=requested.length===0||(requested.length===1&&requested[0]==='*');
  if(requested.includes('*')&&!all)return v2Diagnostic('AMBIGUOUS_WILDCARD',available);
  if(!wantsTrajectory&&requested.length)return v2Diagnostic('VARIABLES_REQUIRE_TRAJECTORIES',available);
- const knownModelNames=(prepared.names??[]).map(normalizeName);
- const unmatched=wantsTrajectory&&!all?requested.filter(v=>!available.includes(normalizeName(v))).map(v=>({requested:v,reason:knownModelNames.includes(normalizeName(v))?'NOT_IN_SELECTED_REFERENCE':'UNKNOWN_VARIABLE'})):[];
+ const knownModelNames=new Set(prepared.selected.flatMap(run=>(run.model?.variables??[]).map(v=>v.name).filter(n=>Array.isArray(run.run.series[normalizeName(n)])).map(normalizeName)));
+ const unmatched=wantsTrajectory&&!all?requested.filter(v=>!available.includes(normalizeName(v))).map(v=>({requested:v,reason:knownModelNames.has(normalizeName(v))?'NOT_IN_SELECTED_REFERENCE':'UNKNOWN_VARIABLE'})):[];
  const variables=wantsTrajectory?(all?[...available]:[...new Set(requested.map(normalizeName).filter(v=>available.includes(v)))]):[];
  const selectedSections=args.sections.filter(k=>k!=='trajectories'||variables.length);
  if(!selectedSections.length)return v2Diagnostic('NO_REQUESTED_TRAJECTORIES_AVAILABLE',available,{unreturned_variables:unmatched});

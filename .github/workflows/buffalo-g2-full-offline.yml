@@ -27,13 +27,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/full-input" "$RUNNER_TEMP/full-report"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15275418147/zip" > "$RUNNER_TEMP/full-input/families.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15572356238/zip" > "$RUNNER_TEMP/full-input/fact-failure.zip"
           npm ci --ignore-scripts --no-audit --no-fund
           npm install --prefix "$RUNNER_TEMP/full-tools" --no-audit --no-fund miniflare@5.20261119.0-beta esbuild@0.28.2
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends bubblewrap
       - name: Verify the protocol, signed admission and durable custody
         run: |
-          BUFFALO_FULL_TEST_ARCHIVE_DIR="$RUNNER_TEMP/full-input" node --import ./research/buffalo-lab/c1/offline-guard.mjs --test research/buffalo-lab/c1-parity/full-pilot.test.mjs infra/full-runtime/gateway.test.mjs infra/full-runtime/session-terminal.test.mjs
+          BUFFALO_FULL_TEST_ARCHIVE_DIR="$RUNNER_TEMP/full-input" BUFFALO_FACT_FAILURE_ZIP="$RUNNER_TEMP/full-input/fact-failure.zip" node --import ./research/buffalo-lab/c1/offline-guard.mjs --test research/buffalo-lab/c1-parity/full-pilot.test.mjs infra/full-runtime/gateway.test.mjs infra/full-runtime/session-terminal.test.mjs
       - name: Exercise original SD-AI Full WebSocket with a controlled provider
         run: |
           set -euo pipefail

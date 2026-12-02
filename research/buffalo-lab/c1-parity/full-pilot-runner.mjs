@@ -30,12 +30,12 @@ export function summarizeFullExecution(ledger,sessions,snapshot){
    gateway_receipts:observed?.gateway_receipts.length??0,reconciled_attempts:count(snapshot.reconciled_attempts,r=>ids.has(r.attempt_id)),
    tools_requested_in_accepted_turns:requested,tools_completed:events.length,tool_errors:count(events,e=>e.isError===true),
    client_requests:requests.length,client_errors:count(requests,r=>r.is_error===true),
-   fact_requests:count(requests,r=>r.request?.toolName==='get_saved_comparison_facts'),fact_request_rejections:count(requests,r=>r.fact_outcome==='REQUEST_REJECTED'),fact_partial_deliveries:count(requests,r=>r.fact_outcome==='PARTIAL'),fact_successful_responses:count(requests,r=>r.fact_outcome==='COMPLETE_REQUESTED_SCOPE'||r.fact_outcome==='PARTIAL'),
+   fact_requests:count(requests,r=>r.request?.toolName==='get_saved_comparison_facts'),fact_request_rejections:count(requests,r=>r.fact_outcome==='REQUEST_REJECTED'),fact_partial_deliveries:count(requests,r=>r.fact_outcome==='PARTIAL'),fact_successful_responses:count(requests,r=>r.fact_outcome==='COMPLETE_REQUESTED_SCOPE'||r.fact_outcome==='PARTIAL'),fact_unclassified_requests:count(requests,r=>r.request?.toolName==='get_saved_comparison_facts'&&!r.fact_outcome),
    preflight_rejections:count(snapshot.preflight_rejections,r=>r.slot===row.id),
    reserved_nano_usd:attempts.reduce((n,a)=>n+a.reserved,0),
    charged_or_held_nano_usd:attempts.reduce((n,a)=>n+(a.charged??a.reserved),0)};
  });
- const keys=['reservations','planner_reservations','engine_reservations','transport_receipts','gateway_receipts','reconciled_attempts','tools_requested_in_accepted_turns','tools_completed','tool_errors','client_requests','client_errors','fact_requests','fact_request_rejections','fact_partial_deliveries','fact_successful_responses','preflight_rejections','reserved_nano_usd','charged_or_held_nano_usd'];
+ const keys=['reservations','planner_reservations','engine_reservations','transport_receipts','gateway_receipts','reconciled_attempts','tools_requested_in_accepted_turns','tools_completed','tool_errors','client_requests','client_errors','fact_requests','fact_request_rejections','fact_partial_deliveries','fact_successful_responses','fact_unclassified_requests','preflight_rejections','reserved_nano_usd','charged_or_held_nano_usd'];
  return {contract:'BUFFALO_FULL_EXECUTION_ACCOUNTING_V1',basis:'BROKER_RESERVATIONS_AND_OBSERVED_WS_EVENTS',
   billing_basis:'PUBLISHED_RATE_ESTIMATE_NOT_INVOICE',
   live_provider_calls:snapshot.quote_broker.live_transport==='LIVE'?null:0,

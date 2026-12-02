@@ -272,7 +272,7 @@ test('Structured facts are not available to the historical live tool ceiling',()
 });
 test('Structured review refuses premature close and a fabricated fact reference',()=>{
  const prepared={caseId:'X',evidence_sha256:'a'.repeat(64),selected:[{run:{series:{time:[0,1,2]}}}],feedbacks:[{normalization:'n'},{normalization:'n'}],
- reference:{samples:3,identities:[{run_id:'a'},{run_id:'b'}],trajectories:[{variable:'x',delta:{min:{value:10},max:{value:10}}}]}};
+ reference:{samples:3,time_units:'day',identities:[{run_id:'a'},{run_id:'b'}],trajectories:[{variable:'x',delta:{min:{value:10},max:{value:10}}}]}};
  const r=createStructuredReview(prepared);
  assert.throws(()=>r.assertTerminal('invented prose'),/FULL_STRUCTURED_TERMINAL_NOT_APPROVED/);
  const p=calculatedFacts(prepared,{sections:['trajectories'],variables:['x']});

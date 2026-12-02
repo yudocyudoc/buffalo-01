@@ -33,6 +33,7 @@ import {exerciseSensitivityTools,reopenSensitivityTools} from './test-sensitivit
 import {exerciseCalibrationPersistence,reopenCalibrationPersistence} from './test-calibration-persistence.mjs';
 import {exerciseCalibrationTools,reopenCalibrationTools} from './test-calibration-tools.mjs';
 import {exerciseCalibrationOptimization} from './test-calibration-optimization.mjs';
+import {exerciseOptimizationPersistence,reopenOptimizationPersistence} from './test-optimization-persistence.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
 import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
@@ -497,7 +498,10 @@ try{
     assert.equal((await request('/project/inference/22')).status,404);
     await stop();await mf.dispose();mf=new Miniflare(labOptions);await mf.ready;
     await reopenCalibrationTools(request,dynamicCalibration);
-    await exerciseCalibrationOptimization(request,calibrated);
+    const optimized=await exerciseCalibrationOptimization(request,calibrated);
+    const savedOptimization=await exerciseOptimizationPersistence(request,other,optimized);
+    await mf.dispose();mf=new Miniflare(labOptions);await mf.ready;
+    await reopenOptimizationPersistence(request,other,savedOptimization);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.

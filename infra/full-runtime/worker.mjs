@@ -7,6 +7,7 @@ import {projectModel} from './project.mjs';
 import {projectRuns} from './project-runs.mjs';
 import {projectSensitivity} from './project-sensitivity.mjs';
 import {projectCalibration} from './project-calibration.mjs';
+import {projectOptimization} from './project-optimization.mjs';
 import {projectNativeLtm} from './native-ltm.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
 import {projectConversations} from './project-conversations.mjs';
@@ -115,6 +116,8 @@ export class ProjectRuntime extends DurableObject {
     const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);
     if(calibration)return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null);
     if(url.pathname.startsWith('/project/calibration'))return deny();
+    if(url.pathname==='/project/optimization')return projectOptimization(request,this.ctx.storage);
+    if(url.pathname.startsWith('/project/optimization/'))return projectOptimization(request,this.ctx.storage,url.pathname.slice('/project/optimization/'.length));
     if(url.pathname==='/project/sensitivity')return projectSensitivity(request,this.ctx.storage);
     if(url.pathname.startsWith('/project/sensitivity/'))return projectSensitivity(request,this.ctx.storage,url.pathname.slice('/project/sensitivity/'.length));
     if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage);

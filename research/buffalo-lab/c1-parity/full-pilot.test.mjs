@@ -17,7 +17,9 @@ import {savedRunClient,validateFullPlanner,verifyFullPlannerHistory} from './ful
 import {POLICY} from './semantic-live-plan.mjs';
 import {ARCHIVED_INVALID_BASELINE_ID,exerciseFullPilotFixture} from './full-pilot-fixture.mjs';
 import {runFullPilot,summarizeFullExecution} from './full-pilot-runner.mjs';
-import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES,FULL_SAVED_RUN_ALIASES,validateAnalysisRunAliases} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
+import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES,FULL_SAVED_RUN_ALIASES,validateAnalysisRunAliases,invokeFullAnalysisTool} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
+import {createDiscussModelAcrossRunsTool} from '../../../agent/tools/builtin/discussModelAcrossRuns.js';
+import {createDiscussModelWithSeldonTool} from '../../../agent/tools/builtin/discussModelWithSeldon.js';
 
 const model=POLICY.model;
 const feedbackCall={id:'feedback',type:'function',function:{name:'get_feedback_information',arguments:'{"runIds":["A"]}'}};
@@ -223,9 +225,11 @@ test('Archived A/E through Full host, controlled original gateways and durable b
       });
       if(name==='read_file')data={content:JSON.stringify(behavior)};
       if(name.startsWith('discuss_model_')){
-       try{validateAnalysisRunAliases({context:scenario.capabilities.context},args.parameters?.runIds,args.runName);}
-       catch(error){assert.equal(error.message,FULL_ALIAS_ERROR);isError=true;data=error.message;}
-       if(!isError)data=await runEngine(JSON.stringify({feedback,behavior}));
+       const declaration=(name==='discuss_model_across_runs'?createDiscussModelAcrossRunsTool:createDiscussModelWithSeldonTool)(null,null,null,null);
+       const result=await invokeFullAnalysisTool({context:scenario.capabilities.context},name,{
+        ...declaration,handler:async input=>({isError:false,content:[{type:'text',text:await runEngine(JSON.stringify({prompt:input.prompt,feedback,behavior}))}]})
+       },args);
+       isError=result.isError;data=result.content[0].text;
       }
       const content=typeof data==='string'?data:JSON.stringify(data);
       trace.push({event:'tool_call_notification',callId:call.id,name},{event:'tool_call_completed',callId:call.id,name,isError});
@@ -237,14 +241,14 @@ test('Archived A/E through Full host, controlled original gateways and durable b
   });
   assert.equal(report.live_provider_calls,0);
   assert.deepEqual(report.ledger.session_seals.map(s=>s.status),['VERIFIED','VERIFIED']);
-  assert.equal(report.ledger.reconciled_attempts.length,14);
-  assert.equal(report.accounting.totals.planner_reservations,12);
+  assert.equal(report.ledger.reconciled_attempts.length,15);
+  assert.equal(report.accounting.totals.planner_reservations,13);
   assert.equal(report.accounting.totals.engine_reservations,2);
-  assert.equal(report.accounting.totals.tools_requested_in_accepted_turns,12);
-  assert.equal(report.accounting.totals.tools_completed,12);
-  assert.equal(report.accounting.totals.tool_errors,2);
+  assert.equal(report.accounting.totals.tools_requested_in_accepted_turns,13);
+  assert.equal(report.accounting.totals.tools_completed,13);
+  assert.equal(report.accounting.totals.tool_errors,3);
   assert.equal(report.accounting.totals.client_requests,7);
-  assert.equal(report.accounting.totals.reconciled_attempts,14);
+  assert.equal(report.accounting.totals.reconciled_attempts,15);
   assert.deepEqual(report.accounting.cases.map(c=>c.status),['VERIFIED','VERIFIED']);
   assert.deepEqual(report.sessions.map(s=>s.output_text),['Controlled terminal output A.','Controlled terminal output E.']);
  }finally{rmSync(out,{recursive:true,force:true});}

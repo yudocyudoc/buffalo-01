@@ -12,7 +12,7 @@ import {PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
 import {QUOTE,quotedReserve,endpoint} from './commercial-contract.mjs';
 import {permitBytes,verifyLivePermit,claimIdentity} from './quote-rehearsal-broker.mjs';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
-import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,fullPilotLedgerForHash,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,fullRecoveryPilotLedger,fullPilotLedgerForHash,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(s);
 export function publicFingerprint(pem){
@@ -34,8 +34,8 @@ export async function loadPilotInputs(root){
  }
  return {ledger,templates,cases,families};
 }
-export async function loadFullPilotInputs(root,{aliases=false}={}){
- const ledger=aliases?fullAliasPilotLedger():fullPilotLedger();
+export async function loadFullPilotInputs(root,{aliases=false,recovery=false}={}){
+ const ledger=recovery?fullRecoveryPilotLedger():aliases?fullAliasPilotLedger():fullPilotLedger();
  const families=readZip(root,'families.zip',SOURCE.archive_sha256,'c1-parity-families-false-false-false-false-false-false-false-true.json');
  const cases={};
  for(const row of ledger.rows){
@@ -60,7 +60,7 @@ export function makeUnsignedProposal({templates,expectedHead,accountId,runId,sig
  assert(Number.isSafeInteger(maxCalls)&&maxCalls>=1&&maxCalls<=POLICY.pilot_max_calls,'HANDOFF_CALL_CAP');
  assert(Number.isSafeInteger(budgetNano)&&budgetNano>0,'HANDOFF_BUDGET_REQUIRED');
  assert(Number.isSafeInteger(notBeforeMs)&&Number.isSafeInteger(expiresMs)&&expiresMs>notBeforeMs&&expiresMs-notBeforeMs<=3600000,'HANDOFF_WINDOW');
- const full=[FULL_PHASE,FULL_ALIAS_PHASE].includes(phase);
+ const full=[FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE].includes(phase);
  if(full){
   verifyFullPilotLedger(templates);
   assert.equal(templates.phase,phase,'FULL_HANDOFF_PHASE_MISMATCH');
@@ -104,14 +104,14 @@ export function signApprovedProposal(proposal,privatePem,expectedSigner,expected
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [cmd,...a]=process.argv.slice(2);const read=f=>JSON.parse(readFileSync(f,'utf8'));const write=(f,v)=>writeFileSync(f,JSON.stringify(v,null,2)+'\n',{flag:'wx',mode:0o600});
- if(cmd==='describe-full'||cmd==='describe-full-aliases'){
+ if(['describe-full','describe-full-aliases','describe-full-recovery'].includes(cmd)){
   assert.equal(a.length,2,'describe-full INPUT_DIR OUTPUT_JSON');
-  const {ledger,templates}=await loadFullPilotInputs(a[0],{aliases:cmd==='describe-full-aliases'});
+  const {ledger,templates}=await loadFullPilotInputs(a[0],{aliases:cmd==='describe-full-aliases',recovery:cmd==='describe-full-recovery'});
   write(a[1],{contract:'BUFFALO_FULL_PILOT_DESCRIPTION_V1',ledger,template_sha256:sha(templates),quote_sha256:sha(QUOTE),quote:fullPilotQuote(),authorization:false,activation_enabled:LIVE_ACTIVATION_ENABLED});
- }else if(cmd==='prepare-full'||cmd==='prepare-full-aliases'){
+ }else if(['prepare-full','prepare-full-aliases','prepare-full-recovery'].includes(cmd)){
   assert.equal(a.length,3,'prepare-full INPUT_DIR OPERATOR_CONFIG_JSON OUTPUT_JSON');
-  const {templates}=await loadFullPilotInputs(a[0],{aliases:cmd==='prepare-full-aliases'}),config=read(a[1]);
-  write(a[2],makeUnsignedProposal({...config,templates,phase:cmd==='prepare-full-aliases'?FULL_ALIAS_PHASE:FULL_PHASE,runId:config.runId??randomBytes(16).toString('hex')}));
+  const {templates}=await loadFullPilotInputs(a[0],{aliases:cmd==='prepare-full-aliases',recovery:cmd==='prepare-full-recovery'}),config=read(a[1]);
+  write(a[2],makeUnsignedProposal({...config,templates,phase:templates.phase,runId:config.runId??randomBytes(16).toString('hex')}));
  }else if(cmd==='describe'){
   assert.equal(a.length,2,'describe INPUT_DIR OUTPUT_JSON');
   const {templates}=await loadPilotInputs(a[0]);

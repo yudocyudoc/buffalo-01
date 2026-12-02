@@ -43,7 +43,7 @@ export function nativeWire(body,requestHash){
 export async function verifyNativeFullAdmission(c,proposal,envelope,publicKey,now=Date.now()){
  assert.equal(c.accountId,ACCOUNT);
  assertAliasLivePayload(proposal.payload);
- const {templates}=await loadFullPilotInputs(c.input,{aliases:true});
+ const {templates}=await loadFullPilotInputs(c.input,{recovery:true});
  const permit=verifySignedHandoff(proposal,envelope,{expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:publicKey},now);
  assert.equal(proposal.canonical_sha256,c.expectedCanonicalSha256);assert.equal(proposal.signer_sha256,c.signerSha256);
  return permit;

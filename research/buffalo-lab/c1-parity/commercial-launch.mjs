@@ -99,7 +99,7 @@ export async function prepareCommercialLaunch(dir){
  const mounts=inspectHostMounts([c.repoRoot,c.tools,c.venv,c.input,process.execPath,join(c.venv,'bin','python')]);
  const runtime=await measureRuntime(c.repoRoot,c.expectedHead,c.tools,c.venv);
  assert(sha(runtime)===c.expectedRuntimeSha256,'COMMERCIAL_RUNTIME_PIN_MISMATCH');
- const {ledger,templates,cases}=await loadFullPilotInputs(c.input,{aliases:true});
+ const {ledger,templates,cases}=await loadFullPilotInputs(c.input,{recovery:true});
  const proposal=json(protectedRead(dir,'proposal.json')),envelope=json(protectedRead(dir,'permit.json'));
  assertAliasLivePayload(proposal.payload);
  assert(proposal.canonical_sha256===c.expectedCanonicalSha256&&proposal.signer_sha256===c.signerSha256,'COMMERCIAL_APPROVAL_PIN');

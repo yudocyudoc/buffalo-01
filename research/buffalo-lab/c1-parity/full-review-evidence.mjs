@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {toolResultToText} from '../../../agent/utilities/ToolResultFormatter.js';
-import {verifyFullPilotLedger,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
+import {verifyFullPilotLedger,fullPilotLedgerForHash,FULL_RECOVERY_PHASE} from './full-pilot-plan.mjs';
 import {loadFullPilotInputs} from './pilot-permit-handoff.mjs';
 import {TARGETS} from './semantic-packets.mjs';
 import {sha} from './semantic-live-plan.mjs';
@@ -139,7 +139,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const report=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const ledger=fullPilotLedgerForHash(report.ledger.quote_broker.permit.payload.plan_sha256);
  assert(ledger,'REVIEW_FULL_PLAN');
- const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity});
+ const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity,recovery:ledger.phase===FULL_RECOVERY_PHASE});
  const packet=prepareFullReview(report,ledger,cases);
  if(process.argv[5]){
   packet.factual_lint=lintFullReview(packet,JSON.parse(readFileSync(process.argv[5],'utf8')));

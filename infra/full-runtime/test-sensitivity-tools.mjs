@@ -106,4 +106,5 @@ export async function reopenSensitivityTools(request,state){
  assert.deepEqual(lab.identity(),{revision:report.base.revision,model_sha256:report.base.model_sha256});
  console.log('BUFFALO_B1_CALIBRATION_PAYOFF_CONTROL '+JSON.stringify({analysis_id:report.analysis_id,dataset_sha256:evaluated.dataset_sha256,payoff_sha256:evaluated.payoff_sha256,method:definition.method,source:'synthetic_control',scores:evaluated.evaluations.map(r=>({parameter:r.parameter_value,score:r.score})),best:evaluated.best_evaluated,commercial_calls:0}));
  console.log('BUFFALO_B1_MERLIN_DYNAMIC_SENSITIVITY_REOPENED '+JSON.stringify({analysis_id:state.report.analysis_id,revision:state.report.base.revision,scenarios:state.report.runs.length,provider:'controlled',commercial_calls:0}));
+ return {report,raw,definition,evaluated};
 }

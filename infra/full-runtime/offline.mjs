@@ -30,6 +30,7 @@ import {seedNarrativeRuns, exerciseRunNarratives} from './test-run-narrative.mjs
 import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
 import {exerciseModelLab,reopenModelLab,reopenSensitivityReport} from './test-model-lab.mjs';
 import {exerciseSensitivityTools,reopenSensitivityTools} from './test-sensitivity-tools.mjs';
+import {exerciseCalibrationPersistence,reopenCalibrationPersistence} from './test-calibration-persistence.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
 import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
@@ -484,7 +485,10 @@ try{
     assert.equal((await request('/project/inference/14')).status,200);
     assert.equal((await request('/project/inference/15')).status,404);
     await stop();await mf.dispose();mf=new Miniflare(labOptions);await mf.ready;
-    await reopenSensitivityTools(request,dynamic);
+    const calibration=await reopenSensitivityTools(request,dynamic);
+    const calibrated=await exerciseCalibrationPersistence(request,other,calibration);
+    await mf.dispose();mf=new Miniflare(labOptions);await mf.ready;
+    await reopenCalibrationPersistence(request,other,calibrated);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.

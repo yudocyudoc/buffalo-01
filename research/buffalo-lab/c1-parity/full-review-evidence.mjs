@@ -100,7 +100,7 @@ export function lintTrajectoryAnnotation(caseReview,annotation){
  const proposition=checkPairedComparisonClaim(reference,claim,grid);
  const reference_verdict=annotation.modality==='tentative'?{status:'unverified',reason:'tentative_not_categorical',proposition}:proposition;
  const execution_evidence=sufficiency.required_kind==='series'?
-  (sufficiency.status==='SUFFICIENT_DIRECT_EVIDENCE'?'FULL_GRID_PAIR_DELIVERED':'FULL_GRID_PAIR_NOT_ESTABLISHED'):
+  (sufficiency.status==='SUFFICIENT_DIRECT_EVIDENCE'?(claim.start===grid[0]&&claim.end===grid.at(-1)?'FULL_GRID_PAIR_DELIVERED':'REQUESTED_INTERVAL_PAIR_DELIVERED'):(claim.start===grid[0]&&claim.end===grid.at(-1)?'FULL_GRID_PAIR_NOT_ESTABLISHED':'REQUESTED_INTERVAL_PAIR_NOT_ESTABLISHED')):
   sufficiency.status;
  return {output_id,actor:output.actor,output_sha256:output.output_sha256,start,end,quote,kind:annotation.kind,...(variable?{variable}:{}),
   modality:annotation.modality??'asserted',execution_evidence,sufficiency,reference_verdict};

@@ -48,6 +48,22 @@ jobs:
             chmod 644 "$hosts"
             mount --bind "$hosts" /etc/hosts
             exec runuser -u runner -- "$FULL_NODE" infra/full-runtime/offline.mjs'
+      - name: Exercise structured facts and claim revision on original WebSocket
+        run: |
+          set -euo pipefail
+          export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RUNNER_TEMP/full-tools"
+          mkdir -p "$RUNNER_TEMP/full-report/structured-facts"
+          export BUFFALO_FULL_FACTS_REHEARSAL=true
+          export C1_PARITY_REPORT="$RUNNER_TEMP/full-report/structured-facts" BUFFALO_FULL_SAVED_RUNS_REHEARSAL="$RUNNER_TEMP/full-input"
+          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,C1_PARITY_REPORT,BUFFALO_FULL_SAVED_RUNS_REHEARSAL,BUFFALO_FULL_FACTS_REHEARSAL unshare --net --mount --propagation private sh -ec '
+            ip link set lo up
+            sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+            hosts=$(mktemp)
+            cat /etc/hosts > "$hosts"
+            echo "127.0.0.1 merlin-provider.internal" >> "$hosts"
+            chmod 644 "$hosts"
+            mount --bind "$hosts" /etc/hosts
+            exec runuser -u runner -- "$FULL_NODE" infra/full-runtime/offline.mjs'
       - name: Prepare evidence for manual annotation
         run: |
           set -euo pipefail

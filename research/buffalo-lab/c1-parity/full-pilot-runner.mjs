@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {POLICY,sha} from './semantic-live-plan.mjs';
 import {verifyFullPilotLedger,assertAliasLivePayload} from './full-pilot-plan.mjs';
 import {SavedRunRequestError,savedRunClient,verifyFullTrace} from './full-saved-runs.mjs';
+import {FACT_CLIENT_TOOLS,createStructuredReview} from './full-calculated-facts.mjs';
 
 // Derive the accounting from durable broker rows and observed WS events, not
 // from the fixture schedule. A transport receipt is not proof of provider billing.
@@ -40,12 +41,13 @@ export function summarizeFullExecution(ledger,sessions,snapshot){
   totals:Object.fromEntries(keys.map(k=>[k,cases.reduce((n,c)=>n+c[k],0)])),cases};
 }
 
-export async function runFullPilot({broker,ledger,cases,request,key,bindProvider,session,out}){
+export async function runFullPilot({broker,ledger,cases,request,key,bindProvider,session,out,structuredFacts=false}){
  const rows=verifyFullPilotLedger(ledger);
  const fresh=broker.snapshot();
  assert.equal(fresh.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
  assert.equal(fresh.quote_broker.permit.payload.plan_sha256,ledger.plan_sha256,'HOST_PERMIT_PLAN');
  const live=fresh.quote_broker.live_transport==='LIVE';
+ assert(!structuredFacts||!live,'FULL_FACTS_CONTROLLED_ONLY');
  if(live)assertAliasLivePayload(fresh.quote_broker.permit.payload);
  const report={contract:'BUFFALO_SD_AI_FULL_HOST_V1',status:'PENDING',origin:live?'live_provider_unverified':'controlled_fixture',
   semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[]};
@@ -64,6 +66,8 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
    const model=prepared.selected[1].model,clientRequest=savedRunClient(prepared.selected,ledger.run_identity);
    const observed={slot:row.id,caseId:row.caseId,session:null,requests:[],events:[],gateway_receipts:[],status:'PENDING'};
    const attempts=()=>broker.snapshot().attempts.filter(a=>a.slot===row.id);
+   const factual=structuredFacts?createStructuredReview(prepared):null;
+   if(factual)observed.structured_review=factual.history;
    report.sessions.push(observed);save();
    let task=null,busy=false;
    bindProvider((providerModel,wire)=>{
@@ -83,14 +87,15 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
    try{
     const result=await session({key,mode:'sfd',agent:'merlin',edit:true,model,deadline:Date.now()+180000,scenario:{
      message:ledger.question,readOnly:true,requireTerminal:true,
-     ...(ledger.run_identity?{capabilities:{context:{savedRunIdentity:ledger.run_identity}}}:{}),
+     ...(ledger.run_identity?{capabilities:{context:{savedRunIdentity:ledger.run_identity},...(factual?{tools:FACT_CLIENT_TOOLS}:{})}}:{}),
+     ...(factual?{clientToolNames:FACT_CLIENT_TOOLS.map(t=>t.name)}:{}),
      onSessionCreated(id){assert.equal(observed.session,null);observed.session=id;save();},
      onToolCompleted(event){observed.events.push(structuredClone(event));save();},
      clientReply(message,current){
       assert.deepEqual(current,model,'FULL_MODEL_CHANGED');
       const bindings=ledger.run_identity?[]:undefined;
       let reply;
-      try{reply={result:clientRequest(message,bindings),isError:false};}
+      try{reply={result:factual&&message.type==='tool_call_request'?factual.handle(message,attempts(),observed.events):clientRequest(message,bindings),isError:false};}
       catch(error){
        if(!(error instanceof SavedRunRequestError))throw error;
        reply={result:error.message,isError:true};
@@ -103,6 +108,7 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
     }});
     bindProvider(deny);if(task)await task;
     const slotAttempts=attempts();
+    if(factual){observed.scientific_closure=factual.assertTerminal(JSON.parse(slotAttempts.at(-1).response).choices[0].message.content);save();}
     for(const [index] of slotAttempts.entries()){
      const receipt=await request('/project/inference/'+(offset+index+1));assert.equal(receipt.status,200);
      observed.gateway_receipts.push(await receipt.json());save();

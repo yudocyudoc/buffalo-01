@@ -52,6 +52,11 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
      if(journal)await journal.modelAccepted(m.requestId,saved);
      model=m.modelData;updated++;
      send('tool_call_response',{callId:m.requestId,result:model,isError:false});break;
+    case 'tool_call_request':{
+     check(stage==='chat'&&scenario?.clientToolNames?.includes(m.toolName)&&typeof scenario.clientReply==='function','UNSUPPORTED_DYNAMIC_CLIENT_REQUEST');
+     const {result,isError}=await scenario.clientReply(m,structuredClone(model));
+     send('tool_call_response',{callId:m.callId,result,isError});break;
+    }
     case 'feedback_request':
     case 'run_model':
     case 'get_run_info':

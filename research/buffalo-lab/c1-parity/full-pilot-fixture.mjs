@@ -9,6 +9,7 @@ import {POLICY,sha} from './semantic-live-plan.mjs';
 import {LocalClaimRegistry,QuoteRehearsalBroker,permitBytes} from './quote-rehearsal-broker.mjs';
 import {runFullPilot} from './full-pilot-runner.mjs';
 import {prepareFullReview} from './full-review-evidence.mjs';
+import {FACT_TOOL_NAMES} from './full-calculated-facts.mjs';
 import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
 export const ARCHIVED_INVALID_BASELINE_ID='5789f6bf-bc32-45c8-80be-f924b622f63a';
@@ -67,6 +68,29 @@ export async function exerciseFullPilotFixture(input,out,host){
      ()=>[readData()],()=>[badEngine,engine]]
    : [()=>[['get_run_info',{}]],()=>{verifyRunInfo();return [variableData];},()=>[readData()],()=>[feedback],()=>[archivedBad],recoverE];
   const message={role:'assistant'};
+  if(host.structuredFacts){
+   assert(!wire.response_format,'FACT_FIXTURE_UNEXPECTED_ENGINE');
+   assert(FACT_TOOL_NAMES.every(n=>tools.includes(n)),'FACT_TOOLS_NOT_OFFERED');
+   const get=(sections,variables=[])=>['client_get_saved_comparison_facts',{sections,variables}];
+   const submit=(claims,limits)=>['client_review_saved_comparison_claims',{claims,limits}];
+   const read=()=>JSON.parse(latestTool.content);
+   const limitsA=['structure','activity','relative_scores','dominance','limits'];
+   const limitsE=['trajectories','structure','activity','relative_scores'];
+   const n=Number(index);let call;
+   if(c.caseId==='A'){
+    if(n===1)call=submit([{kind:'peak_to_peak_changed',variable:'inventory',changed:true,fact_id:'not-delivered'}],limitsA);
+    if(n===2){const r=read();assert.equal(r.status,'REVIEW_REQUIRED');assert.equal(r.claims[0].execution_evidence,'REQUESTED_SCOPE_FACTS_NOT_ESTABLISHED');assert.equal(r.claims[0].reference_verdict.status,'contradicted');call=get(['trajectories'],['inventory']);}
+    if(n===3){const f=read();assert.equal(f.grid.samples,961);assert.equal(f.facts.trajectories[0].delta.min.value,10);call=submit([{kind:'peak_to_peak_changed',variable:'inventory',changed:true,fact_id:f.fact_id}],limitsA);}
+    if(n===4){const r=read();assert.equal(r.status,'REVIEW_REQUIRED');assert.equal(r.claims[0].execution_evidence,'REQUESTED_SCOPE_FACTS_DELIVERED');assert.equal(r.claims[0].reference_verdict.status,'contradicted');call=submit([{kind:'peak_to_peak_changed',variable:'inventory',changed:false,fact_id:r.claims[0].claim.fact_id},{kind:'constant_offset',variable:'inventory',value:10,fact_id:r.claims[0].claim.fact_id}],limitsA);}
+   }else{
+    if(n===1)call=get(['normalization','dominance']);
+    if(n===2){const f=read();assert.equal(f.facts.normalization.rules[0],f.facts.normalization.rules[1]);call=submit([{kind:'normalization_method_changed',changed:true,fact_id:f.fact_id},{kind:'coalition_membership_shift',baseline_partition:0,comparison_partition:0,leaving:'P0/B1',entering:'P0/B3',start:1810.125,end:1812,fact_id:f.fact_id}],limitsE);}
+    if(n===3){const r=read();assert.equal(r.status,'REVIEW_REQUIRED');assert.deepEqual(r.claims.map(x=>x.reference_verdict.status),['contradicted','supported']);assert.deepEqual(r.claims[1].reference_verdict.observed.retained_members,['P0/B6']);call=submit([{kind:'normalization_method_changed',changed:false,fact_id:r.claims[0].claim.fact_id},r.claims[1].claim],limitsE);}
+   }
+   if(call)message.tool_calls=[{type:'function',id:slot+'-'+index+'-0',function:{name:call[0],arguments:JSON.stringify(call[1])}}];
+   else{const r=read();assert.equal(r.status,'ANNOTATED_CLAIMS_ACCEPTED');message.content=r.approved_terminal;}
+   return {status:200,body:JSON.stringify({model:POLICY.model,usage:{prompt_tokens:8000,completion_tokens:20,total_tokens:8020},choices:[{finish_reason:message.tool_calls?'tool_calls':'stop',message}]})};
+  }
   if(wire.response_format){
    const evidence=wire.messages.map(m=>m.content).join('\n');
    if(c.caseId==='E'){
@@ -97,6 +121,14 @@ export async function exerciseFullPilotFixture(input,out,host){
   broker=new QuoteRehearsalBroker(out,ledger,envelope,{expectedHead,expectedRunId,accountId,templates,
    trustedPublicKey:publicKey.export({type:'spki',format:'pem'}),registry,respond});
   const report=await runFullPilot({...host,broker,ledger,cases,out});
+  if(host.structuredFacts){
+   assert.equal(report.status,'PASS');assert.equal(report.live_provider_calls,0);
+   assert.deepEqual(report.accounting.cases.map(c=>[c.status,c.reservations,c.reconciled_attempts,c.engine_reservations]),[['VERIFIED',5,5,0],['VERIFIED',4,4,0]]);
+   assert.deepEqual(report.sessions.map(s=>s.scientific_closure.status),['ANNOTATED_CLAIMS_ACCEPTED','ANNOTATED_CLAIMS_ACCEPTED']);
+   assert.deepEqual(report.sessions.map(s=>s.structured_review.filter(x=>x.result).map(x=>x.result.status)),[['REVIEW_REQUIRED','REVIEW_REQUIRED','ANNOTATED_CLAIMS_ACCEPTED'],['REVIEW_REQUIRED','ANNOTATED_CLAIMS_ACCEPTED']]);
+   writeFileSync(join(out,'structured-facts-recovery.json'),JSON.stringify({origin:report.origin,sessions:report.sessions.map(s=>({caseId:s.caseId,review:s.structured_review,closure:s.scientific_closure})),accounting:report.accounting,live_provider_calls:0},null,2)+'\n',{flag:'wx'});
+   console.log('BUFFALO_FULL_STRUCTURED_FACTS '+JSON.stringify({sessions:report.sessions.map(s=>[s.caseId,s.scientific_closure.status]),reservations:report.accounting.totals.reservations,reconciled:report.accounting.totals.reconciled_attempts,live_provider_calls:0}));return report;
+  }
   assert.equal(report.ledger.attempts.length,15);
   assert.deepEqual(report.sessions.map(s=>s.requests.map(r=>r.request.type)),[
    ['get_run_info','feedback_request','feedback_request','get_variable_data'],['get_run_info','get_variable_data','feedback_request']

@@ -262,3 +262,30 @@ test('Archived A/E through Full host, controlled original gateways and durable b
   assert.deepEqual(report.sessions.map(s=>s.output_text),['Controlled terminal output A.','Controlled terminal output E.']);
  }finally{rmSync(out,{recursive:true,force:true});}
 });
+
+import {createStructuredReview,calculatedFacts} from './full-calculated-facts.mjs';
+import {fullOfferedTools} from './full-saved-runs.mjs';
+test('Structured facts are not available to the historical live tool ceiling',()=>{
+ const wire={tools:[tool('client_get_saved_comparison_facts')]};
+ assert.throws(()=>fullOfferedTools(wire),/FULL_TOOL_SCOPE/);
+ assert.doesNotThrow(()=>fullOfferedTools(wire,{facts:true}));
+});
+test('Structured review refuses premature close and a fabricated fact reference',()=>{
+ const prepared={caseId:'X',evidence_sha256:'a'.repeat(64),selected:[{run:{series:{time:[0,1,2]}}}],feedbacks:[{normalization:'n'},{normalization:'n'}],
+ reference:{samples:3,identities:[{run_id:'a'},{run_id:'b'}],trajectories:[{variable:'x',delta:{min:{value:10},max:{value:10}}}]}};
+ const r=createStructuredReview(prepared);
+ assert.throws(()=>r.assertTerminal('invented prose'),/FULL_STRUCTURED_TERMINAL_NOT_APPROVED/);
+ const p=calculatedFacts(prepared,{sections:['trajectories'],variables:['x']});
+ assert.equal(p.grid.samples,3);
+ const f=r.handle({toolName:'get_saved_comparison_facts',arguments:{sections:['trajectories'],variables:['x']}},[],[]);
+ const claim={kind:'constant_offset',variable:'x',value:10,fact_id:f.fact_id};
+ const review={toolName:'review_saved_comparison_claims',arguments:{claims:[claim],limits:['structure','activity','relative_scores','dominance','limits']}};
+ const missing=r.handle(review,[],[]);
+ assert.equal(missing.status,'REVIEW_REQUIRED');assert.equal(missing.claims[0].reference_verdict.status,'supported');
+ const event={toolName:'client_get_saved_comparison_facts',callId:'f',isError:false,result:[{type:'text',text:JSON.stringify(f,null,2)}]};
+ const attempt={kind:'planner',request:JSON.stringify({messages:[{role:'tool',tool_call_id:'f',content:JSON.stringify(f,null,2)}]})};
+ const good=r.handle(review,[attempt],[event]);assert.equal(good.status,'ANNOTATED_CLAIMS_ACCEPTED');
+ assert.doesNotThrow(()=>r.assertTerminal(good.approved_terminal));
+ assert.throws(()=>r.assertTerminal(good.approved_terminal+' extra unverified prose'),/FULL_STRUCTURED_TERMINAL_NOT_APPROVED/);
+ r.handle(review,[],[]);assert.throws(()=>r.assertTerminal(good.approved_terminal),/FULL_STRUCTURED_TERMINAL_NOT_APPROVED/);
+});

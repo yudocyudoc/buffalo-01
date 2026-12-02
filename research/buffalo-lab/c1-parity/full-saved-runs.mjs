@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {marked} from 'marked';
 import {sha} from './semantic-live-plan.mjs';
-import {SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS,responseDiagnostic} from '../../../infra/full-runtime/gateway.mjs';
+import {SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS,SAVED_RUN_FACT_TOOLS,responseDiagnostic} from '../../../infra/full-runtime/gateway.mjs';
 import {toolResultToText} from '../../../agent/utilities/ToolResultFormatter.js';
 import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES,FULL_SAVED_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
@@ -52,14 +52,14 @@ export function savedRunClient(selected,identity){
  };
 }
 
-export function fullOfferedTools(wire){
+export function fullOfferedTools(wire,{facts=false}={}){
  const offered=new Set((wire.tools??[]).map(tool=>tool.function.name));
- assert([...offered].every(name=>toolNames.has(name)),'FULL_TOOL_SCOPE');
+ assert([...offered].every(name=>(toolNames.has(name)||(facts&&SAVED_RUN_FACT_TOOLS.includes(name)))),'FULL_TOOL_SCOPE');
  return offered;
 }
 
-export function validateFullPlanner(result,wire,prior){
- const diagnostic=responseDiagnostic(result,fullOfferedTools(wire));
+export function validateFullPlanner(result,wire,prior,options){
+ const diagnostic=responseDiagnostic(result,fullOfferedTools(wire,options));
  assert.equal(diagnostic.status,'OK','FULL_PLANNER_RESPONSE: '+diagnostic.failed_predicates.join(', '));
  const ids=new Set(actions(prior).map(call=>call.id));
  assert((result.choices[0].message.tool_calls??[]).every(call=>!ids.has(call.id)),'FULL_TOOL_ID_REPLAY');

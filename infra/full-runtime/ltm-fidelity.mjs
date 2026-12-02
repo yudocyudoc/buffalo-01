@@ -126,6 +126,12 @@ export function checkPairedComparisonClaim(reference, claim, grid) {
   if (!finite(start)||!finite(end)||start>end||!grid.includes(start)||!grid.includes(end))
     return unknown('invalid_saved_interval');
   if (kind==='identical_trajectory') return whole?checkPairedTrajectoryEquality(reference,variable):unknown('interval_not_in_projection');
+  if(kind==='constant_offset'){
+    if(!whole||!finite(claim.value))return unknown('invalid_full_grid_offset');
+    const d=reference.trajectories?.find(t=>t.variable===variable)?.delta;
+    if(!finite(d?.min?.value)||!finite(d?.max?.value))return unknown('missing_delta');
+    return result(d.min.value===claim.value&&d.max.value===claim.value,{variable,start,end,samples:reference.samples,min_delta:d.min.value,max_delta:d.max.value,value:claim.value});
+  }
   if (['peak_to_peak_changed','extrema_times_changed'].includes(kind)) {
     if (!whole||typeof changed!=='boolean') return unknown('invalid_full_grid_change');
     const row=reference.trajectories?.find(t=>t.variable===variable);

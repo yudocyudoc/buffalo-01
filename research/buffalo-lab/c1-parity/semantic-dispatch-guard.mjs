@@ -142,7 +142,7 @@ export class FixtureDispatchGuard{
   assert(nested||kind==='planner');assert(this.#full||guided||nested);
   request=json(wire);requestHash=hashText(request);bound=JSON.parse(request);
   checkWire(bound,nested);assert(!request.includes('BUFFALO_INTERVENTION_REFERENCE_V1'),'REFERENCE_LEAK');
-  if(this.#full&&!nested)fullOfferedTools(bound);
+  if(this.#full&&!nested)fullOfferedTools(bound,{facts:this.#admission?.live!==true});
   if(guided||this.#full){
    assert(context&&context.caseId===row.caseId&&context.evidence_sha256===row.evidence_sha256);
    assert.equal(comparisonHash({manifest:context.manifest,behavior:context.behavior,feedbacks:context.feedbacks}),row.evidence_sha256);
@@ -218,7 +218,7 @@ export class FixtureDispatchGuard{
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound,this.#admission?.live===true?'NATIVE_BINDING':'REST'):null;
    const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested,{native:this.#admission?.live===true,full:this.#full});const cost=quoteCost??fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
-   if(this.#full&&!nested)validateFullPlanner(r,bound,reservation.prior);
+   if(this.#full&&!nested)validateFullPlanner(r,bound,reservation.prior,{facts:this.#admission?.live!==true});
    else if(!nested){validateGuidedPlanner(r,reservation.plannerStep,context);
     if(this.#dynamicPlannerIds&&r.choices[0].message.tool_calls?.length){const id=r.choices[0].message.tool_calls[0].id;const earlier=this.#db.prepare("SELECT response FROM attempts WHERE slot=? AND kind='planner' AND status='RETURNED'").all(slotId);assert(!earlier.some(x=>(JSON.parse(x.response).choices[0].message.tool_calls??[]).some(a=>a.id===id)),'DYNAMIC_ACTION_DUPLICATE');}
    }

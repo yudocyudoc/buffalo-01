@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "classification": "Historical Full V2 alias A/E execution 46774542754; retained before argument-recovery pilot.",
+  "artifacts": [
+    {
+      "file": "g2-live.zip",
+      "artifact_id": 15554450641,
+      "run_id": 46774542754,
+      "head_sha": "e255e224b9158d4170a18bbadea420c9ef0aacc6",
+      "sha256": "e06ba85bbf9230077f39866e22647c24e391c45e079f5eccd4a7a3ec80af8df5",
+      "size_bytes": 742619,
+      "kind": "evidence_audit",
+      "key": "sha256/e06ba85bbf9230077f39866e22647c24e391c45e079f5eccd4a7a3ec80af8df5.zip"
+    }
+  ]
+}

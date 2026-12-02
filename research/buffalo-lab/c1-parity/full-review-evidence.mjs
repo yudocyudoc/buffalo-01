@@ -122,11 +122,28 @@ export function prepareFullReview(report,ledger,cases){
   })};
 }
 
+// Explicit annotations are separate from source evidence and never imply complete coverage.
+export function lintFullReview(packet,annotations){
+ assert(Array.isArray(annotations)&&annotations.length,'REVIEW_ANNOTATIONS_REQUIRED');
+ assert(packet.origin!=='controlled_fixture','CONTROLLED_OUTPUT_NOT_SEMANTIC_EVIDENCE');
+ const seen=new Set();
+ return {contract:'BUFFALO_FULL_FACTUAL_LINT_V1',scope:'ANNOTATED_CLAIMS_ONLY',results:annotations.map(a=>{
+  const c=packet.cases.find(c=>c.caseId===a.caseId);assert(c,'REVIEW_UNKNOWN_CASE');
+  const key=JSON.stringify([a.caseId,a.output_id,a.start,a.end,a.variable]);assert(!seen.has(key),'REVIEW_DUPLICATE_ANNOTATION');seen.add(key);
+  return {caseId:a.caseId,...lintTrajectoryAnnotation(c,a)};
+ })};
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
- assert.equal(process.argv.length,5,'INPUT_DIR HOST_REPORT REVIEW_JSON');
+ assert([5,6].includes(process.argv.length),'INPUT_DIR HOST_REPORT REVIEW_JSON [ANNOTATIONS_JSON]');
  const report=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const ledger=fullPilotLedgerForHash(report.ledger.quote_broker.permit.payload.plan_sha256);
  assert(ledger,'REVIEW_FULL_PLAN');
  const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity});
- writeFileSync(process.argv[4],JSON.stringify(prepareFullReview(report,ledger,cases),null,2)+'\n',{flag:'wx'});
+ const packet=prepareFullReview(report,ledger,cases);
+ if(process.argv[5]){
+  packet.factual_lint=lintFullReview(packet,JSON.parse(readFileSync(process.argv[5],'utf8')));
+  packet.factual_lint_status='ANNOTATED_CLAIMS_CHECKED_NOT_COMPLETE_COVERAGE';
+ }
+ writeFileSync(process.argv[4],JSON.stringify(packet,null,2)+'\n',{flag:'wx'});
 }

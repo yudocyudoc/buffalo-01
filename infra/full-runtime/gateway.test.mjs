@@ -169,3 +169,17 @@ test('sensitivity opt-in is scoped and cannot widen saved-run or comparison lane
   assert.equal(response.status,allowed?200:422);
  }
 });
+
+import {CALIBRATION_CLIENT_TOOLS} from './calibration-tool-contract.mjs';
+test('calibration tools are opt-in, session-offered and excluded from prior comparison lanes',async()=>{
+ for(const [options,declare] of [[{},true],[{calibrationEnabled:true},true],[{calibrationEnabled:true},false],[{calibrationEnabled:true,fullSavedRuns:true},true],[{calibrationEnabled:true,parityComparisonEnabled:true},true]]){
+  const names=[...(declare?CALIBRATION_CLIENT_TOOLS:[]),'client_upload_calibration_data','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'calibrate'}],tools:names.map(tool)})});
+  const allowed=declare&&options.calibrationEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?CALIBRATION_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'calibrate',type:'function',function:{name:'client_evaluate_calibration_grid',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});

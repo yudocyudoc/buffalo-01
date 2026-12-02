@@ -478,7 +478,7 @@ try{
   // Keep the live matrix separate: this branch runs only without a live socket.
   if(!process.env.FULL_LTM_LIVE_SOCKET){
     await stop();await mf.dispose();
-    const labOptions={...fixtureOptions(34,600000,true,true,true,true),resourcePersistencePath:join(disk,'model-lab')};
+    const labOptions={...fixtureOptions(28,600000,true,true,true),resourcePersistencePath:join(disk,'model-lab')};
     mf=new Miniflare(labOptions);await mf.ready;
     start(true);await rest(base,key);
     const labState=await exerciseModelLab(request,other,key,provider=>{engineFixture=provider;});
@@ -511,6 +511,9 @@ try{
     assert.equal((await request('/project/inference/29')).status,404);
     await stop();await mf.dispose();mf=new Miniflare(labOptions);await mf.ready;
     await reopenOptimizationTools(request,dynamicOptimization);
+    await mf.dispose();
+    const visualizationOptions={...fixtureOptions(34,600000,false,false,false,true),resourcePersistencePath:join(disk,'model-lab')};
+    mf=new Miniflare(visualizationOptions);await mf.ready;
     start(true,true);await rest(base,key);
     await exerciseTemplateComparison(request,other,key,provider=>{engineFixture=provider;},labState);
     assert.equal((await request('/project/inference/34')).status,200);

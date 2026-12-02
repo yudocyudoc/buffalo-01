@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
-import {resolve} from 'node:path';
+import {resolve,join,dirname} from 'node:path';
+import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {createDiscussModelAcrossRunsTool} from '../../../agent/tools/builtin/discussModelAcrossRuns.js';
 import {invokeFullAnalysisTool,FULL_SAVED_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 import {loadFullPilotInputs} from './pilot-permit-handoff.mjs';
 import {prepareFullReview,lintFullReview} from './full-review-evidence.mjs';
+import {ARCHIVED_E_FIRST_INVALID_ARGS} from './full-pilot-fixture.mjs';
 
 export const ALIAS_ARCHIVE_SHA='e06ba85bbf9230077f39866e22647c24e391c45e079f5eccd4a7a3ec80af8df5';
 export async function auditAliasRun(input,zip){
@@ -26,6 +28,7 @@ export async function auditAliasRun(input,zip){
  const calls=report.ledger.attempts.filter(t=>t.slot==='G2-FULL-E'&&t.kind==='planner'&&t.status==='RETURNED')
   .flatMap(t=>JSON.parse(t.response).choices[0].message.tool_calls??[]).filter(t=>t.function.name==='discuss_model_across_runs');
  assert.equal(calls.length,6);
+ assert.deepEqual(JSON.parse(calls[0].function.arguments),ARCHIVED_E_FIRST_INVALID_ARGS,'E_FIXTURE_ARCHIVED_ARGUMENT_PIN');
  const rejected=[];
  for(const call of calls){
   const args=JSON.parse(call.function.arguments);
@@ -53,12 +56,29 @@ export async function auditAliasRun(input,zip){
   assert.equal(row.reference_verdict.status,'contradicted');
   assert.deepEqual(row.reference_verdict.observed,{variable:'inventory',samples:961,min_delta:10,max_delta:10,max_abs_delta:10,tolerance:0});
  }
+ // Exercise the actual review CLI in a subprocess, not just its exported helper.
+ const scratch=mkdtempSync(join(tmpdir(),'buffalo-alias-review-'));
+ let cli;
+ try{
+  const source=join(scratch,'bound-pilot-report.json'), annotationsFile=join(scratch,'annotations.json'), output=join(scratch,'review.json');
+  writeFileSync(source,execFileSync('unzip',['-p',zip,'bound-pilot-report.json'],{maxBuffer:32*1024*1024}),{flag:'wx'});
+  writeFileSync(annotationsFile,JSON.stringify(annotations,null,2)+'\n',{flag:'wx'});
+  const cliPath=new URL('./full-review-evidence.mjs',import.meta.url);
+  const guard=new URL('../c1/offline-guard.mjs',import.meta.url);
+  execFileSync(process.execPath,['--import',guard.href,decodeURIComponent(cliPath.pathname),input,source,output,annotationsFile],{maxBuffer:1024*1024});
+  cli=JSON.parse(readFileSync(output,'utf8'));
+  assert.equal(cli.factual_lint_status,'ANNOTATED_CLAIMS_CHECKED_NOT_COMPLETE_COVERAGE');
+  assert.deepEqual(cli.factual_lint,lint,'CLI_FACTUAL_LINT_MATCH');
+  assert.deepEqual(cli.cases,packet.cases,'CLI_REVIEW_SOURCE_MATCH');
+ }finally{rmSync(scratch,{recursive:true,force:true});}
  return {contract:'BUFFALO_FULL_ALIAS_ARCHIVED_REGRESSION_V1',source_run:46774542754,source_sha256:ALIAS_ARCHIVE_SHA,
-  rejected,valid_control:{handler_invocations:invoked,provider_calls:0},lint,live_provider_calls:0,new_simulations:0};
+  rejected,valid_control:{handler_invocations:invoked,provider_calls:0},annotations,lint,cli,live_provider_calls:0,new_simulations:0};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  assert.equal(process.argv.length,5,'INPUT_DIR ALIAS_ZIP OUTPUT_JSON');
  const r=await auditAliasRun(process.argv[2],process.argv[3]);
  writeFileSync(process.argv[4],JSON.stringify(r,null,2)+'\n',{flag:'wx'});
+ writeFileSync(join(dirname(process.argv[4]),'alias-A-annotations.json'),JSON.stringify(r.annotations,null,2)+'\n',{flag:'wx'});
+ writeFileSync(join(dirname(process.argv[4]),'alias-A-review-cli.json'),JSON.stringify(r.cli,null,2)+'\n',{flag:'wx'});
  console.log(JSON.stringify({rejected:r.rejected.length,valid_control:r.valid_control,lint:r.lint.results.map(x=>[x.execution_evidence,x.reference_verdict.status]),live_provider_calls:0}));
 }

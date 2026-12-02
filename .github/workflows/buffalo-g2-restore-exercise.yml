@@ -1,0 +1,103 @@
+name: Buffalo G2 restore pinned executable release and run (no inference)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+  actions: read
+env:
+  RELEASE_HEAD: '66431fa29e24fa8014ac30556461f16fb8a14991'
+  RELEASE_ROOT: /tmp/buffalo-release
+  RELEASE_SHA: '247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd'
+jobs:
+  restore:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.event.head_commit.message == 'Execute pinned R2 release with exact archived modes'
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore exact published executable from R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-executable-release-pin.json --directory "$RUNNER_TEMP/restored" | tee "$RUNNER_TEMP/release-restore.jsonl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-release-restored-from-r2
+          path: ${{ runner.temp }}/restored/release.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-release-restore-receipt
+          path: ${{ runner.temp }}/release-restore.jsonl
+          if-no-files-found: error
+  exercise:
+    needs: restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.18'
+      - uses: actions/download-artifact@v4
+        with:
+          name: g2-release-restored-from-r2
+          path: ${{ runner.temp }}/restored
+      - name: Restore exact executable bytes, no npm or pip install
+        env:
+          EXPECTED_SHA: ${{ env.RELEASE_SHA }}
+        run: |
+          set -euo pipefail
+          echo "$EXPECTED_SHA  $RUNNER_TEMP/restored/release.zip" | sha256sum -c -
+          mkdir -p "$RELEASE_ROOT"
+          unzip -p "$RUNNER_TEMP/restored/release.zip" runtime.tar.gz | tar --same-permissions -xzf - -C "$RELEASE_ROOT"
+          cd "$RELEASE_ROOT/repo"
+          node research/buffalo-lab/c1-parity/measure-runtime.mjs "$RELEASE_ROOT/repo" "$RELEASE_HEAD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" > "$RUNNER_TEMP/restored-runtime.json"
+          cp "$RELEASE_ROOT/runtime-witness.json" "$RUNNER_TEMP/expected-runtime.json"
+          if ! cmp "$RELEASE_ROOT/runtime-witness.json" "$RUNNER_TEMP/restored-runtime.json"; then
+            python -c 'import json,sys; a,b=map(lambda p:json.load(open(p)),sys.argv[1:]); print(json.dumps({k:{"expected":a[k],"actual":b[k]} for k in a if a[k]!=b[k]},indent=2))' "$RELEASE_ROOT/runtime-witness.json" "$RUNNER_TEMP/restored-runtime.json"
+            exit 1
+          fi
+          node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs describe "$RELEASE_ROOT/input" "$RUNNER_TEMP/restored-description.json"
+          cmp "$RELEASE_ROOT/pilot-description.json" "$RUNNER_TEMP/restored-description.json"
+          echo BUFFALO_R2_EXECUTABLE_RUNTIME_IDENTICAL
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap iptables acl
+      - name: Execute original A/E route from R2-restored runtime, no inference
+        run: |
+          set -euo pipefail
+          cd "$RELEASE_ROOT/repo"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin buffalo-app
+          export BUFFALO_ISOLATED_APP_UID="$(id -u buffalo-app)" BUFFALO_ISOLATED_APP_GID="$(id -g buffalo-app)" BUFFALO_ISOLATED_APP_HOME="/tmp/buffalo-app-$GITHUB_RUN_ID"
+          sudo install -d -m 0700 -o buffalo-app -g "$(id -gn buffalo-app)" "$BUFFALO_ISOLATED_APP_HOME"
+          export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RELEASE_ROOT/tools" FULL_PYTHON_PATH="$(dirname "$(command -v python3)")"
+          export BUFFALO_ISOLATED_APP_PATH="$(dirname "$FULL_NODE"):$FULL_PYTHON_PATH:/usr/local/bin:/usr/bin:/bin"
+          export BUFFALO_SIMLIN_PYTHON="$RELEASE_ROOT/venv/bin/python" C1_PARITY_REPORT="$RUNNER_TEMP/guarded-ws" C1_PARITY_ACCUMULATE=true C1_PARITY_STRICT_CACHE=true C1_PARITY_COMPARISON=true C1_PARITY_COMPARATIVE_FEEDBACK=true C1_PARITY_GUARDED_INPUT="$RELEASE_ROOT/input" C1_PARITY_GUARDED_VARIANT=resolved C1_PARITY_GUARDED_DYNAMIC=true C1_PARITY_GUARDED_TRANSPORT=true C1_PARITY_BROKER_HEAD="$RELEASE_HEAD" C1_PARITY_QUOTE_BROKER=true C1_PARITY_HOST_REHEARSAL=true
+          sudo --preserve-env=BUFFALO_ISOLATED_APP_UID,BUFFALO_ISOLATED_APP_GID,BUFFALO_ISOLATED_APP_HOME,BUFFALO_ISOLATED_APP_PATH,FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,BUFFALO_SIMLIN_PYTHON,C1_PARITY_REPORT,C1_PARITY_ACCUMULATE,C1_PARITY_STRICT_CACHE,C1_PARITY_COMPARISON,C1_PARITY_COMPARATIVE_FEEDBACK,C1_PARITY_GUARDED_INPUT,C1_PARITY_GUARDED_VARIANT,C1_PARITY_GUARDED_DYNAMIC,C1_PARITY_GUARDED_TRANSPORT,C1_PARITY_BROKER_HEAD,C1_PARITY_QUOTE_BROKER,C1_PARITY_HOST_REHEARSAL unshare --net --mount --propagation private sh -ec '
+            bash research/buffalo-lab/c1-parity/commercial-host-prepare.sh --prepare-dedicated-host "$BUFFALO_ISOLATED_APP_UID" "$PWD" "$FULL_TEST_TOOLS" "$(dirname "$(dirname "$BUFFALO_SIMLIN_PYTHON")")" "$C1_PARITY_GUARDED_INPUT" "$FULL_NODE" "$BUFFALO_SIMLIN_PYTHON"
+            export BUFFALO_FAKE_PROVIDER_TOKEN=$(openssl rand -hex 24)
+            exec runuser -u runner -- env BUFFALO_FAKE_PROVIDER_TOKEN="$BUFFALO_FAKE_PROVIDER_TOKEN" PATH="$FULL_PYTHON_PATH:$PATH" "$FULL_NODE" infra/full-runtime/offline.mjs'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-release-restored-execution
+          path: |
+            ${{ runner.temp }}/guarded-ws
+            ${{ runner.temp }}/expected-runtime.json
+            ${{ runner.temp }}/restored-runtime.json
+            ${{ runner.temp }}/restored-description.json
+          if-no-files-found: warn
+          retention-days: 30

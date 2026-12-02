@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "artifacts": [
+    {
+      "file": "g2-live.zip",
+      "artifact_id": 15456256167,
+      "run_id": 46583263841,
+      "head_sha": "e3abc7a819ad41a3c5006afec8d91f390ef0a354",
+      "sha256": "42e2e8ffb4093d721d4bd3f29432209355f24d1318d78e2cdeafb53979bacafb",
+      "size_bytes": 93676,
+      "kind": "evidence_audit",
+      "key": "sha256/42e2e8ffb4093d721d4bd3f29432209355f24d1318d78e2cdeafb53979bacafb.zip"
+    }
+  ],
+  "classification": "Historical ILE retry 2 failure, independently restored by run 46583263841; not an authorization for Full."
+}

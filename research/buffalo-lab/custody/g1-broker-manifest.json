@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "reviewed_head": "f6fb73b1a6ab87673f6ac07c438479e7445991c1",
+  "classification": "offline G1.4a controlled broker rehearsal, ephemeral fixture signer, synthetic tariff, no user spending authorization or commercial provider; independent review pending",
+  "artifacts": [
+    {
+      "file": "g1-4a-broker-no-demand.zip",
+      "artifact_id": 15299099647,
+      "run_id": 46234941824,
+      "pr": 122,
+      "head_sha": "f6fb73b1a6ab87673f6ac07c438479e7445991c1",
+      "artifact_name": "g1-broker-broker-no-demand",
+      "sha256": "dd1e76859137b7453c0f97e1a96af0422dab858283af821fb77088a7f95122f2",
+      "size_bytes": 1407748,
+      "github_expires_at": "2026-12-29T06:46:45Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_G1_BROKER_REHEARSAL_PASS",
+      "key": "sha256/dd1e76859137b7453c0f97e1a96af0422dab858283af821fb77088a7f95122f2.zip"
+    },
+    {
+      "file": "g1-4a-broker-resolved.zip",
+      "artifact_id": 15299696241,
+      "run_id": 46234941824,
+      "pr": 122,
+      "head_sha": "f6fb73b1a6ab87673f6ac07c438479e7445991c1",
+      "artifact_name": "g1-broker-broker-resolved",
+      "sha256": "1f381dade41722eeacce99a1e1fd8c6cd1625fdda3150a243d1b7d6d979e8f6d",
+      "size_bytes": 1464970,
+      "github_expires_at": "2026-12-29T06:46:51Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_G1_BROKER_REHEARSAL_PASS",
+      "key": "sha256/1f381dade41722eeacce99a1e1fd8c6cd1625fdda3150a243d1b7d6d979e8f6d.zip"
+    },
+    {
+      "file": "g1-4a-broker-unresolved.zip",
+      "artifact_id": 15299701285,
+      "run_id": 46234941824,
+      "pr": 122,
+      "head_sha": "f6fb73b1a6ab87673f6ac07c438479e7445991c1",
+      "artifact_name": "g1-broker-broker-unresolved",
+      "sha256": "487dc70e59a2ddd6a57df47ac1a05b85b1e1f58f30e026add11c6e9870007f3d",
+      "size_bytes": 1464955,
+      "github_expires_at": "2026-12-29T06:46:50Z",
+      "kind": "controlled_ws",
+      "disposition": "CONTROLLED_G1_BROKER_REHEARSAL_PASS",
+      "key": "sha256/487dc70e59a2ddd6a57df47ac1a05b85b1e1f58f30e026add11c6e9870007f3d.zip"
+    }
+  ]
+}

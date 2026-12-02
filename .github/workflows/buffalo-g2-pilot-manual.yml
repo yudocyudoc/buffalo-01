@@ -1,0 +1,392 @@
+name: Buffalo G2 Seldon comparison A/E (manual, max 16 per arm)
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact approved orchestration checkout SHA
+        required: true
+        type: string
+      mode:
+        description: Read-only preflight or separately authorized live execution
+        type: choice
+        options:
+          - preflight
+          - live
+        default: preflight
+      arm:
+        description: Matched comparison arm (one admission per arm)
+        required: true
+        type: choice
+        options:
+          - full
+          - direct
+        default: full
+      approval:
+        description: For live, enter RUN_G2_SELDON_FACTS_V2_FULL_MAX_16_USD_0_449152 or RUN_G2_SELDON_FACTS_V2_DIRECT_MAX_16_USD_0_449152 matching arm
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: buffalo-g2-one-shot
+  cancel-in-progress: false
+env:
+  COMPARISON_ARM: ${{ inputs.arm }}
+  REVIEW_HEAD: 'd335eb0a03089225e81f467a3ca184cde4704218'
+  RELEASE_HEAD: '17f25f27ffd7acfc4fe0597aaeae53e18bcb98c7'
+  RELEASE_TREE: 'cf10141f9bbd566033ffafd265347f356f92eef1'
+  BASE_HEAD: '66431fa29e24fa8014ac30556461f16fb8a14991'
+  RELEASE_ROOT: /tmp/buffalo-release
+  RELEASE_SHA: '247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd'
+jobs:
+  restore:
+    if: ${{ github.repository == 'yudocyudoc/buffalo-01' && github.ref == 'refs/heads/research/buffalo-custody' && inputs.source_commit == github.sha && ((inputs.mode == 'preflight' && !inputs.approval) || (inputs.mode == 'live' && ((inputs.arm == 'full' && inputs.approval == 'RUN_G2_SELDON_FACTS_V2_FULL_MAX_16_USD_0_449152') || (inputs.arm == 'direct' && inputs.approval == 'RUN_G2_SELDON_FACTS_V2_DIRECT_MAX_16_USD_0_449152')))) && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify all eight offline CI results at the exact disabled candidate HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while read -r run path; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.status,.conclusion,.path] | @tsv' |
+              grep -Fx "$(printf '%s\tcompleted\tsuccess\t%s' "$REVIEW_HEAD" "$path")"
+          done <<'RUNS'
+          46815235888 .github/workflows/buffalo-full-runtime.yml
+          46815235917 .github/workflows/buffalo-g2-full-fidelity.yml
+          46815235903 .github/workflows/buffalo-control-plane-worker-ci.yml
+          46815235864 .github/workflows/buffalo-g1-commercial.yml
+          46815235879 .github/workflows/buffalo-g1-live-host.yml
+          46815235885 .github/workflows/buffalo-g2-full-offline.yml
+          46815235932 .github/workflows/private-merlin-offline.yml
+          46815235873 .github/workflows/buffalo-brg.yml
+          RUNS
+          echo BUFFALO_FULL_OFFLINE_CI_PINS_VERIFIED
+      - name: Restore exact executable package from R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-executable-release-pin.json --directory "$RUNNER_TEMP/restored"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-first-live-pin.json --directory "$RUNNER_TEMP/first-live"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-second-live-pin.json --directory "$RUNNER_TEMP/second-live"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-full-v1-live-pin.json --directory "$RUNNER_TEMP/full-v1"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-full-v2-live-pin.json --directory "$RUNNER_TEMP/full-v2"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-full-v3-live-pin.json --directory "$RUNNER_TEMP/full-v3"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-seldon-full-v1-live-pin.json --directory "$RUNNER_TEMP/seldon-full-v1"
+          python -B - <<'PY'
+          import hashlib,json,zipfile,pathlib,os,re,subprocess
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          prior=[]
+          for folder,run,digest,status,phase,calls in [
+              ("first-live",46581226525,"5469579cf281b740fe6df3fada325e2c9a7131e17c87b04e121d1682e1ae1919","FAIL","pilot",1),
+              ("second-live",46583263841,"42e2e8ffb4093d721d4bd3f29432209355f24d1318d78e2cdeafb53979bacafb","FAIL","pilot_retry_2",2),
+              ("full-v1",46595032999,"1f9622071da9cb32353b3db9f6d27315ec6eecbef73ec3d58b7009300b947818","PASS","full_saved_runs",12),
+              ("full-v2",46774542754,"e06ba85bbf9230077f39866e22647c24e391c45e079f5eccd4a7a3ec80af8df5","FAIL","full_saved_runs_aliases",13),
+              ("full-v3",46784892074,"455e4e801e356f35a6477af04911262355dd66e2b2e08592e6ef148f36046fe7","PASS","full_saved_runs_alias_recovery",10),
+              ("seldon-full-v1",46813848696,"c2dde76edd313a920baaab94568d114613cf9cc1c23e460550f461fa7fe415b0","PASS","full_seldon_available",11)]:
+              archive=root/folder/"g2-live.zip"
+              assert hashlib.sha256(archive.read_bytes()).hexdigest()==digest
+              with zipfile.ZipFile(archive) as z:
+                  report=json.loads(z.read(next(n for n in z.namelist() if n.endswith("bound-pilot-report.json"))))
+                  native=[json.loads(x) for x in z.read(next(n for n in z.namelist() if n.endswith("native-binding-receipts.jsonl"))).decode().splitlines()]
+              assert report["status"]==status
+              assert report["ledger"]["quote_broker"]["permit"]["payload"]["phase"]==phase
+              assert sum(x.get("status")=="STARTED" for x in native)==calls
+              assert sum(x.get("status")=="RETURNED" for x in native)==calls
+              claim=report["ledger"]["quote_broker"]["claim"]
+              assert re.fullmatch(r"sha256/pilot-claims/[a-f0-9]{64}\.json",claim["key"])
+              target=root/folder/"claim.json"
+              env=dict(os.environ,AWS_MAX_ATTEMPTS="1",AWS_DEFAULT_REGION="auto",AWS_REQUEST_CHECKSUM_CALCULATION="when_required",AWS_RESPONSE_CHECKSUM_VALIDATION="when_required")
+              subprocess.run(["aws","--endpoint-url","https://e0cb52526a69c0f48f001901a5b9a640.r2.cloudflarestorage.com","--region","auto","--no-cli-pager","s3api","get-object","--bucket","buffalo-research-custody","--key",claim["key"],str(target)],env=env,stdout=subprocess.DEVNULL,check=True)
+              assert hashlib.sha256(target.read_bytes()).hexdigest()==claim["body_sha256"]
+              prior.append(dict(run=run,status=status,phase=phase,evidence_sha256=digest,claim=claim,native_starts_observed=sum(x.get("status")=="STARTED" for x in native),native_returns_observed=sum(x.get("status")=="RETURNED" for x in native),attempt_errors=[a.get("error") for a in report["ledger"]["attempts"]]))
+          assert len({x["claim"]["key"] for x in prior})==6
+          (root/"restored/prior-attempt.json").write_text(json.dumps({"historical_attempts":prior,"new_phase":{"full":"full_seldon_available_facts_v2","direct":"full_seldon_unavailable_facts_v2"}[os.environ["COMPARISON_ARM"]],"retry":False},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-live-restored-release
+          path: |
+            ${{ runner.temp }}/restored/release.zip
+            ${{ runner.temp }}/restored/prior-attempt.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  execute:
+    needs: restore
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 35
+    outputs:
+      artifact_id: ${{ steps.evidence.outputs.artifact-id }}
+      artifact_digest: ${{ steps.evidence.outputs.artifact-digest }}
+    steps:
+      - name: Check existing Workers deployment credential (no inference)
+        if: ${{ inputs.mode == 'live' }}
+        env:
+          BUFFALO_WORKERS_DEPLOY_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$BUFFALO_WORKERS_DEPLOY_TOKEN" || { echo "::error::Existing BUFFALO_CF_WORKERS_DEPLOY_TOKEN is missing"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_HEAD }}
+          path: live-src
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.18'
+      - uses: actions/download-artifact@v4
+        with:
+          name: g2-live-restored-release
+          path: ${{ runner.temp }}/restored
+      - name: Verify the measured comparison release on restored bytes
+        run: |
+          set -euo pipefail
+          echo "$RELEASE_SHA  $RUNNER_TEMP/restored/release.zip" | sha256sum -c -
+          mkdir -p "$RELEASE_ROOT" "$RUNNER_TEMP/g2-live-evidence"
+          chmod 700 "$RUNNER_TEMP/g2-live-evidence"
+          cp "$RUNNER_TEMP/restored/prior-attempt.json" "$RUNNER_TEMP/g2-live-evidence/prior-attempt.json"
+          unzip -p "$RUNNER_TEMP/restored/release.zip" runtime.tar.gz | tar --same-permissions -xzf - -C "$RELEASE_ROOT"
+          cd "$RELEASE_ROOT/repo"
+          node research/buffalo-lab/c1-parity/measure-runtime.mjs "$RELEASE_ROOT/repo" "$BASE_HEAD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" > "$RUNNER_TEMP/base-witness.json"
+          cmp "$RELEASE_ROOT/runtime-witness.json" "$RUNNER_TEMP/base-witness.json"
+          test "$(git -C "$GITHUB_WORKSPACE/live-src" rev-parse HEAD)" = "$RELEASE_HEAD"
+          test "$(git -C "$GITHUB_WORKSPACE/live-src" rev-parse HEAD^{tree})" = "$RELEASE_TREE"
+          diff -u <(sort <<'EDITED_FILES'
+          .github/workflows/buffalo-g2-full-fidelity.yml
+          .github/workflows/buffalo-g2-full-offline.yml
+          agent/AgentOrchestrator.js
+          agent/tools/builtin/discussModelAcrossRuns.js
+          agent/tools/builtin/discussModelWithSeldon.js
+          agent/tools/builtin/fullSavedRunAliases.js
+          agent/tools/builtin/generateLtmNarrative.js
+          infra/full-runtime/gateway.mjs
+          infra/full-runtime/gateway.test.mjs
+          infra/full-runtime/ltm-fidelity.mjs
+          infra/full-runtime/offline.mjs
+          infra/full-runtime/session-client.mjs
+          infra/full-runtime/session-terminal.test.mjs
+          infra/full-runtime/worker.mjs
+          research/buffalo-lab/c1-parity/G2_FULL_ARCHIVED_FIDELITY.md
+          research/buffalo-lab/c1-parity/G2_FULL_SAVED_RUNS.md
+          research/buffalo-lab/c1-parity/G2_NATIVE_BINDING.md
+          research/buffalo-lab/c1-parity/commercial-contract.mjs
+          research/buffalo-lab/c1-parity/commercial-contract.test.mjs
+          research/buffalo-lab/c1-parity/commercial-host-inspect.mjs
+          research/buffalo-lab/c1-parity/commercial-launch.mjs
+          research/buffalo-lab/c1-parity/commercial-launch.test.mjs
+          research/buffalo-lab/c1-parity/durable-reconciliation.mjs
+          research/buffalo-lab/c1-parity/full-alias-archived-regression.mjs
+          research/buffalo-lab/c1-parity/full-archived-fidelity.mjs
+          research/buffalo-lab/c1-parity/full-archived-fidelity.test.mjs
+          research/buffalo-lab/c1-parity/full-calculated-facts.mjs
+          research/buffalo-lab/c1-parity/full-pilot-fixture.mjs
+          research/buffalo-lab/c1-parity/full-pilot-plan.mjs
+          research/buffalo-lab/c1-parity/full-pilot-runner.mjs
+          research/buffalo-lab/c1-parity/full-pilot.test.mjs
+          research/buffalo-lab/c1-parity/full-review-evidence.mjs
+          research/buffalo-lab/c1-parity/full-saved-runs.mjs
+          research/buffalo-lab/c1-parity/full-seldon-comparison.mjs
+          research/buffalo-lab/c1-parity/full-v3-archived-regression.mjs
+          research/buffalo-lab/c1-parity/live-activation.mjs
+          research/buffalo-lab/c1-parity/native-binding-relay.mjs
+          research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs
+          research/buffalo-lab/c1-parity/quote-rehearsal-broker.mjs
+          research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs
+          research/buffalo-lab/c1-parity/transport-journal.mjs
+          EDITED_FILES
+          ) <(git -C "$GITHUB_WORKSPACE/live-src" diff --name-only "$BASE_HEAD" "$RELEASE_HEAD" | sort)
+          test "$(git -C "$GITHUB_WORKSPACE/live-src" rev-parse "$RELEASE_HEAD^")" = "$REVIEW_HEAD"
+          test "$(git -C "$GITHUB_WORKSPACE/live-src" diff --name-only "$REVIEW_HEAD" "$RELEASE_HEAD")" = research/buffalo-lab/c1-parity/live-activation.mjs
+          git -C "$GITHUB_WORKSPACE/live-src" show "$REVIEW_HEAD:research/buffalo-lab/c1-parity/live-activation.mjs" | grep -Fx 'export const LIVE_ACTIVATION_ENABLED=false;'
+          git -C "$GITHUB_WORKSPACE/live-src" show "$RELEASE_HEAD:research/buffalo-lab/c1-parity/live-activation.mjs" | grep -Fx 'export const LIVE_ACTIVATION_ENABLED=true;'
+          git fetch --no-tags "$GITHUB_WORKSPACE/live-src" "$RELEASE_HEAD"
+          git checkout --detach "$RELEASE_HEAD"
+          node research/buffalo-lab/c1-parity/measure-runtime.mjs "$RELEASE_ROOT/repo" "$RELEASE_HEAD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" > "$RUNNER_TEMP/g2-live-evidence/runtime.json"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const e=process.env, a=JSON.parse(readFileSync(e.RELEASE_ROOT+'/runtime-witness.json'));
+          const b=JSON.parse(readFileSync(e.RUNNER_TEMP+'/g2-live-evidence/runtime.json'));
+          Object.assign(a.checkout,{expected_head:e.RELEASE_HEAD,actual_head:e.RELEASE_HEAD,tree_sha:e.RELEASE_TREE});
+          assert.deepEqual(a,b,'RELEASE_RUNTIME_CHANGED_BEYOND_PINNED_ACTIVATION');
+          writeFileSync(e.RUNNER_TEMP+'/runtime-pin.txt',createHash('sha256').update(JSON.stringify(a)).digest('hex'),{mode:0o600,flag:'wx'});
+          NODE
+      - name: Verify the matched arm plan, source evidence and ceiling without provider access
+        run: |
+          set -euo pipefail
+          cd "$RELEASE_ROOT/repo"
+          node --import ./research/buffalo-lab/c1/offline-guard.mjs --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          import {loadFullPilotInputs,fullPilotQuote} from './research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs';
+          import {fullComparisonPilotLedger} from './research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
+          const e=process.env, {ledger}=await loadFullPilotInputs(e.RELEASE_ROOT+'/input',{comparisonArm:e.COMPARISON_ARM});
+          assert.deepEqual(ledger,fullComparisonPilotLedger(e.COMPARISON_ARM));
+          assert.deepEqual(ledger.rows.map(r=>[r.caseId,r.max_calls]),[['A',8],['E',8]]);
+          const quote=fullPilotQuote();assert.equal(quote.upper_bound_nano_usd,449152000);
+          writeFileSync(e.RUNNER_TEMP+'/g2-live-evidence/alias-plan-preflight.json',JSON.stringify({review_head:e.REVIEW_HEAD,release_head:e.RELEASE_HEAD,ledger,quote,authorization:false,provider_calls:0,claim_created:false},null,2)+'\n',{flag:'wx',mode:0o600});
+          NODE
+      - if: ${{ inputs.mode == 'live' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap iptables acl
+      - name: Prepare investigator-delegated permit after explicit workflow approval
+        if: ${{ inputs.mode == 'live' }}
+        env:
+          APPROVAL: ${{ inputs.approval }}
+          APPROVED_SOURCE: ${{ inputs.source_commit }}
+          RUN_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          test "$RUN_MODE" = live
+          case "$COMPARISON_ARM" in
+            full) test "$APPROVAL" = RUN_G2_SELDON_FACTS_V2_FULL_MAX_16_USD_0_449152 ;;
+            direct) test "$APPROVAL" = RUN_G2_SELDON_FACTS_V2_DIRECT_MAX_16_USD_0_449152 ;;
+            *) exit 1 ;;
+          esac
+          test "$APPROVED_SOURCE" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin buffalo-app
+          apphome="/tmp/buffalo-app-$GITHUB_RUN_ID"
+          sudo install -d -m 0700 -o buffalo-app -g "$(id -gn buffalo-app)" "$apphome"
+          install -d -m 0700 "$RUNNER_TEMP/g2-trust"
+          export APP_UID="$(id -u buffalo-app)" APP_GID="$(id -g buffalo-app)" APP_HOME="$apphome"
+          export APP_PATH="$(dirname "$(command -v node)"):$(dirname "$(command -v python3)"):/usr/local/bin:/usr/bin:/bin"
+          cd "$RELEASE_ROOT/repo"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {generateKeyPairSync,createHash} from 'node:crypto';
+          import {writeFileSync,readFileSync} from 'node:fs';
+          import {loadFullPilotInputs,publicFingerprint,makeUnsignedProposal,signApprovedProposal,verifySignedHandoff,fullPilotQuote} from './research/buffalo-lab/c1-parity/pilot-permit-handoff.mjs';
+          import {fullComparisonPilotLedger} from './research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
+          const e=process.env, root=e.RELEASE_ROOT, dir=e.RUNNER_TEMP+'/g2-trust', out=e.RUNNER_TEMP+'/g2-live-evidence';
+          const {templates,ledger}=await loadFullPilotInputs(root+'/input',{comparisonArm:e.COMPARISON_ARM});
+          assert.equal(fullPilotQuote().upper_bound_nano_usd,449152000);
+          assert.deepEqual(ledger.rows.map(r=>[r.caseId,r.max_calls]),[['A',8],['E',8]]);
+          const key=generateKeyPairSync('ed25519'), pub=key.publicKey.export({type:'spki',format:'pem'}), signerSha256=publicFingerprint(pub);
+          const runId=createHash('sha256').update(e.GITHUB_REPOSITORY+':'+e.GITHUB_RUN_ID+':'+e.RELEASE_HEAD).digest('hex').slice(0,32);
+          const now=Date.now(), accountId='e0cb52526a69c0f48f001901a5b9a640';
+          const p=makeUnsignedProposal({templates,expectedHead:e.RELEASE_HEAD,accountId,runId,signerSha256,budgetNano:449152000,maxCalls:16,phase:ledger.phase,notBeforeMs:now-1000,expiresMs:now+1800000});
+          const prior=JSON.parse(readFileSync(out+'/prior-attempt.json','utf8'));
+          assert.equal(prior.new_phase,ledger.phase);assert.equal(ledger.comparison_arm,e.COMPARISON_ARM);
+          assert(prior.historical_attempts.every(x=>x.claim.key!==p.claim_key),'FULL_CLAIM_MUST_BE_NEW');
+          const envelope=signApprovedProposal(p,key.privateKey.export({type:'pkcs8',format:'pem'}),signerSha256,p.canonical_sha256);
+          verifySignedHandoff(p,envelope,{expectedHead:e.RELEASE_HEAD,expectedRunId:runId,accountId,templates,trustedPublicKey:pub});
+          const config={contract:'BUFFALO_COMMERCIAL_HOST_CONFIG_V1',expectedHead:e.RELEASE_HEAD,expectedRunId:runId,signerSha256,expectedCanonicalSha256:p.canonical_sha256,expectedRuntimeSha256:readFileSync(e.RUNNER_TEMP+'/runtime-pin.txt','utf8'),accountId,repoRoot:root+'/repo',tools:root+'/tools',venv:root+'/venv',input:root+'/input',out,appUid:Number(e.APP_UID),appGid:Number(e.APP_GID),appHome:e.APP_HOME,appPath:e.APP_PATH};
+          const put=(f,v)=>writeFileSync(dir+'/'+f,typeof v==='string'?v:JSON.stringify(v,null,2),{mode:0o600,flag:'wx'});
+          put('host.json',config);put('proposal.json',p);put('permit.json',envelope);put('authorizer.pem',pub);
+          writeFileSync(out+'/manual-authorization.json',JSON.stringify({basis:'EXPLICIT_GITHUB_WORKFLOW_DISPATCH_DELEGATED_SIGNER',actor:e.GITHUB_ACTOR,triggering_actor:e.GITHUB_TRIGGERING_ACTOR,run_id:e.GITHUB_RUN_ID,orchestration_head:e.GITHUB_SHA,release_head:e.RELEASE_HEAD,base_archive_sha256:e.RELEASE_SHA,approval:e.APPROVAL,phase:ledger.phase,review_head:e.REVIEW_HEAD,prior_attempts:prior.historical_attempts.map(x=>({run:x.run,evidence_sha256:x.evidence_sha256,claim_key:x.claim.key})),proposal:p,envelope,public_key:pub,runtime_sha256:config.expectedRuntimeSha256},null,2),{mode:0o600,flag:'wx'});
+          NODE
+      - name: Install verified Wrangler native-binding version (no credentials)
+        if: ${{ inputs.mode == 'live' }}
+        run: npm install --prefix "$RUNNER_TEMP/g2-trust/native-tools" --no-audit --no-fund wrangler@4.166.0
+      - name: Mint exact-object temporary R2 delegation and stage existing deployment credential
+        if: ${{ inputs.mode == 'live' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+          BUFFALO_WORKERS_DEPLOY_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RELEASE_ROOT/repo"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {mintClaimCredentials} from './research/buffalo-lab/c1-parity/r2-scoped-credentials.mjs';
+          const e=process.env, d=e.RUNNER_TEMP+'/g2-trust';
+          assert(e.BUFFALO_WORKERS_DEPLOY_TOKEN,'MISSING_WORKERS_DEPLOY_TOKEN');
+          const p=JSON.parse(readFileSync(d+'/proposal.json'));
+          const c=mintClaimCredentials({parent:{accessKeyId:e.AWS_ACCESS_KEY_ID,secretAccessKey:e.AWS_SECRET_ACCESS_KEY},objectKey:p.claim_key,ttlSeconds:1800});
+          writeFileSync(d+'/r2-session.json',JSON.stringify(c),{mode:0o600,flag:'wx'});
+          writeFileSync(d+'/workers-deploy-token.txt',e.BUFFALO_WORKERS_DEPLOY_TOKEN,{mode:0o600,flag:'wx'});
+          NODE
+      - name: Run real matched Seldon arm A/E (one-shot, no fallback or rerun)
+        if: ${{ inputs.mode == 'live' }}
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          cd "$RELEASE_ROOT/repo"
+          export FULL_NODE="$(command -v node)" FULL_PYTHON_PATH="$(dirname "$(command -v python3)")" APP_UID="$(id -u buffalo-app)" TRUST_DIR="$RUNNER_TEMP/g2-trust"
+          export TRUSTED_PATH="$(dirname "$FULL_NODE"):$FULL_PYTHON_PATH:/usr/local/bin:/usr/bin:/bin"
+          sudo --preserve-env=RELEASE_ROOT,FULL_NODE,APP_UID,TRUST_DIR,TRUSTED_PATH unshare --mount --propagation private sh -ec '
+            bash research/buffalo-lab/c1-parity/commercial-host-prepare.sh --prepare-dedicated-host "$APP_UID" "$PWD" "$RELEASE_ROOT/tools" "$RELEASE_ROOT/venv" "$RELEASE_ROOT/input" "$FULL_NODE" "$RELEASE_ROOT/venv/bin/python"
+            canary=$(openssl rand -hex 24)
+            exec runuser -u runner -- env -i PATH="$TRUSTED_PATH" HOME=/home/runner BUFFALO_FAKE_PROVIDER_TOKEN="$canary" "$FULL_NODE" research/buffalo-lab/c1-parity/commercial-pilot-entry.mjs "$TRUST_DIR" --execute-approved-pilot'
+      - name: Remove private credential material
+        if: ${{ always() && inputs.mode == 'live' }}
+        run: rm -f "$RUNNER_TEMP/g2-trust/workers-deploy-token.txt" "$RUNNER_TEMP/g2-trust/r2-session.json"
+      - name: Prepare post-run review from archived inputs and the sealed report
+        if: ${{ always() && inputs.mode == 'live' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/g2-live-evidence"
+          if test -s "$out/bound-pilot-report.json"; then
+            cd "$RELEASE_ROOT/repo"
+            node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/full-review-evidence.mjs "$RELEASE_ROOT/input" "$out/bound-pilot-report.json" "$out/post-run-review.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        id: evidence
+        if: always()
+        with:
+          name: ${{ inputs.mode == 'live' && format('g2-seldon-{0}-live-ae-evidence', inputs.arm) || format('g2-seldon-{0}-preflight', inputs.arm) }}
+          path: ${{ runner.temp }}/g2-live-evidence
+          if-no-files-found: warn
+          retention-days: 30
+  preserve:
+    needs: execute
+    if: ${{ always() && inputs.mode == 'live' && needs.execute.outputs.artifact_id != '' }}
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pin complete terminal or failure evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.execute.outputs.artifact_id }}
+          ARTIFACT_SHA: ${{ needs.execute.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ARTIFACT_SHA" =~ ^[a-f0-9]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/stage"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/stage/g2-live.zip"
+          echo "$ARTIFACT_SHA  $RUNNER_TEMP/stage/g2-live.zip" | sha256sum -c -
+          python -B -c 'import json,os,pathlib; h=os.environ["ARTIFACT_SHA"]; p=pathlib.Path(os.environ["RUNNER_TEMP"]); m=json.loads(pathlib.Path("research/buffalo-lab/custody/g2-executable-release-pin.json").read_text()); m["classification"]="Pinned Seldon comparison facts V2 terminal or failure evidence"; m["artifacts"]=[dict(file="g2-live.zip",artifact_id=int(os.environ["ARTIFACT_ID"]),run_id=int(os.environ["GITHUB_RUN_ID"]),head_sha=os.environ["RELEASE_HEAD"],sha256=h,size_bytes=(p/"stage/g2-live.zip").stat().st_size,kind="evidence_audit",key="sha256/"+h+".zip")]; (p/"live-manifest.json").write_text(json.dumps(m))'
+      - name: Preserve evidence and independently restore from R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py publish --manifest "$RUNNER_TEMP/live-manifest.json" --directory "$RUNNER_TEMP/stage" | tee "$RUNNER_TEMP/live-publish.jsonl"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest "$RUNNER_TEMP/live-manifest.json" --directory "$RUNNER_TEMP/restored" | tee "$RUNNER_TEMP/live-restore.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-seldon-${{ inputs.arm }}-live-custody-receipt
+          path: |
+            ${{ runner.temp }}/live-manifest.json
+            ${{ runner.temp }}/live-publish.jsonl
+            ${{ runner.temp }}/live-restore.jsonl
+          if-no-files-found: warn

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "classification": "Pinned exact disabled executable release from 46349389600; no live pilot.",
+  "artifacts": [
+    {
+      "file": "release.zip",
+      "artifact_id": 15344909168,
+      "run_id": 46349389600,
+      "head_sha": "66431fa29e24fa8014ac30556461f16fb8a14991",
+      "sha256": "247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd",
+      "size_bytes": 709377714,
+      "kind": "evidence_audit",
+      "key": "sha256/247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd.zip"
+    }
+  ]
+}

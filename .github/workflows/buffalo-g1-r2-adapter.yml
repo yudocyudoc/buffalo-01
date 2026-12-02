@@ -1,0 +1,35 @@
+name: Buffalo G1.4b exact remote registry adapter rehearsal
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  adapter:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event_name == 'push' && github.ref == 'refs/heads/research/buffalo-custody' && github.event.head_commit.message == 'Exercise exact dormant host remote registry adapter in R2 rehearsal'
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact copied adapter, rehearsal-only namespace
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          sha256sum research/buffalo-lab/custody/r2-claim-registry.mjs
+          node research/buffalo-lab/custody/r2-adapter-rehearsal.mjs | tee "$RUNNER_TEMP/r2-adapter-rehearsal.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-exact-remote-adapter
+          path: ${{ runner.temp }}/r2-adapter-rehearsal.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,24 @@
+name: Buffalo custody (private R2)
+# Initial migration completed in run 46223778480 at acef81a1cea3df96fc5e56ea37d46fb5babf61ad.
+# Historical bootstrap remains reproducible by that commit; never re-download
+# expiring initial ZIPs as part of ordinary custody CI.
+on:
+  pull_request:
+    paths:
+      - 'research/buffalo-lab/custody/**'
+      - '.github/workflows/buffalo-custody.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s research/buffalo-lab/custody -p '*_test.py' -v

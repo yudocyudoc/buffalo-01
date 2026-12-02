@@ -1,0 +1,31 @@
+name: Buffalo inspect actual A/E usage evidence (no inference)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event.head_commit.message == 'Inspect preserved native usage contract from first live attempt'
+    runs-on: ubuntu-latest
+    environment: buffalo-custody
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore original failure from R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-first-live-pin.json --directory "$RUNNER_TEMP/g2-first-live"
+      - name: Read raw observed usage and claim from original artifact
+        run: python -B research/buffalo-lab/custody/g2-inspect-first-live.py "$RUNNER_TEMP/g2-first-live/g2-live.zip" | tee "$RUNNER_TEMP/g2-first-live-usage.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g2-first-live-usage
+          path: ${{ runner.temp }}/g2-first-live-usage.json
+          if-no-files-found: error

@@ -1,0 +1,86 @@
+name: Buffalo replay exact first native response against fixed accounting (no inference)
+on:
+  push:
+    branches: ['research/buffalo-custody']
+permissions:
+  contents: read
+jobs:
+  restore:
+    if: github.repository == 'yudocyudoc/buffalo-01' && github.event.head_commit.message == 'Replay first real Gemma response against corrected accounting'
+    environment: buffalo-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore actual response without provider call
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUFFALO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-first-live-pin.json --directory "$RUNNER_TEMP/first-live"
+          python -B - <<'PY'
+          import json,zipfile,os,pathlib,hashlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"first-live"
+          with zipfile.ZipFile(root/"g2-live.zip") as z:
+              r=json.loads(z.read(next(n for n in z.namelist() if n.endswith("bound-pilot-report.json"))))
+          a=r["ledger"]["attempts"][0]; t=r["ledger"]["transport_receipts"][0]
+          assert a["id"]==t["attempt_id"] and a["request_sha"]==t["request_sha256"]
+          assert hashlib.sha256(t["response"].encode()).hexdigest()=="ebfe706668a8876801662d3bf903c66ae3bdf344215d1e173ee5f60f6c471f06"
+          (root/"real-response.json").write_text(json.dumps({"attempt":a,"transport":t,"broker":r["ledger"]["quote_broker"]}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: first-live-response-replay
+          path: ${{ runner.temp }}/first-live/real-response.json
+          if-no-files-found: error
+  replay:
+    needs: restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '51dd8cd0f7a261424ac4e9d3d7d0402b81b6cda9'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: first-live-response-replay
+          path: ${{ runner.temp }}/replay
+      - name: Validate actual original response, planner and reconciliation without alteration
+        run: |
+          set -euo pipefail
+          node --test research/buffalo-lab/c1-parity/commercial-contract.test.mjs
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {quotedUsage} from './research/buffalo-lab/c1-parity/commercial-contract.mjs';
+          import {validateResponse} from './research/buffalo-lab/c1-parity/semantic-dispatch-guard.mjs';
+          import {validateGuidedPlanner} from './research/buffalo-lab/c1-parity/semantic-live-plan.mjs';
+          import {reconcileHostTransport} from './research/buffalo-lab/c1-parity/durable-reconciliation.mjs';
+          const {attempt:a,transport:t,broker}=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/replay/real-response.json'));
+          const raw=t.response,wire=JSON.parse(a.request),h=createHash('sha256').update(raw).digest('hex');
+          assert.equal(h,'ebfe706668a8876801662d3bf903c66ae3bdf344215d1e173ee5f60f6c471f06');
+          const {r}=validateResponse(raw,wire,false,{native:true});
+          // Step zero only compares get_run_info with empty arguments; later-step
+          // context is unused but the validator eagerly constructs all expectations.
+          validateGuidedPlanner(r,0,{ids:[]});
+          const charge=quotedUsage(r.usage,wire,'NATIVE_BINDING');
+          assert.equal(charge,715000);
+          assert(charge<=a.reserved);
+          // Hypothetical accounting settlement only; do not modify the original failed ledger.
+          const hypothetical={...a,response:raw,response_sha:h,charged:charge};
+          reconcileHostTransport({quote_broker:broker,transport_receipts:[t]},hypothetical);
+          assert.equal(JSON.stringify(r),raw);
+          console.log('BUFFALO_REAL_RESPONSE_REPLAY_PASS '+JSON.stringify({raw_sha256:h,quoted_charge_nano_usd:charge,provider_usage:r.usage,planner_step:0,original_ledger_unchanged:true,new_inference_calls:0}));
+          NODE

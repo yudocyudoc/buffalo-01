@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {openModelLab} from './model-lab-client.mjs';
 import {createSensitivityTools} from './sensitivity-tools.mjs';
 import {loadSensitivity} from './sensitivity-client.mjs';
+import {evaluateCalibrationGrid} from './calibration-payoff.mjs';
 import {session} from './test-session.mjs';
 import {createConversationJournal,recoverHistoricalMessages} from './conversation-client.mjs';
 
@@ -80,5 +81,29 @@ export async function reopenSensitivityTools(request,state){
  const lab=await openModelLab(request),client=createSensitivityTools(request,lab);
  const value=await client.clientReply({type:'tool_call_request',callId:'reopen',toolName:'get_sensitivity_report',arguments:{analysis_id:state.report.analysis_id}},lab.model);
  assert.equal(value.isError,false);assert.equal(value.result.analysis_id,state.report.analysis_id);
+ // Independent synthetic observations, not copied from the solver or from a fitted run.
+ const report=await loadSensitivity(request,state.report.analysis_id);
+ const times=[0,10,20,30,40,50],values=[];
+ const analytic=margin=>{
+  let x=10,y=0;const sampled=[];
+  for(let i=0;i<=400;i++){
+   if(i%80===0)sampled.push(x);
+   [x,y]=[x+0.125*((1+margin)*y-x)/5,y+0.125*(1.2*x-y)/5];
+  }
+  return sampled;
+ };
+ values.push(...analytic(0.1));
+ const raw=JSON.stringify({source:{kind:'synthetic_control',label:'independent Euler recurrence; margin 0.1'},timeUnits:'years',time:times,observations:{[output]:{units:'missiles',values}}});
+ const definition={name:'Known margin fit',method:'equal_variable_scaled_mse',elements:[{variableName:output,scale:10}]};
+ const evaluated=await evaluateCalibrationGrid(report,raw,definition);
+ for(const r of evaluated.evaluations){
+  const expected=analytic(r.parameter_value).reduce((s,x,i)=>s+((x-values[i])/10)**2/values.length,0);
+  assert(Math.abs(r.score-expected)<1e-10*Math.max(1,Math.abs(expected)));
+ }
+ assert(evaluated.best_evaluated.score<1e-16);
+ assert.deepEqual(evaluated.best_evaluated.run_ids,[report.runs[1].run_id]);
+ assert.deepEqual(await loadSensitivity(request,report.analysis_id),report);
+ assert.deepEqual(lab.identity(),{revision:report.base.revision,model_sha256:report.base.model_sha256});
+ console.log('BUFFALO_B1_CALIBRATION_PAYOFF_CONTROL '+JSON.stringify({analysis_id:report.analysis_id,dataset_sha256:evaluated.dataset_sha256,payoff_sha256:evaluated.payoff_sha256,method:definition.method,source:'synthetic_control',scores:evaluated.evaluations.map(r=>({parameter:r.parameter_value,score:r.score})),best:evaluated.best_evaluated,commercial_calls:0}));
  console.log('BUFFALO_B1_MERLIN_DYNAMIC_SENSITIVITY_REOPENED '+JSON.stringify({analysis_id:state.report.analysis_id,revision:state.report.base.revision,scenarios:state.report.runs.length,provider:'controlled',commercial_calls:0}));
 }

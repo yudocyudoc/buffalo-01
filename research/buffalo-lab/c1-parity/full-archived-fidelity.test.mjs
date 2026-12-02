@@ -65,3 +65,16 @@ test('V0/V1 archived Full real A/E regression, no new inference', {skip:!input||
  assert(r.v1.omissions[0].targets.includes('dominance'));
  assert.equal(r.live_provider_calls,0);assert.equal(r.new_simulations,0);
 });
+
+import {auditAliasRun} from './full-alias-archived-regression.mjs';
+import {checkPairedTrajectoryEquality} from '../../../infra/full-runtime/ltm-fidelity.mjs';
+test('Paired equality distinguishes translated levels from identical trajectories',()=>{
+ const reference={samples:3,trajectories:[{variable:'x',delta:{min:{value:10},max:{value:10},max_abs:10}}]};
+ assert.equal(checkPairedTrajectoryEquality(reference,'x').status,'contradicted');
+ assert.equal(checkPairedTrajectoryEquality(reference,'missing').status,'unverified');
+ assert.equal(checkPairedTrajectoryEquality({...reference,trajectories:[{variable:'x',delta:{min:{value:0},max:{value:0},max_abs:0}}]},'x').status,'supported');
+});
+test('Archived alias A/E: six invalid arguments rejected before handler, two false equality claims', {skip:!input||!process.env.BUFFALO_ALIAS_LIVE_ZIP},async()=>{
+ const r=await auditAliasRun(input,process.env.BUFFALO_ALIAS_LIVE_ZIP);
+ assert.equal(r.rejected.length,6);assert.equal(r.valid_control.handler_invocations,1);assert.equal(r.lint.results.length,2);
+});

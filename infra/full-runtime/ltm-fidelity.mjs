@@ -99,3 +99,19 @@ export function checkLtmClaim(facts, claim) {
   const t = samples[0], actual = data.values[facts.time.indexOf(t)];
   return result(kind === 'above' ? actual > value : matchesPrecision(actual,value,decimals), {time:t,value:actual});
 }
+
+
+// The reference is the validated full-grid intervention projection, not prose.
+// Equality refers to the observed levels, not shape or normalized scores.
+export function checkPairedTrajectoryEquality(reference, variable, tolerance = 0) {
+  const rows = reference?.trajectories?.filter(t => t.variable === variable);
+  if (!Array.isArray(rows) || rows.length !== 1 || !finite(tolerance) || tolerance < 0 ||
+      !Number.isSafeInteger(reference.samples) || reference.samples < 1) return unknown('missing_or_ambiguous_paired_trajectory');
+  const d = rows[0].delta;
+  if (!finite(d?.max_abs) || d.max_abs < 0 || !finite(d.min?.value) || !finite(d.max?.value) ||
+      d.min.value > d.max.value || d.max_abs !== Math.max(Math.abs(d.min.value), Math.abs(d.max.value))) return unknown('invalid_paired_delta');
+  return result(d.max_abs <= tolerance, {
+    variable, samples: reference.samples, min_delta: d.min.value, max_delta: d.max.value,
+    max_abs_delta: d.max_abs, tolerance
+  });
+}

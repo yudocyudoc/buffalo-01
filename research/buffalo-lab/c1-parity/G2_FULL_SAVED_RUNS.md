@@ -33,3 +33,7 @@ The previous real ILE attempt [46583263841](https://github.com/yudocyudoc/buffal
 ## Alias live preparation
 
 The existing alias ledger is unchanged. The host, native relay, live broker factory and runner now require its exact plan/phase. Historical permits remain verifiable for audit but cannot open a new live run. Separate explicit operator approval remains required; LIVE_ACTIVATION_ENABLED=false. Use describe-full-aliases and prepare-full-aliases. No new cases, simulations, prompt changes or verifier feedback during the session. Post-run review remains a separate offline projection.
+
+## Alias live regression (46774542754)
+
+Validate original Zod analysis-tool schemas before invoking handlers in Full alias sessions. Return every field error together, including exact allowed aliases; no argument repair. The archived six calls to discuss_model_across_runs all omit prompt, three use Intervention. Replay through the actual pre-handler wrapper and native schema, with a controlled handler (zero provider calls). For A, apply explicit quote annotations to both Merlin and nested engine: distinguish missing full-grid series delivery from the independently contradicted claim of identical inventory levels (all 961 deltas +10). New post-run packets expose factual_lint_status=PENDING_EXPLICIT_ANNOTATIONS and variable/sample delivery metadata; lintFullReview consumes reviewer annotations, not arbitrary prose. This is not automatic extraction or a complete scientific score. No new live admission or simulation.

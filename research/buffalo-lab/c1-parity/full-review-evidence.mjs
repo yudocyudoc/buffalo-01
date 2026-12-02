@@ -10,6 +10,7 @@ import {loadFullPilotInputs} from './pilot-permit-handoff.mjs';
 import {TARGETS} from './semantic-packets.mjs';
 import {sha} from './semantic-live-plan.mjs';
 import {savedRunClient} from './full-saved-runs.mjs';
+import {checkPairedTrajectoryEquality} from '../../../infra/full-runtime/ltm-fidelity.mjs';
 
 function parseJson(text){
  if(typeof text!=='string')return null;
@@ -32,7 +33,10 @@ function observedEvidence(session,attempts,client){
   assert.equal(sha({result:payload,isError:false}),entry.response_sha256,'REVIEW_EVIDENCE_RESPONSE_HASH');
   if(entry.run_bindings!==undefined)assert.deepEqual(entry.run_bindings,bindings,'REVIEW_EVIDENCE_RUN_BINDINGS');
   if(fact.kind==='series'&&Object.values(payload).every(s=>Object.keys(s).length===1))continue;
-  received.push({...fact,payload,run_ids:bindings.map(b=>b.native_run_id)});
+  const series = fact.kind==='series' ? Object.fromEntries(Object.entries(payload).map(([id,data])=>[
+   id,{variables:Object.keys(data).filter(k=>k!=='time').map(k=>k.toLowerCase().replace(/\s+/g,'_')),samples:data.time.length}
+  ])) : undefined;
+  received.push({...fact,payload,run_ids:bindings.map(b=>b.native_run_id),...(series?{series}: {})});
  }
  const planner=attempts.filter(a=>a.kind==='planner');
  const readEvents=session.events.filter(e=>e.toolName==='read_file'&&e.isError===false);
@@ -59,6 +63,27 @@ function observedEvidence(session,attempts,client){
  return {client_delivered:received.map(({payload,...fact})=>fact),client_failed:failed,merlin_delivered:merlin,engines};
 }
 
+// Explicit reviewer projection, not an automatic natural-language classifier.
+export function lintTrajectoryAnnotation(caseReview,annotation){
+ const {output_id,start,end,quote,variable}=annotation;
+ const output=caseReview.review.outputs.find(o=>o.id===output_id);
+ assert(output&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>start&&end<=output.text.length,'REVIEW_ANNOTATION_SPAN');
+ assert.equal(output.text.slice(start,end),quote,'REVIEW_ANNOTATION_QUOTE');
+ assert.equal(annotation.kind,'identical_trajectory','REVIEW_ANNOTATION_KIND');
+ const evidence=caseReview.evidence;
+ const deliveries=output.actor==='Merlin' ? (evidence?.merlin_delivered??[]) :
+  (evidence?.engines??[]).filter(e=>e.attempt_id===output.id).flatMap(e=>e.delivered);
+ // A pair must be observed in the exact evidence sent to this actor, not merely in the client cache.
+ const reference=caseReview.review.reference;
+ const ids=reference.identities.map(i=>i.run_id);
+ const delivered=deliveries.filter(d=>d.kind==='series');
+ const observed=delivered.some(d=>ids.every(id=>d.run_ids.includes(id))&&
+  Object.values(d.series??{}).length===2&&Object.values(d.series).every(s=>s.variables.includes(variable)&&s.samples===reference.samples));
+ return {output_id,output_sha256:output.output_sha256,start,end,quote,kind:annotation.kind,variable,
+  execution_evidence:observed?'FULL_GRID_PAIR_DELIVERED':'FULL_GRID_PAIR_NOT_ESTABLISHED',
+  reference_verdict:checkPairedTrajectoryEquality(reference,variable)};
+}
+
 // Create a post-run review packet. Evidence delivery is verified independently
 // from manual claim and omission annotation. Coverage records exact matches.
 export function prepareFullReview(report,ledger,cases){
@@ -67,6 +92,7 @@ export function prepareFullReview(report,ledger,cases){
  return {contract:'BUFFALO_FULL_POST_RUN_REVIEW_V1',origin:report.origin,
   delivery_basis:'EXACT_ARCHIVED_PAYLOAD_MATCHES',
   annotation_status:report.origin==='controlled_fixture'?'CONTROLLED_OUTPUT_ONLY':'AWAITING_MANUAL_REVIEW',
+  factual_lint_status:'PENDING_EXPLICIT_ANNOTATIONS',
   cases:ledger.rows.map(row=>{
    const prepared=cases[row.caseId];
    assert.equal(prepared.evidence_sha256,row.evidence_sha256,'REVIEW_SOURCE_IDENTITY');

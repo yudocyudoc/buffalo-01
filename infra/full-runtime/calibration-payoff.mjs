@@ -54,6 +54,19 @@ export async function evaluateCalibrationGrid(report,raw,definition){
  require(Object.keys(observations).every(n=>report.outputs.includes(n)),'PAYOFF_MISSING_OUTPUT');
  const evaluations=[];
  for(const run of report.runs){
+  evaluations.push(scoreCalibrationCandidate(run,dataset,payoff));
+ }
+ const minimum=Math.min(...evaluations.map(r=>r.score));
+ return {kind:'calibration_grid_evaluation_v1',source:'client-reported simulation / supplied observations',base:identity,
+  analysis_id:report.analysis_id,report_sha256:await digest(JSON.stringify(report)),dataset_sha256:dataset.source_sha256,
+  payoff_sha256:await digest(JSON.stringify(payoff)),dataset,payoff,action:'minimize',evaluations,
+  best_evaluated:{score:minimum,run_ids:evaluations.filter(r=>r.score===minimum).map(r=>r.run_id)},
+  limitation:'minimum among evaluated grid candidates only; not a global optimum or model validation'};
+}
+
+// Shared objective; caller validates the dataset, payoff and full trajectory.
+export function scoreCalibrationCandidate(run,dataset,payoff){
+ const {time,observations}=dataset.data,definition=payoff.definition;
   // Exact matching only. Do not silently use the closest simulation time.
   const index=new Map(run.series.time.map((t,i)=>[t,i]));
   require(time.every(t=>index.has(t)),'PAYOFF_OBSERVATION_OFF_GRID');
@@ -68,12 +81,5 @@ export async function evaluateCalibrationGrid(report,raw,definition){
   });
   const score=components.reduce((s,c)=>s+c.normalized_mse/components.length,0);
   require(finite(score),'PAYOFF_NONFINITE_SCORE');
-  evaluations.push({run_id:run.run_id,model_sha256:run.model_sha256,parameter_value:run.parameter_value,score,components});
- }
- const minimum=Math.min(...evaluations.map(r=>r.score));
- return {kind:'calibration_grid_evaluation_v1',source:'client-reported simulation / supplied observations',base:identity,
-  analysis_id:report.analysis_id,report_sha256:await digest(JSON.stringify(report)),dataset_sha256:dataset.source_sha256,
-  payoff_sha256:await digest(JSON.stringify(payoff)),dataset,payoff,action:'minimize',evaluations,
-  best_evaluated:{score:minimum,run_ids:evaluations.filter(r=>r.score===minimum).map(r=>r.run_id)},
-  limitation:'minimum among evaluated grid candidates only; not a global optimum or model validation'};
+  return {run_id:run.run_id,model_sha256:run.model_sha256,parameter_value:run.parameter_value,score,components};
 }

@@ -25,10 +25,20 @@ export async function runSensitivityGrid(baseModel,plan,outputs,{baseIdentity=nu
  const {parameter,values,steps}=prepareGrid(model,definition,requested);
  const baseHash=digest(model);
  if(baseIdentity!==null)require(keys(baseIdentity,['revision','model_sha256'])&&Number.isSafeInteger(baseIdentity.revision)&&baseIdentity.revision>0&&baseIdentity.model_sha256===baseHash,'GRID_BASE_IDENTITY_MISMATCH');
- const simulator={name:'PySD',version:'3.14.0',source:'client',implementation_sha256:impl()};
+ const simulator=scalarSimulatorIdentity();
  const analysis_id=randomUUID(),runs=[];
  const spec=model.specs;
  for(const value of values){
+  runs.push(await runScalarScenario(model,parameter,value,requested,steps));
+ }
+ require(digest(model)===baseHash,'GRID_BASE_MUTATED');
+ return {status:'completed',analysis_id,kind:'deterministic_incremental_grid',base:{model_sha256:baseHash,...(baseIdentity?{revision:baseIdentity.revision}:{}),model},plan:definition,outputs:requested,simulator,execution:{integrationMethod:'Euler',dt:spec.dt},runs};
+}
+
+// Internal primitive: callers validate model, parameter and budget via prepareGrid.
+export const scalarSimulatorIdentity=()=>({name:'PySD',version:'3.14.0',source:'client',implementation_sha256:impl()});
+export async function runScalarScenario(model,parameter,value,requested,steps){
+ const spec=model.specs;
   const scenario=structuredClone(model);
   scenario.variables.find(v=>v.name===parameter).equation=String(value);
   const model_sha256=digest(scenario),run_id=randomUUID();
@@ -45,8 +55,6 @@ export async function runSensitivityGrid(baseModel,plan,outputs,{baseIdentity=nu
    entries.push([name,column]);
   }
   require(digest(scenario)===model_sha256,'GRID_SCENARIO_MUTATED');
-  runs.push({run_id,parameter_value:value,model_sha256,model:scenario,series:Object.fromEntries(entries)});
- }
- require(digest(model)===baseHash,'GRID_BASE_MUTATED');
- return {status:'completed',analysis_id,kind:'deterministic_incremental_grid',base:{model_sha256:baseHash,...(baseIdentity?{revision:baseIdentity.revision}:{}),model},plan:definition,outputs:requested,simulator,execution:{integrationMethod:'Euler',dt:spec.dt},runs};
+  return {run_id,parameter_value:value,model_sha256,model:scenario,series:Object.fromEntries(entries)};
+
 }

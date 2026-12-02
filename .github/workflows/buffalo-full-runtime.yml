@@ -38,6 +38,7 @@ jobs:
           test "$(docker inspect --format '{{.Config.User}}' full)" = node
           docker exec full node infra/full-runtime/test-rest.mjs
           docker exec full node infra/full-runtime/test-simulation-image.mjs
+          docker exec full node infra/full-runtime/test-sensitivity-grid.mjs > "$RUNNER_TEMP/sensitivity-grid.json"
           docker exec full node infra/full-runtime/test-smoke-receipt-fixture.mjs > "$RUNNER_TEMP/quantitative-fixture.json"
           chmod 644 "$RUNNER_TEMP/quantitative-fixture.json"
           docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
@@ -53,7 +54,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: quantitative-intervention-${{ github.run_id }}
-          path: ${{ runner.temp }}/quantitative-intervention.json
+          path: |
+            ${{ runner.temp }}/quantitative-intervention.json
+            ${{ runner.temp }}/sensitivity-grid.json
           retention-days: 30
           if-no-files-found: error
   native:

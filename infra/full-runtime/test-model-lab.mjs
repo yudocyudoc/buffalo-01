@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {openModelLab} from './model-lab-client.mjs';
+import {runSensitivityGrid} from './sensitivity-grid.mjs';
 import {session} from './test-session.mjs';
 import {createConversationJournal,recoverHistoricalMessages} from './conversation-client.mjs';
 
@@ -94,5 +95,19 @@ export async function reopenModelLab(request,state){
   assert.equal(recovered[id]['Our Weapons'].at(-1),state.records[i].series.our_weapons.at(-1));
  }
  assert.deepEqual(await recoverHistoricalMessages(request,state.conversationId),state.history);
+ // B1.2: sensitivity of the recovered immutable revision, with independent
+ // scenario copies and real PySD. No current-model mutation or new inference.
+ const plan={name:'Safety margin grid',method:'grid',numRuns:3,variables:[{variableName:parameter,distribution:'incremental',min:0.05,max:0.15}]};
+ const grid=await runSensitivityGrid(lab.model,plan,columns,{baseIdentity:lab.identity()});
+ assert.equal(grid.base.model_sha256,state.revised.model_sha256);
+ assert.deepEqual(grid.runs.map(r=>r.parameter_value),[0.05,0.1,0.15]);
+ for(const run of grid.runs){
+  requireSeries({series:{time:run.series.time,our_weapons:run.series['Our Weapons'],their_weapons:run.series['Their Weapons']}},run.parameter_value);
+ }
+ assert.deepEqual(lab.identity(),state.revised);
+ assert.deepEqual((await lab.clientRequest({type:'get_run_info'},lab.model)).runs.map(r=>r.id),state.runIds);
+ const middle=grid.runs[1].series['Our Weapons'];
+ assert(middle.every((x,i)=>Math.abs(x-state.records[1].series.our_weapons[i])<1e-8*Math.max(1,Math.abs(x))));
+ console.log('BUFFALO_B1_PYSD_SENSITIVITY_GRID '+JSON.stringify({analysis_id:grid.analysis_id,base:grid.base.model_sha256,values:grid.runs.map(r=>r.parameter_value),final:grid.runs.map(r=>r.series['Our Weapons'].at(-1)),samples:401,cross_backend_middle:'agreement_with_saved_simlin',commercial_calls:0}));
  console.log('BUFFALO_B1_NATIVE_MODEL_LAB_REOPENED '+JSON.stringify({provider:'controlled',commercial_calls:0,run_ids:state.runIds,revisions:[state.base.revision,state.revised.revision],scientific_scope:'Euler recurrence control; not Schoenberg reproduction or agent efficacy'}));
 }

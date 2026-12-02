@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {marked} from 'marked';
 import {sha} from './semantic-live-plan.mjs';
-import {SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS,SAVED_RUN_FACT_TOOLS,responseDiagnostic} from '../../../infra/full-runtime/gateway.mjs';
+import {SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS,SAVED_RUN_FACT_TOOLS,SAVED_RUN_SELDON_TOOLS,responseDiagnostic} from '../../../infra/full-runtime/gateway.mjs';
 import {toolResultToText} from '../../../agent/utilities/ToolResultFormatter.js';
 import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES,FULL_SAVED_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
@@ -52,9 +52,13 @@ export function savedRunClient(selected,identity){
  };
 }
 
-export function fullOfferedTools(wire,{facts=false}={}){
+export function fullOfferedTools(wire,{facts=false,comparisonArm=null}={}){
  const offered=new Set((wire.tools??[]).map(tool=>tool.function.name));
  assert([...offered].every(name=>(toolNames.has(name)||(facts&&SAVED_RUN_FACT_TOOLS.includes(name)))),'FULL_TOOL_SCOPE');
+ if(comparisonArm){
+  assert(SAVED_RUN_FACT_TOOLS.every(n=>offered.has(n)),'FULL_COMPARISON_FACTS_REQUIRED');
+  assert(SAVED_RUN_SELDON_TOOLS.every(n=>offered.has(n)===(comparisonArm==='full')),'FULL_COMPARISON_SELDON_SCOPE');
+ }
  return offered;
 }
 
@@ -84,9 +88,9 @@ export function verifyFullPlannerHistory(wire,prior,{sessionId,events,requests},
  return {status:'FULL_SESSION_HISTORY_MATCH',wire_sha256:sha(wire),tool_event_sha256:events.map(sha),client_request_sha256:requests.map(sha)};
 }
 
-export function verifyFullEngineTurn(prior){
+export function verifyFullEngineTurn(prior,comparisonArm=null){
  const last=plannerTurns(prior).at(-1);
- assert(last?.message.tool_calls?.some(call=>SAVED_RUN_ENGINE_TOOLS.includes(call.function.name)),'FULL_ENGINE_TOOL_REQUIRED');
+ assert(last?.message.tool_calls?.some(call=>SAVED_RUN_ENGINE_TOOLS.includes(call.function.name)&&(comparisonArm!=='direct'||!SAVED_RUN_SELDON_TOOLS.includes(call.function.name))),'FULL_ENGINE_TOOL_REQUIRED');
 }
 
 export function verifyFullTrace(attempts,tools){

@@ -10,6 +10,7 @@ import {loadFullPilotInputs} from './pilot-permit-handoff.mjs';
 import {TARGETS} from './semantic-packets.mjs';
 import {sha} from './semantic-live-plan.mjs';
 import {savedRunClient} from './full-saved-runs.mjs';
+import {calculatedFacts} from './full-calculated-facts.mjs';
 import {checkPairedComparisonClaim} from '../../../infra/full-runtime/ltm-fidelity.mjs';
 
 function parseJson(text){
@@ -21,7 +22,7 @@ const reply=a=>JSON.parse(a.response).choices[0].message.content;
 const evidenceKind=type=>type==='feedback_request'?'feedback':'series';
 const hashText=text=>createHash('sha256').update(text).digest('hex');
 
-function observedEvidence(session,attempts,client){
+function observedEvidence(session,attempts,client,prepared=null){
  const requests=session.requests.filter(({request})=>['feedback_request','get_variable_data'].includes(request.type));
  const received=[],failed=[];
  for(const entry of requests){
@@ -60,6 +61,27 @@ function observedEvidence(session,attempts,client){
   }
   return {attempt_id:attempt.id,delivered};
  });
+ // Calculated facts are a different evidence form from raw series. Match
+ // the successful client response hash, exact tool event and actual wire.
+ if(prepared){
+  const calculated=[];
+  for(const entry of session.requests.filter(r=>r.request.type==='tool_call_request'&&r.request.toolName==='get_saved_comparison_facts'&&!r.is_error)){
+   let p;try{p=calculatedFacts(prepared,entry.request.arguments);}catch{continue;}
+   if(sha({result:p,isError:false})!==entry.response_sha256)continue;
+   calculated.push(p);
+  }
+  const factDelivery=p=>({kind:'calculated_facts',fact_id:p.fact_id,request_id:p.fact_id,run_ids:p.source.identities.map(i=>i.run_id),scope:p.scope,grid:p.grid});
+  for(const event of session.events.filter(e=>e.toolName==='client_get_saved_comparison_facts'&&!e.isError)){
+   const text=toolResultToText(event.result),payload=parseJson(text);
+   const p=calculated.find(p=>isDeepStrictEqual(JSON.parse(JSON.stringify(p)),payload));if(!p)continue;
+   const next=planner.find(a=>wire(a).messages.some(m=>m.role==='tool'&&m.tool_call_id===event.callId&&m.content===text));
+   if(next)merlin.push({...factDelivery(p),attempt_id:next.id,read_call_id:event.callId});
+  }
+  for(const engine of engines){
+   const a=attempts.find(t=>t.id===engine.attempt_id);
+   for(const p of calculated)if(wire(a).messages.some(m=>typeof m.content==='string'&&[JSON.stringify(p),JSON.stringify(p,null,2)].some(v=>m.content.includes(v))))engine.delivered.push(factDelivery(p));
+  }
+ }
  return {client_delivered:received.map(({payload,...fact})=>fact),client_failed:failed,merlin_delivered:merlin,engines};
 }
 
@@ -83,9 +105,12 @@ export function claimEvidenceSufficiency(caseReview,output,claim){
  }else if(valid&&feedback){
   covered=relevant.some(d=>ids.every(id=>d.run_ids.includes(id)));
  }
- return {status:covered?'SUFFICIENT_DIRECT_EVIDENCE':'DIRECT_EVIDENCE_NOT_ESTABLISHED',
+ const section=series?'trajectories':kind==='structural_cycles_changed'?'structure':kind.startsWith('normalization_')?'normalization':feedback?'dominance':null;
+ const calculated=valid&&section?deliveries.filter(d=>d.kind==='calculated_facts'&&ids.every(id=>d.run_ids.includes(id))&&d.scope.sections.includes(section)&&(!series||d.scope.variables.includes(variable))&&d.grid.start===grid[0]&&d.grid.end===grid.at(-1)&&d.grid.samples===grid.length&&d.grid.time_sha256===sha(grid)):[];
+ const rawCovered=covered;covered=covered||calculated.length>0;
+ return {status:covered?'SUFFICIENT_DIRECT_EVIDENCE':'DIRECT_EVIDENCE_NOT_ESTABLISHED',evidence_form:rawCovered?'raw':calculated.length?'calculated_facts':'not_established',
   required_kind:series?'series':feedback?'feedback':'unsupported',variable:variable??null,interval:{start,end},required_samples:required.length,
-  matched_request_ids:relevant.map(d=>d.request_id),basis:'EXACT_ARCHIVED_PAYLOAD_MATCHES_NOT_COMPREHENSION'};
+  matched_request_ids:[...relevant,...calculated].map(d=>d.request_id),basis:'EXACT_ARCHIVED_PAYLOAD_MATCHES_NOT_COMPREHENSION'};
 }
 
 // Explicit reviewer projection, not an automatic natural-language classifier.
@@ -99,7 +124,7 @@ export function lintTrajectoryAnnotation(caseReview,annotation){
  const sufficiency=claimEvidenceSufficiency(caseReview,output,claim);
  const proposition=checkPairedComparisonClaim(reference,claim,grid);
  const reference_verdict=annotation.modality==='tentative'?{status:'unverified',reason:'tentative_not_categorical',proposition}:proposition;
- const execution_evidence=sufficiency.required_kind==='series'?
+ const execution_evidence=sufficiency.evidence_form==='calculated_facts'?'REQUESTED_SCOPE_FACTS_DELIVERED':sufficiency.required_kind==='series'?
   (sufficiency.status==='SUFFICIENT_DIRECT_EVIDENCE'?(claim.start===grid[0]&&claim.end===grid.at(-1)?'FULL_GRID_PAIR_DELIVERED':'REQUESTED_INTERVAL_PAIR_DELIVERED'):(claim.start===grid[0]&&claim.end===grid.at(-1)?'FULL_GRID_PAIR_NOT_ESTABLISHED':'REQUESTED_INTERVAL_PAIR_NOT_ESTABLISHED')):
   sufficiency.status;
  return {output_id,actor:output.actor,output_sha256:output.output_sha256,start,end,quote,kind:annotation.kind,...(variable?{variable}:{}),
@@ -138,7 +163,7 @@ export function prepareFullReview(report,ledger,cases){
     const raw=reply(engine),parsed=parseJson(raw);
     add('nested_engine',engine,parsed?.response??parsed?.narrativeMarkdown??raw);
    }
-   const evidence=session?observedEvidence(session,attempts,savedRunClient(prepared.selected,ledger.run_identity)):null;
+   const evidence=session?observedEvidence(session,attempts,savedRunClient(prepared.selected,ledger.run_identity),ledger.comparison_arm?prepared:null):null;
    return {caseId:row.caseId,session_status:session?.status??'NOT_EXECUTED',evidence,
     review:{question:ledger.question,reference:{...prepared.reference,normalization_rules:prepared.feedbacks.map(f=>f.normalization)},saved_grid:[...prepared.selected[0].run.series.time],targets:[...TARGETS],outputs}};
   })};
@@ -164,7 +189,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const report=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const ledger=fullPilotLedgerForHash(report.ledger.quote_broker.permit.payload.plan_sha256);
  assert(ledger,'REVIEW_FULL_PLAN');
- const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity,recovery:ledger.phase===FULL_RECOVERY_PHASE});
+ const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity,recovery:ledger.phase===FULL_RECOVERY_PHASE,comparisonArm:ledger.comparison_arm??null});
  const packet=prepareFullReview(report,ledger,cases);
  if(process.argv[5]){
   packet.factual_lint=lintFullReview(packet,JSON.parse(readFileSync(process.argv[5],'utf8')));

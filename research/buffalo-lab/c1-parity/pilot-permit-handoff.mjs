@@ -12,7 +12,7 @@ import {PLAN_HASH,verifyDisabledLedger} from './semantic-dispatch-guard.mjs';
 import {QUOTE,quotedReserve,endpoint} from './commercial-contract.mjs';
 import {permitBytes,verifyLivePermit,claimIdentity} from './quote-rehearsal-broker.mjs';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
-import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,fullRecoveryPilotLedger,fullPilotLedgerForHash,verifyFullPilotLedger} from './full-pilot-plan.mjs';
+import {FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE,FULL_COMPARISON_PHASES,FULL_PILOT_MAX_CALLS,fullPilotLedger,fullAliasPilotLedger,fullRecoveryPilotLedger,fullComparisonPilotLedger,fullPilotLedgerForHash,verifyFullPilotLedger} from './full-pilot-plan.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const hex=(s,n)=>typeof s==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(s);
 export function publicFingerprint(pem){
@@ -34,8 +34,8 @@ export async function loadPilotInputs(root){
  }
  return {ledger,templates,cases,families};
 }
-export async function loadFullPilotInputs(root,{aliases=false,recovery=false}={}){
- const ledger=recovery?fullRecoveryPilotLedger():aliases?fullAliasPilotLedger():fullPilotLedger();
+export async function loadFullPilotInputs(root,{aliases=false,recovery=false,comparisonArm=null}={}){
+ const ledger=comparisonArm?fullComparisonPilotLedger(comparisonArm):recovery?fullRecoveryPilotLedger():aliases?fullAliasPilotLedger():fullPilotLedger();
  const families=readZip(root,'families.zip',SOURCE.archive_sha256,'c1-parity-families-false-false-false-false-false-false-false-true.json');
  const cases={};
  for(const row of ledger.rows){
@@ -60,10 +60,11 @@ export function makeUnsignedProposal({templates,expectedHead,accountId,runId,sig
  assert(Number.isSafeInteger(maxCalls)&&maxCalls>=1&&maxCalls<=POLICY.pilot_max_calls,'HANDOFF_CALL_CAP');
  assert(Number.isSafeInteger(budgetNano)&&budgetNano>0,'HANDOFF_BUDGET_REQUIRED');
  assert(Number.isSafeInteger(notBeforeMs)&&Number.isSafeInteger(expiresMs)&&expiresMs>notBeforeMs&&expiresMs-notBeforeMs<=3600000,'HANDOFF_WINDOW');
- const full=[FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE].includes(phase);
+ const full=[FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE,...Object.values(FULL_COMPARISON_PHASES)].includes(phase);
  if(full){
   verifyFullPilotLedger(templates);
   assert.equal(templates.phase,phase,'FULL_HANDOFF_PHASE_MISMATCH');
+  if(templates.comparison_arm)assert(maxCalls===16&&budgetNano===449152000,'FULL_COMPARISON_EXACT_CEILING');
  }
  else{
   assert.deepEqual(Object.keys(templates),['A','E']);assert(Object.values(templates).every(t=>Array.isArray(t)&&t.length===6),'HANDOFF_TEMPLATES');

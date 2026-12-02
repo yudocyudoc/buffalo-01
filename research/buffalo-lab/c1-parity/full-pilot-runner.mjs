@@ -48,8 +48,10 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
  assert.equal(fresh.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
  assert.equal(fresh.quote_broker.permit.payload.plan_sha256,ledger.plan_sha256,'HOST_PERMIT_PLAN');
  const live=fresh.quote_broker.live_transport==='LIVE';
- assert(!structuredFacts||!live,'FULL_FACTS_CONTROLLED_ONLY');
- assert(comparisonArm===null||(!live&&structuredFacts&&['full','direct'].includes(comparisonArm)),'SELDON_COMPARATOR_CONTROLLED_ONLY');
+ const auditOnly=!!ledger.comparison_arm;
+ assert(!structuredFacts||!live||auditOnly,'FULL_FACTS_CONTROLLED_ONLY');
+ assert(comparisonArm===null||structuredFacts&&['full','direct'].includes(comparisonArm)&&(!live||auditOnly),'SELDON_COMPARATOR_CONTROLLED_ONLY');
+ if(auditOnly)assert(structuredFacts&&comparisonArm===ledger.comparison_arm,'SIGNED_COMPARISON_ARM_MISMATCH');
  if(live)assertAliasLivePayload(fresh.quote_broker.permit.payload);
  const report={contract:'BUFFALO_SD_AI_FULL_HOST_V1',status:'PENDING',origin:live?'live_provider_unverified':'controlled_fixture',
   semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[],...(comparisonArm?{comparison_arm:comparisonArm}:{})};
@@ -70,6 +72,7 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
    const attempts=()=>broker.snapshot().attempts.filter(a=>a.slot===row.id);
    const factual=structuredFacts?createStructuredReview(prepared):null;
    if(factual)observed.structured_review=factual.history;
+   const factTools=auditOnly?FACT_CLIENT_TOOLS.map(t=>t.name==='review_saved_comparison_claims'?{...t,description:t.description.replace('If accepted, finish with exactly approved_terminal; otherwise revise, request facts or declare limits. No unreviewed prose in this experimental structured output.','Optional diagnostic for selected structured claims. It does not certify completeness or constrain the final prose. Answer the original full question, distinguish facts from interpretations and state limitations.')}:t):FACT_CLIENT_TOOLS;
    report.sessions.push(observed);save();
    let task=null,busy=false;
    bindProvider((providerModel,wire)=>{
@@ -97,7 +100,7 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
    try{
     const result=await session({key,mode:'sfd',agent:'merlin',edit:true,model,deadline:Date.now()+180000,scenario:{
      message:ledger.question,readOnly:true,requireTerminal:true,
-     ...(ledger.run_identity?{capabilities:{context:{savedRunIdentity:ledger.run_identity},...(factual?{tools:FACT_CLIENT_TOOLS}:{})}}:{}),
+     ...(ledger.run_identity?{capabilities:{context:{savedRunIdentity:ledger.run_identity},...(factual?{tools:factTools}:{})}}:{}),
      ...(factual?{clientToolNames:FACT_CLIENT_TOOLS.map(t=>t.name)}:{}),
      onSessionCreated(id){assert.equal(observed.session,null);observed.session=id;save();},
      onToolCompleted(event){observed.events.push(structuredClone(event));save();},
@@ -107,8 +110,12 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
       let reply;
       try{reply={result:factual&&message.type==='tool_call_request'?factual.handle(message,attempts(),observed.events):clientRequest(message,bindings),isError:false};}
       catch(error){
+       if(auditOnly&&message.type==='tool_call_request'&&error?.code==='ERR_ASSERTION'){
+        reply={result:{status:'REVIEW_REQUIRED',error:'INVALID_FACT_OR_CLAIM_ARGUMENTS',instruction:'Correct the arguments or state the limitation.'},isError:false};
+       }else{
        if(!(error instanceof SavedRunRequestError))throw error;
        reply={result:error.message,isError:true};
+       }
       }
       observed.requests.push({request:structuredClone(message),response_sha256:sha(reply),is_error:reply.isError,
        ...(ledger.run_identity?{run_bindings:bindings}:{})});save();
@@ -118,7 +125,12 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
     }});
     bindProvider(deny);if(task)await task;
     const slotAttempts=attempts();
-    if(factual){observed.scientific_closure=factual.assertTerminal(JSON.parse(slotAttempts.at(-1).response).choices[0].message.content);save();}
+    if(factual){
+     const text=JSON.parse(slotAttempts.at(-1).response).choices[0].message.content;
+     try{observed.scientific_closure=factual.assertTerminal(text);}
+     catch(error){if(!auditOnly||error?.code!=='ERR_ASSERTION')throw error;observed.scientific_closure={status:'AWAITING_POST_RUN_REVIEW',terminal_sha256:sha(text),complete_analysis_certified:false};}
+     save();
+    }
     for(const [index] of slotAttempts.entries()){
      const receipt=await request('/project/inference/'+(offset+index+1));assert.equal(receipt.status,200);
      observed.gateway_receipts.push(await receipt.json());save();

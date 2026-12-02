@@ -32,10 +32,19 @@ const recoveryPlan={...aliasPlan,contract:'BUFFALO_SD_AI_FULL_SAVED_RUNS_V3',pha
  intervention:'PRE_HANDLER_ARGUMENT_VALIDATION_AND_AGGREGATED_RECOVERY_DIAGNOSTIC_V1'};
 export const FULL_RECOVERY_PLAN_HASH=sha(recoveryPlan);
 export function fullRecoveryPilotLedger(){return structuredClone({...recoveryPlan,plan_sha256:FULL_RECOVERY_PLAN_HASH});}
+export const FULL_COMPARISON_PHASES=Object.freeze({full:'full_seldon_available',direct:'full_seldon_unavailable'});
+export function fullComparisonPilotLedger(arm){
+ assert(Object.hasOwn(FULL_COMPARISON_PHASES,arm),'FULL_COMPARISON_ARM');
+ const body={...recoveryPlan,contract:'BUFFALO_SD_AI_FULL_SELDON_COMPARISON_V1',phase:FULL_COMPARISON_PHASES[arm],
+  intervention:'MATCHED_CALCULATED_FACTS_SELDON_AVAILABILITY_V1',comparison_arm:arm,
+  scientific_review:'POST_RUN_EXPLICIT_ANNOTATIONS',structured_review:'OPTIONAL_NOT_TERMINAL_GATE'};
+ return structuredClone({...body,plan_sha256:sha(body)});
+}
 export function fullPilotLedgerForHash(hash){
  if(hash===FULL_PLAN_HASH)return fullPilotLedger();
  if(hash===FULL_ALIAS_PLAN_HASH)return fullAliasPilotLedger();
  if(hash===FULL_RECOVERY_PLAN_HASH)return fullRecoveryPilotLedger();
+ for(const arm of ['full','direct']){const next=fullComparisonPilotLedger(arm);if(hash===next.plan_sha256)return next;}
  return null;
 }
 export function verifyFullPilotLedger(ledger){
@@ -46,5 +55,7 @@ export function verifyFullPilotLedger(ledger){
 
 // Historical permits remain verifiable for audit, not usable for a new live run.
 export function assertAliasLivePayload(payload){
- assert(payload?.phase===FULL_RECOVERY_PHASE&&payload.plan_sha256===FULL_RECOVERY_PLAN_HASH,'FULL_ALIAS_LIVE_PERMIT_REQUIRED');
+ const ledger=fullPilotLedgerForHash(payload?.plan_sha256);
+ assert(ledger&&payload.phase===ledger.phase&&(ledger.phase===FULL_RECOVERY_PHASE||ledger.comparison_arm),'FULL_ALIAS_LIVE_PERMIT_REQUIRED');
+ if(ledger.comparison_arm)assert(payload.max_calls===16&&payload.budget_nano_usd===449152000,'FULL_COMPARISON_EXACT_CEILING');
 }

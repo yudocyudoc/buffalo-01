@@ -121,7 +121,7 @@ const fixtureOptions=(limit=27,ttl=600000)=>({...convertV4MiniflareOptions({cf:f
     script:"export default {fetch(r,e){const q=new Request(r);q.headers.set('x-buffalo-project',q.headers.get('x-fixture-project')==='other'?'other':'example');q.headers.delete('x-fixture-project');return e.FULL.fetch(q)}}"},
   {name:'full',modules:true,compatibilityDate:'2026-11-19',script,
     bindings:{RUNTIME_ENABLED:'true',APP_AUTH_KEY:'fixture',AI_PROJECT:'example',AI_MAX_CALLS:String(limit),ENGINE_INFERENCE_ENABLED:'true',
-      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...(structuredFacts?{FULL_FACTS_REHEARSAL:'true',...(comparisonArm?{FULL_SELDON_COMPARATOR:comparisonArm}:{})}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}}}
+      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...((structuredFacts||prepared?.ledger?.comparison_arm)?{FULL_FACTS_REHEARSAL:'true',...((comparisonArm||prepared?.ledger?.comparison_arm)?{FULL_SELDON_COMPARATOR:comparisonArm||prepared.ledger.comparison_arm}:{})}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}}}
 ]}),resourcePersistencePath:disk});
 const options=fixtureOptions();
 let mf,child,exited,calls=0,engineCalls=0,scenarioOffset=0,generationOffset=null,lastEngineRequest=null,failNextEngine=false,invalidNextEngine=null;

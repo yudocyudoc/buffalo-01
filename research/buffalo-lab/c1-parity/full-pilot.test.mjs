@@ -289,3 +289,22 @@ test('Structured review refuses premature close and a fabricated fact reference'
  assert.throws(()=>r.assertTerminal(good.approved_terminal+' extra unverified prose'),/FULL_STRUCTURED_TERMINAL_NOT_APPROVED/);
  r.handle(review,[],[]);assert.throws(()=>r.assertTerminal(good.approved_terminal),/FULL_STRUCTURED_TERMINAL_NOT_APPROVED/);
 });
+
+import {fullComparisonPilotLedger} from './full-pilot-plan.mjs';
+test('Signed comparison arms have distinct one-shot identities and exact equal ceilings', {skip:!archive},async()=>{
+ const key=generateKeyPairSync('ed25519'),pub=key.publicKey.export({type:'spki',format:'pem'}),priv=key.privateKey.export({type:'pkcs8',format:'pem'});
+ const now=Date.now(),accountId='e0cb52526a69c0f48f001901a5b9a640',expectedHead='a'.repeat(40),runId='b'.repeat(32),signerSha256=publicFingerprint(pub);
+ const plans=['full','direct'].map(fullComparisonPilotLedger);
+ assert.deepEqual(plans[0].rows,plans[1].rows);assert.equal(plans[0].question,plans[1].question);assert.equal(plans[0].model,plans[1].model);
+ const proposals=plans.map(templates=>makeUnsignedProposal({templates,expectedHead,accountId,runId,signerSha256,budgetNano:449152000,maxCalls:16,notBeforeMs:now-1000,expiresMs:now+60000,phase:templates.phase}));
+ assert.equal(new Set([...proposals.map(p=>p.claim_key),claimIdentity({...proposals[0].payload,plan_sha256:fullRecoveryPilotLedger().plan_sha256,phase:FULL_RECOVERY_PHASE})]).size,3);
+ for(const [i,p] of proposals.entries()){
+  const envelope=signApprovedProposal(p,priv,signerSha256,p.canonical_sha256);
+  const c={accountId,input:archive,expectedHead,expectedRunId:runId,signerSha256,expectedCanonicalSha256:p.canonical_sha256};
+  assert.equal((await verifyNativeFullAdmission(c,p,envelope,pub,now)).payload.plan_sha256,plans[i].plan_sha256);
+  assert.throws(()=>verifyLivePermit(envelope,{expectedHead,expectedRunId:runId,accountId,templates:plans[1-i],trustedPublicKey:pub},now),/FULL_PERMIT_PROTOCOL/);
+  assert.throws(()=>assertAliasLivePayload({...p.payload,max_calls:17}),/FULL_COMPARISON_EXACT_CEILING/);
+  assert.throws(()=>assertAliasLivePayload({...p.payload,budget_nano_usd:449152001}),/FULL_COMPARISON_EXACT_CEILING/);
+  assert.equal(claimIdentity({...p.payload,run_id:'d'.repeat(32)}),p.claim_key);
+ }
+});

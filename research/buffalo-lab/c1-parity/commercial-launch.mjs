@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {lookup} from 'node:dns/promises';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
 import {loadFullPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
-import {assertAliasLivePayload} from './full-pilot-plan.mjs';
+import {assertAliasLivePayload,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
 import {sha} from './semantic-live-plan.mjs';
 import {measureRuntime} from './measure-runtime.mjs';
 import {inspectHostMounts} from './commercial-host-mounts.mjs';
@@ -99,9 +99,10 @@ export async function prepareCommercialLaunch(dir){
  const mounts=inspectHostMounts([c.repoRoot,c.tools,c.venv,c.input,process.execPath,join(c.venv,'bin','python')]);
  const runtime=await measureRuntime(c.repoRoot,c.expectedHead,c.tools,c.venv);
  assert(sha(runtime)===c.expectedRuntimeSha256,'COMMERCIAL_RUNTIME_PIN_MISMATCH');
- const {ledger,templates,cases}=await loadFullPilotInputs(c.input,{recovery:true});
  const proposal=json(protectedRead(dir,'proposal.json')),envelope=json(protectedRead(dir,'permit.json'));
  assertAliasLivePayload(proposal.payload);
+ const expected=fullPilotLedgerForHash(proposal.payload.plan_sha256);
+ const {ledger,templates,cases}=await loadFullPilotInputs(c.input,{recovery:true,comparisonArm:expected.comparison_arm??null});
  assert(proposal.canonical_sha256===c.expectedCanonicalSha256&&proposal.signer_sha256===c.signerSha256,'COMMERCIAL_APPROVAL_PIN');
  const trust={expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:protectedRead(dir,'authorizer.pem')};
  const verified=verifySignedHandoff(proposal,envelope,trust);
@@ -124,7 +125,7 @@ export async function executeCommercialPilot(dir,prepared,{request,key,bindProvi
  let broker;
  try{
   broker=openLivePilot(out,prepared.ledger,prepared.envelope,{...prepared.trust,nativeSocket:relay.socket,r2Credentials});
-  return await runFullPilot({broker,ledger:prepared.ledger,cases:prepared.cases,request,key,bindProvider,session,out});
+  return await runFullPilot({broker,ledger:prepared.ledger,cases:prepared.cases,request,key,bindProvider,session,out,structuredFacts:!!prepared.ledger.comparison_arm,comparisonArm:prepared.ledger.comparison_arm??null});
  }finally{try{broker?.close();}finally{await relay.stop();}}
 }
 export function commercialEnvironment(c,dir){

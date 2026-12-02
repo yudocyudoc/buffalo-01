@@ -19,7 +19,7 @@ export const ARCHIVED_E_FIRST_INVALID_ARGS={"difficulty":"hard","parameters":{"p
 
 
 export async function exerciseFullPilotFixture(input,out,host){
- const {ledger,templates,cases}=await loadFullPilotInputs(input,{recovery:true});
+ const {ledger,templates,cases}=await loadFullPilotInputs(input,{recovery:true,comparisonArm:host.comparisonArm??null});
  const expectedHead='a'.repeat(40),expectedRunId='b'.repeat(32),accountId='c'.repeat(32);
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
  const now=Date.now(),payload={

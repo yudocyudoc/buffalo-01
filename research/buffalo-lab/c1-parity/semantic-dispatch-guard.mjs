@@ -58,9 +58,9 @@ export function validateResponse(raw,wire,nested,{native=false,full=false}={}){
  return {r,parsed,charge:charge(u.prompt_tokens,u.completion_tokens)};
 }
 export class FixtureDispatchGuard{
- #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#full;#active=false;#persistenceFailed=false;
+ #db;#rows;#auth;#templates;#dynamicPlannerIds;#requireSessionSeal;#admission;#full;#comparisonArm;#active=false;#persistenceFailed=false;
  constructor(path,ledger,authorization,{templates=null,dynamicPlannerIds=false,requireSessionSeal=false,admission=null}={}){
-  this.#rows=verifyPilotLedger(ledger);const full=fullPilotLedgerForHash(ledger.plan_sha256);this.#full=!!full;
+  this.#rows=verifyPilotLedger(ledger);const full=fullPilotLedgerForHash(ledger.plan_sha256);this.#full=!!full;this.#comparisonArm=full?.comparison_arm??null;
   if(admission!==null){assert(requireSessionSeal&&dynamicPlannerIds&&templates!==null,'BROKER_REQUIRES_STRICT_SESSION');assert(/^[a-f0-9]{64}$/.test(admission.digest)&&Number.isSafeInteger(admission.max_calls)&&admission.max_calls>=1&&admission.max_calls<=16&&Number.isSafeInteger(admission.not_before_ms)&&Number.isSafeInteger(admission.expires_ms)&&admission.not_before_ms<admission.expires_ms,'BROKER_ADMISSION_SHAPE');if(!this.#full)assert(Object.values(templates).every(c=>c.length===6),'BROKER_REQUIRES_FULL_ROUTE_TEMPLATES');}
   if(full){assert(admission?.billing===QUOTE.contract,'FULL_PILOT_REQUIRES_BROKER');exact(templates,full);}
   if(admission?.billing!==undefined)assert.equal(admission.billing,QUOTE.contract,'BROKER_QUOTE_MODE');
@@ -142,7 +142,7 @@ export class FixtureDispatchGuard{
   assert(nested||kind==='planner');assert(this.#full||guided||nested);
   request=json(wire);requestHash=hashText(request);bound=JSON.parse(request);
   checkWire(bound,nested);assert(!request.includes('BUFFALO_INTERVENTION_REFERENCE_V1'),'REFERENCE_LEAK');
-  if(this.#full&&!nested)fullOfferedTools(bound,{facts:this.#admission?.live!==true});
+  if(this.#full&&!nested)fullOfferedTools(bound,{facts:this.#admission?.live!==true||!!this.#comparisonArm,comparisonArm:this.#comparisonArm});
   if(guided||this.#full){
    assert(context&&context.caseId===row.caseId&&context.evidence_sha256===row.evidence_sha256);
    assert.equal(comparisonHash({manifest:context.manifest,behavior:context.behavior,feedbacks:context.feedbacks}),row.evidence_sha256);
@@ -168,7 +168,7 @@ export class FixtureDispatchGuard{
     }
    }
    let expected,plannerStep=null;
-   if(this.#full){if(nested)verifyFullEngineTurn(prior);}
+   if(this.#full){if(nested)verifyFullEngineTurn(prior,this.#comparisonArm);}
    else if(!guided)expected='engine';
    else if(seq<=3){expected='planner';plannerStep=seq-1;}
    else if(seq===4)expected='engine';
@@ -218,7 +218,7 @@ export class FixtureDispatchGuard{
    assert(performance.now()-started<timeoutMs,'HOST_DISPATCH_DEADLINE');
    const quoteCost=this.#admission?.billing===QUOTE.contract?quotedUsage(JSON.parse(raw).usage,bound,this.#admission?.live===true?'NATIVE_BINDING':'REST'):null;
    const {r,parsed,charge:fixtureCost}=validateResponse(raw,bound,nested,{native:this.#admission?.live===true,full:this.#full});const cost=quoteCost??fixtureCost;assert(cost<=reservation.reserve,'CHARGE_EXCEEDS_RESERVATION');
-   if(this.#full&&!nested)validateFullPlanner(r,bound,reservation.prior,{facts:this.#admission?.live!==true});
+   if(this.#full&&!nested)validateFullPlanner(r,bound,reservation.prior,{facts:this.#admission?.live!==true||!!this.#comparisonArm,comparisonArm:this.#comparisonArm});
    else if(!nested){validateGuidedPlanner(r,reservation.plannerStep,context);
     if(this.#dynamicPlannerIds&&r.choices[0].message.tool_calls?.length){const id=r.choices[0].message.tool_calls[0].id;const earlier=this.#db.prepare("SELECT response FROM attempts WHERE slot=? AND kind='planner' AND status='RETURNED'").all(slotId);assert(!earlier.some(x=>(JSON.parse(x.response).choices[0].message.tool_calls??[]).some(a=>a.id===id)),'DYNAMIC_ACTION_DUPLICATE');}
    }

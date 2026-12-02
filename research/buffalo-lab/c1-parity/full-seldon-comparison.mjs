@@ -103,7 +103,7 @@ export function compareControlledArms(full,direct){
   assert.equal(arm.origin,'controlled_fixture');assert.equal(arm.live_provider_calls,0);assert.equal(arm.new_simulations,0);
   assert.deepEqual(arm.cells.map(c=>c.caseId),['A','E']);
  }
- assert.equal(full.plan_sha256,direct.plan_sha256);
+ assert.notEqual(full.plan_sha256,direct.plan_sha256,'DISTINCT_COMPARISON_PERMITS');
  const pairs=full.cells.map((a,i)=>{
   const b=direct.cells[i];
   for(const field of ['caseId','source_sha256','question','model','cap','common_tools_sha256','facts','final_claims','final_metrics','final_text'])assert.deepEqual(a[field],b[field],'MATCHED_'+field);

@@ -38,7 +38,7 @@ export async function exerciseSensitivityTools(request,other,key,useProvider,ref
   }
   const message={role:'assistant'};
   if(turn<steps.length){
-   const [name,args]=steps[turn++];
+   const [name,args]=steps[turn++]();
    message.tool_calls=[{type:'function',id:'sensitivity-'+turn,function:{name,arguments:JSON.stringify(args)}}];
   }else message.content='Controlled fixture obtained a completed sensitivity report and observed the repeated-plan rejection.';
   return {model,usage:{prompt_tokens:50,completion_tokens:20},choices:[{index:0,finish_reason:message.tool_calls?'tool_calls':'stop',message}]};

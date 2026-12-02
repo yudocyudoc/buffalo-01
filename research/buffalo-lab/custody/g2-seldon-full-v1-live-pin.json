@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "repository": "yudocyudoc/buffalo-01",
+  "bucket": "buffalo-research-custody",
+  "account_id": "e0cb52526a69c0f48f001901a5b9a640",
+  "classification": "Historical Seldon Full V1 fact discovery failure; transport PASS, scientific abstention",
+  "artifacts": [
+    {
+      "file": "g2-live.zip",
+      "artifact_id": 15572356238,
+      "run_id": 46813848696,
+      "head_sha": "d128ba6c61981b79639b33862be845c0dfff9373",
+      "sha256": "c2dde76edd313a920baaab94568d114613cf9cc1c23e460550f461fa7fe415b0",
+      "size_bytes": 678577,
+      "kind": "evidence_audit",
+      "key": "sha256/c2dde76edd313a920baaab94568d114613cf9cc1c23e460550f461fa7fe415b0.zip"
+    }
+  ]
+}

@@ -22,7 +22,7 @@ on:
           - direct
         default: full
       approval:
-        description: For live, enter RUN_G2_SELDON_FULL_MAX_16_USD_0_449152 or RUN_G2_SELDON_DIRECT_MAX_16_USD_0_449152 matching arm
+        description: For live, enter RUN_G2_SELDON_FACTS_V2_FULL_MAX_16_USD_0_449152 or RUN_G2_SELDON_FACTS_V2_DIRECT_MAX_16_USD_0_449152 matching arm
         required: false
         type: string
 permissions:
@@ -33,15 +33,15 @@ concurrency:
   cancel-in-progress: false
 env:
   COMPARISON_ARM: ${{ inputs.arm }}
-  REVIEW_HEAD: '5078ac5346be3b1f798a57e1de7abae3e6b00be9'
-  RELEASE_HEAD: 'd128ba6c61981b79639b33862be845c0dfff9373'
-  RELEASE_TREE: '1597fc735a54ab7257cd539f3942eb9b884e9521'
+  REVIEW_HEAD: 'd335eb0a03089225e81f467a3ca184cde4704218'
+  RELEASE_HEAD: '17f25f27ffd7acfc4fe0597aaeae53e18bcb98c7'
+  RELEASE_TREE: 'cf10141f9bbd566033ffafd265347f356f92eef1'
   BASE_HEAD: '66431fa29e24fa8014ac30556461f16fb8a14991'
   RELEASE_ROOT: /tmp/buffalo-release
   RELEASE_SHA: '247700558622caaef1d41ba4f477e013a5f79d9dd8d28ef3ce3ce2027f3ee7cd'
 jobs:
   restore:
-    if: ${{ github.repository == 'yudocyudoc/buffalo-01' && github.ref == 'refs/heads/research/buffalo-custody' && inputs.source_commit == github.sha && ((inputs.mode == 'preflight' && !inputs.approval) || (inputs.mode == 'live' && ((inputs.arm == 'full' && inputs.approval == 'RUN_G2_SELDON_FULL_MAX_16_USD_0_449152') || (inputs.arm == 'direct' && inputs.approval == 'RUN_G2_SELDON_DIRECT_MAX_16_USD_0_449152')))) && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'yudocyudoc/buffalo-01' && github.ref == 'refs/heads/research/buffalo-custody' && inputs.source_commit == github.sha && ((inputs.mode == 'preflight' && !inputs.approval) || (inputs.mode == 'live' && ((inputs.arm == 'full' && inputs.approval == 'RUN_G2_SELDON_FACTS_V2_FULL_MAX_16_USD_0_449152') || (inputs.arm == 'direct' && inputs.approval == 'RUN_G2_SELDON_FACTS_V2_DIRECT_MAX_16_USD_0_449152')))) && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     environment: buffalo-custody
     timeout-minutes: 15
@@ -61,14 +61,14 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.status,.conclusion,.path] | @tsv' |
               grep -Fx "$(printf '%s\tcompleted\tsuccess\t%s' "$REVIEW_HEAD" "$path")"
           done <<'RUNS'
-          46809154625 .github/workflows/buffalo-g1-commercial.yml
-          46809154598 .github/workflows/buffalo-g2-full-fidelity.yml
-          46809154590 .github/workflows/buffalo-g1-live-host.yml
-          46809154564 .github/workflows/buffalo-control-plane-worker-ci.yml
-          46809154588 .github/workflows/private-merlin-offline.yml
-          46809154636 .github/workflows/buffalo-g2-full-offline.yml
-          46809154597 .github/workflows/buffalo-brg.yml
-          46809154624 .github/workflows/buffalo-full-runtime.yml
+          46815235888 .github/workflows/buffalo-full-runtime.yml
+          46815235917 .github/workflows/buffalo-g2-full-fidelity.yml
+          46815235903 .github/workflows/buffalo-control-plane-worker-ci.yml
+          46815235864 .github/workflows/buffalo-g1-commercial.yml
+          46815235879 .github/workflows/buffalo-g1-live-host.yml
+          46815235885 .github/workflows/buffalo-g2-full-offline.yml
+          46815235932 .github/workflows/private-merlin-offline.yml
+          46815235873 .github/workflows/buffalo-brg.yml
           RUNS
           echo BUFFALO_FULL_OFFLINE_CI_PINS_VERIFIED
       - name: Restore exact executable package from R2
@@ -83,6 +83,7 @@ jobs:
           python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-full-v1-live-pin.json --directory "$RUNNER_TEMP/full-v1"
           python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-full-v2-live-pin.json --directory "$RUNNER_TEMP/full-v2"
           python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-full-v3-live-pin.json --directory "$RUNNER_TEMP/full-v3"
+          python -B research/buffalo-lab/custody/custody.py restore --manifest research/buffalo-lab/custody/g2-seldon-full-v1-live-pin.json --directory "$RUNNER_TEMP/seldon-full-v1"
           python -B - <<'PY'
           import hashlib,json,zipfile,pathlib,os,re,subprocess
           root=pathlib.Path(os.environ["RUNNER_TEMP"])
@@ -92,7 +93,8 @@ jobs:
               ("second-live",46583263841,"42e2e8ffb4093d721d4bd3f29432209355f24d1318d78e2cdeafb53979bacafb","FAIL","pilot_retry_2",2),
               ("full-v1",46595032999,"1f9622071da9cb32353b3db9f6d27315ec6eecbef73ec3d58b7009300b947818","PASS","full_saved_runs",12),
               ("full-v2",46774542754,"e06ba85bbf9230077f39866e22647c24e391c45e079f5eccd4a7a3ec80af8df5","FAIL","full_saved_runs_aliases",13),
-              ("full-v3",46784892074,"455e4e801e356f35a6477af04911262355dd66e2b2e08592e6ef148f36046fe7","PASS","full_saved_runs_alias_recovery",10)]:
+              ("full-v3",46784892074,"455e4e801e356f35a6477af04911262355dd66e2b2e08592e6ef148f36046fe7","PASS","full_saved_runs_alias_recovery",10),
+              ("seldon-full-v1",46813848696,"c2dde76edd313a920baaab94568d114613cf9cc1c23e460550f461fa7fe415b0","PASS","full_seldon_available",11)]:
               archive=root/folder/"g2-live.zip"
               assert hashlib.sha256(archive.read_bytes()).hexdigest()==digest
               with zipfile.ZipFile(archive) as z:
@@ -109,8 +111,8 @@ jobs:
               subprocess.run(["aws","--endpoint-url","https://e0cb52526a69c0f48f001901a5b9a640.r2.cloudflarestorage.com","--region","auto","--no-cli-pager","s3api","get-object","--bucket","buffalo-research-custody","--key",claim["key"],str(target)],env=env,stdout=subprocess.DEVNULL,check=True)
               assert hashlib.sha256(target.read_bytes()).hexdigest()==claim["body_sha256"]
               prior.append(dict(run=run,status=status,phase=phase,evidence_sha256=digest,claim=claim,native_starts_observed=sum(x.get("status")=="STARTED" for x in native),native_returns_observed=sum(x.get("status")=="RETURNED" for x in native),attempt_errors=[a.get("error") for a in report["ledger"]["attempts"]]))
-          assert len({x["claim"]["key"] for x in prior})==5
-          (root/"restored/prior-attempt.json").write_text(json.dumps({"historical_attempts":prior,"new_phase":{"full":"full_seldon_available","direct":"full_seldon_unavailable"}[os.environ["COMPARISON_ARM"]],"retry":False},indent=2))
+          assert len({x["claim"]["key"] for x in prior})==6
+          (root/"restored/prior-attempt.json").write_text(json.dumps({"historical_attempts":prior,"new_phase":{"full":"full_seldon_available_facts_v2","direct":"full_seldon_unavailable_facts_v2"}[os.environ["COMPARISON_ARM"]],"retry":False},indent=2))
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -254,8 +256,8 @@ jobs:
           set -euo pipefail
           test "$RUN_MODE" = live
           case "$COMPARISON_ARM" in
-            full) test "$APPROVAL" = RUN_G2_SELDON_FULL_MAX_16_USD_0_449152 ;;
-            direct) test "$APPROVAL" = RUN_G2_SELDON_DIRECT_MAX_16_USD_0_449152 ;;
+            full) test "$APPROVAL" = RUN_G2_SELDON_FACTS_V2_FULL_MAX_16_USD_0_449152 ;;
+            direct) test "$APPROVAL" = RUN_G2_SELDON_FACTS_V2_DIRECT_MAX_16_USD_0_449152 ;;
             *) exit 1 ;;
           esac
           test "$APPROVED_SOURCE" = "$GITHUB_SHA"
@@ -370,7 +372,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/stage"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/stage/g2-live.zip"
           echo "$ARTIFACT_SHA  $RUNNER_TEMP/stage/g2-live.zip" | sha256sum -c -
-          python -B -c 'import json,os,pathlib; h=os.environ["ARTIFACT_SHA"]; p=pathlib.Path(os.environ["RUNNER_TEMP"]); m=json.loads(pathlib.Path("research/buffalo-lab/custody/g2-executable-release-pin.json").read_text()); m["classification"]="Pinned Seldon comparison terminal or failure evidence"; m["artifacts"]=[dict(file="g2-live.zip",artifact_id=int(os.environ["ARTIFACT_ID"]),run_id=int(os.environ["GITHUB_RUN_ID"]),head_sha=os.environ["RELEASE_HEAD"],sha256=h,size_bytes=(p/"stage/g2-live.zip").stat().st_size,kind="evidence_audit",key="sha256/"+h+".zip")]; (p/"live-manifest.json").write_text(json.dumps(m))'
+          python -B -c 'import json,os,pathlib; h=os.environ["ARTIFACT_SHA"]; p=pathlib.Path(os.environ["RUNNER_TEMP"]); m=json.loads(pathlib.Path("research/buffalo-lab/custody/g2-executable-release-pin.json").read_text()); m["classification"]="Pinned Seldon comparison facts V2 terminal or failure evidence"; m["artifacts"]=[dict(file="g2-live.zip",artifact_id=int(os.environ["ARTIFACT_ID"]),run_id=int(os.environ["GITHUB_RUN_ID"]),head_sha=os.environ["RELEASE_HEAD"],sha256=h,size_bytes=(p/"stage/g2-live.zip").stat().st_size,kind="evidence_audit",key="sha256/"+h+".zip")]; (p/"live-manifest.json").write_text(json.dumps(m))'
       - name: Preserve evidence and independently restore from R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BUFFALO_R2_ACCESS_KEY_ID }}

@@ -39,3 +39,7 @@ Calibración, payoffs, optimización, sensibilidad y assemblies son herramientas
 ## Frontera de este corte
 
 Inventario y nueva regla BRG, no incorporación funcional de todos los motores. Se preserva el release comercial anterior; ninguna admisión se reactiva. Los 25 nombres y 21 directorios provienen del árbol original, no de una estimación de soporte. Cada nueva fase debe actualizar el estado con evidencia reproducible y declarar explícitamente cualquier herramienta pendiente.
+
+## First analytic-lab integration
+
+Separate offline-only mode, with the original read-only saved runs and fresh local quote registry: adds native mentor to the existing analytical tool ceiling, exercises the original LTM narrative and mentor engine on A, and Seldon as a targeted critique after a deterministic contradiction on E. V2 facts unchanged. Additional structured checks validate full-grid cycle activity counts and rounded trajectory endpoints; absent cycles and partial intervals are not silently interpreted as inactive. Kind-specific fields are checked in this mode before structured closure. The controlled provider exercises repeated generation/consumption and records exact history, not autonomous model reasoning. Other tools and commercial plans remain unchanged. Still pending: general-purpose iterative prose review, pre-display finalization in the product UI, actual real-provider efficacy, model-building/simulation and remaining original capability families.

@@ -85,7 +85,8 @@ export class QuoteRehearsalBroker{
   // Claim before creation of any dispatch state. Failed/ambiguous claim or
   // later initialization consumes the pilot conservatively. No resume path.
   const admitted=registry.claim(key,body);if(live){assert(admitted&&admitted.key===key&&admitted.body_sha256===digest(body)&&admitted.basis==='R2_CONDITIONAL_CREATE_ACK_AND_EXACT_READBACK','LIVE_REMOTE_CLAIM_REQUIRED');}this.#claim=admitted??{key,body_sha256:digest(body),basis:'trusted_shared_registry_rehearsal'};
-  const admission={digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract,...(live?{live:true}:{})};
+  assert(!trust.analysisLab||!live,'ANALYSIS_LAB_OFFLINE_ONLY');
+  const admission={...(trust.analysisLab?{analysisLab:true}:{}),digest:this.#permit.digest,max_calls:p.max_calls,not_before_ms:p.not_before_ms,expires_ms:p.expires_ms,billing:QUOTE.contract,...(live?{live:true}:{})};
   this.#guard=new FixtureDispatchGuard(path,ledger,fixtureAuthorization(p.budget_nano_usd,p.plan_sha256),{templates,dynamicPlannerIds:true,requireSessionSeal:true,admission});
   const verifiedTrust={expectedHead:trust.expectedHead,expectedRunId:trust.expectedRunId,accountId:trust.accountId,trustedPublicKey:trust.trustedPublicKey,templates};
   const transportAdmission={permit:this.#permit,claim:this.#claim,guard_config:sha({mode:'CONTROLLED_BROKER_V1',admission,templates}),...(live?{transport}:{}),validate:e=>{assert.deepEqual((live?verifyLivePermit:verifyQuotePermit)({payload:e.permit.payload,signature:e.permit.signature},verifiedTrust),e.permit);assert.equal(e.claim.body_sha256,digest(JSON.stringify({contract:'BUFFALO_ONE_SHOT_CLAIM_V1',key:claimIdentity(e.permit.payload),permit:e.permit})));assert.equal(e.claim.key,claimIdentity(e.permit.payload));}};

@@ -167,6 +167,23 @@ export function checkPairedComparisonClaim(reference, claim, grid) {
       reference.normalization_rules.some(r=>typeof r!=='string'||!r))return unknown('missing_normalization_rule');
     return result((reference.normalization_rules[0]!==reference.normalization_rules[1])===changed,{rules:reference.normalization_rules});
   }
+  if(kind==='cycle_active_samples'){
+    if(!whole||!['baseline','comparison'].includes(claim.side)||typeof claim.loop!=='string'||
+      !Number.isSafeInteger(claim.value)||claim.value<0||claim.value>grid.length)return unknown('invalid_activity_claim');
+    const rows=reference.activity?.filter(r=>r[claim.side]?.id===claim.loop)??[];
+    if(rows.length!==1)return unknown('unknown_or_ambiguous_shared_cycle');
+    const observed=rows[0][claim.side].active_samples;
+    if(!Number.isSafeInteger(observed)||observed<0||observed>grid.length)return unknown('missing_activity_count');
+    return result(observed===claim.value,{side:claim.side,loop:claim.loop,active_samples:observed,samples:grid.length});
+  }
+  if(kind==='trajectory_endpoint'){
+    if(!whole||!['baseline','comparison'].includes(claim.side)||!['initial','final'].includes(claim.endpoint)||
+      !finite(claim.value)||!Number.isInteger(claim.decimals)||claim.decimals<0||claim.decimals>15)return unknown('invalid_endpoint_claim');
+    const rows=reference.trajectories?.filter(t=>t.variable===variable)??[];
+    if(rows.length!==1||!finite(rows[0][claim.side]?.[claim.endpoint]))return unknown('missing_endpoint');
+    const observed=rows[0][claim.side][claim.endpoint];
+    return result(matchesPrecision(observed,claim.value,claim.decimals),{variable,side:claim.side,endpoint:claim.endpoint,value:observed,decimals:claim.decimals});
+  }
   if(kind==='dominance_changed'){
     if(typeof changed!=='boolean'||!Array.isArray(reference.comparableGroups)||!reference.comparableGroups.length||
       reference.unmatchedGroups?.length!==0)return unknown('incompatible_groups');

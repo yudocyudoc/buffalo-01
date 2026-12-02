@@ -10,6 +10,7 @@ import {LocalClaimRegistry,QuoteRehearsalBroker,permitBytes} from './quote-rehea
 import {runFullPilot} from './full-pilot-runner.mjs';
 import {prepareFullReview} from './full-review-evidence.mjs';
 import {FACT_TOOL_NAMES} from './full-calculated-facts.mjs';
+import {makeAnalysisLabResponder,summarizeAnalysisLab} from './full-analysis-lab.mjs';
 import {makeSeldonComparisonResponder,summarizeComparisonArm} from './full-seldon-comparison.mjs';
 import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
@@ -32,7 +33,9 @@ export async function exerciseFullPilotFixture(input,out,host){
  const registry=new LocalClaimRegistry(join(out,'rehearsal-claims.sqlite'));
  const recovery={diagnostic:null,correctedCall:null,engineAttempt:null};
  const comparisonRespond=host.comparisonArm?makeSeldonComparisonResponder(ledger,cases,host.comparisonArm):null;
+ const labRespond=host.analysisLab?makeAnalysisLabResponder(ledger,cases):null;
  const respond=({attempt_id,body})=>{
+  if(labRespond)return labRespond({attempt_id,body});
   if(comparisonRespond)return comparisonRespond({attempt_id,body});
   const [slot,index]=attempt_id.split(':'),c=cases[ledger.rows.find(r=>r.id===slot).caseId];
   const wire=JSON.parse(body),tools=(wire.tools??[]).map(tool=>tool.function.name);
@@ -122,8 +125,9 @@ export async function exerciseFullPilotFixture(input,out,host){
  let broker;
  try{
   broker=new QuoteRehearsalBroker(out,ledger,envelope,{expectedHead,expectedRunId,accountId,templates,
-   trustedPublicKey:publicKey.export({type:'spki',format:'pem'}),registry,respond});
+   trustedPublicKey:publicKey.export({type:'spki',format:'pem'}),registry,respond,analysisLab:host.analysisLab===true});
   const report=await runFullPilot({...host,broker,ledger,cases,out});
+  if(host.analysisLab){const lab=summarizeAnalysisLab(report);writeFileSync(join(out,'analysis-lab.json'),JSON.stringify(lab,null,2)+'\n',{flag:'wx'});console.log('BUFFALO_ANALYSIS_LAB '+JSON.stringify({status:lab.status,reservations:lab.accounting.totals.reservations,reconciled:lab.accounting.totals.reconciled_attempts,engine:lab.accounting.totals.engine_reservations,live_provider_calls:0}));return report;}
   if(host.comparisonArm){
    const arm=summarizeComparisonArm(report,ledger,cases,host.comparisonArm);
    writeFileSync(join(out,'comparison-arm.json'),JSON.stringify(arm,null,2)+'\n',{flag:'wx'});

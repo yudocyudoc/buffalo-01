@@ -351,3 +351,22 @@ test('All seven archived fact requests return exact scoped facts or explicit dia
 import {readFileSync as readFactArchive} from 'node:fs';
 import {createHash as hashFactArchive} from 'node:crypto';
 import {execFileSync as unzipFactArchive} from 'node:child_process';
+
+import {checkPairedComparisonClaim as checkLabClaim} from '../../../infra/full-runtime/ltm-fidelity.mjs';
+test('Analytic lab distinguishes loop activity from dominance and endpoint from between-run delta',()=>{
+ const grid=[0,1,2],reference={samples:3,activity:[{baseline:{id:'P0/B1',active_samples:2},comparison:{id:'P0/B1',active_samples:2}}],trajectories:[{variable:'predator',baseline:{initial:8000,final:8013.14},comparison:{initial:8000,final:7884.10}}]};
+ const activity={kind:'cycle_active_samples',side:'comparison',loop:'P0/B1',start:0,end:2,value:0};
+ assert.equal(checkLabClaim(reference,activity,grid).status,'contradicted');
+ assert.equal(checkLabClaim(reference,{...activity,value:2},grid).status,'supported');
+ assert.equal(checkLabClaim(reference,{...activity,loop:'P0/B9'},grid).status,'unverified');
+ assert.equal(checkLabClaim(reference,{...activity,start:1},grid).status,'unverified');
+ const endpoint={kind:'trajectory_endpoint',side:'baseline',variable:'predator',endpoint:'final',start:0,end:2,decimals:2,value:8013.14};
+ assert.equal(checkLabClaim(reference,endpoint,grid).status,'supported');
+ assert.equal(checkLabClaim(reference,{...endpoint,side:'comparison'},grid).status,'contradicted');
+ assert.equal(checkLabClaim(reference,{...endpoint,decimals:16},grid).status,'unverified');
+});
+test('Mentor is limited to the new analysis lab ceiling',()=>{
+ const wire={tools:[tool('discuss_with_mentor')]};
+ assert.throws(()=>fullOfferedTools(wire,{facts:true}),/FULL_TOOL_SCOPE/);
+ assert.doesNotThrow(()=>fullOfferedTools(wire,{facts:true,analysisLab:true}));
+});

@@ -53,7 +53,7 @@ export function responseDiagnostic(result,offered){
     predicates,failed_predicates:failed};
 }
 
-export async function completion(request,ai,reserve,record,{engineEnabled=false,paritySeldonEnabled=false,parityComparisonEnabled=false,fullSavedRuns=false,fullFactsEnabled=false,seldonAvailable=true}={}){
+export async function completion(request,ai,reserve,record,{engineEnabled=false,paritySeldonEnabled=false,parityComparisonEnabled=false,fullSavedRuns=false,fullFactsEnabled=false,seldonAvailable=true,analysisLab=false}={}){
   if(request.url!==ENDPOINT || request.method!=='POST' || !ai?.run)return reject(403);
   let body;
   try{body=await boundedJSON(request.body,512*1024);}catch{return reject(400);}
@@ -64,7 +64,7 @@ export async function completion(request,ai,reserve,record,{engineEnabled=false,
   // advertise feedback or filesystem reads, edits, simulation or other engines.
   const comparisonTools=new Set(['get_run_info','get_variable_data']);
   const tools=body.tools.filter(t=>t?.type==='function' && (fullSavedRuns===true
-    ? (SAVED_RUN_TOOLS.includes(t.function?.name)||(fullFactsEnabled===true&&SAVED_RUN_FACT_TOOLS.includes(t.function?.name))||(engineEnabled===true&&SAVED_RUN_ENGINE_TOOLS.includes(t.function?.name)&&(seldonAvailable||!SAVED_RUN_SELDON_TOOLS.includes(t.function?.name))))
+    ? (SAVED_RUN_TOOLS.includes(t.function?.name)||(fullFactsEnabled===true&&SAVED_RUN_FACT_TOOLS.includes(t.function?.name))||(engineEnabled===true&&(SAVED_RUN_ENGINE_TOOLS.includes(t.function?.name)||(analysisLab===true&&t.function?.name==='discuss_with_mentor'))&&(seldonAvailable||!SAVED_RUN_SELDON_TOOLS.includes(t.function?.name))))
     : parityComparisonEnabled===true
     ? (comparisonTools.has(t.function?.name)||(engineEnabled===true&&t.function?.name==='discuss_model_across_runs'))
     : (MODEL_TOOLS.has(t.function?.name)||(engineEnabled&&(engineTools.has(t.function?.name)||(paritySeldonEnabled===true&&t.function?.name==='discuss_model_with_seldon'))))));

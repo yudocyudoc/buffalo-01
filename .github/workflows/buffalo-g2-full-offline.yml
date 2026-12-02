@@ -85,6 +85,22 @@ jobs:
             exec runuser -u runner -- "$FULL_NODE" infra/full-runtime/offline.mjs'
           done
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/full-seldon-comparison.mjs "$RUNNER_TEMP/full-report/seldon-full/comparison-arm.json" "$RUNNER_TEMP/full-report/seldon-direct/comparison-arm.json" "$RUNNER_TEMP/full-report/seldon-matched-rehearsal.json"
+      - name: Exercise analytic lab with LTM, mentor and Seldon critique on original WebSocket
+        run: |
+          set -euo pipefail
+          export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RUNNER_TEMP/full-tools"
+          mkdir -p "$RUNNER_TEMP/full-report/analysis-lab"
+          export BUFFALO_FULL_FACTS_REHEARSAL=true BUFFALO_FULL_ANALYSIS_LAB=true
+          export C1_PARITY_REPORT="$RUNNER_TEMP/full-report/analysis-lab" BUFFALO_FULL_SAVED_RUNS_REHEARSAL="$RUNNER_TEMP/full-input"
+          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,C1_PARITY_REPORT,BUFFALO_FULL_SAVED_RUNS_REHEARSAL,BUFFALO_FULL_FACTS_REHEARSAL,BUFFALO_FULL_ANALYSIS_LAB unshare --net --mount --propagation private sh -ec '
+            ip link set lo up
+            sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+            hosts=$(mktemp)
+            cat /etc/hosts > "$hosts"
+            echo "127.0.0.1 merlin-provider.internal" >> "$hosts"
+            chmod 644 "$hosts"
+            mount --bind "$hosts" /etc/hosts
+            exec runuser -u runner -- "$FULL_NODE" infra/full-runtime/offline.mjs'
       - name: Prepare evidence for manual annotation
         run: |
           set -euo pipefail

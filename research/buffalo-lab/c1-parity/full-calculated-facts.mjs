@@ -82,7 +82,21 @@ function calculatedFactsV2(prepared,args){
  return {...payload,fact_id:sha(payload)};
 }
 
-export function createStructuredReview(prepared,{version=1}={}){
+// Separate offline analysis-lab schema; historical declarations and facts stay unchanged.
+const labSections={...sectionOf,cycle_active_samples:'activity',trajectory_endpoint:'trajectories'};
+const fieldsByKind={
+ identical_trajectory:['variable'],constant_offset:['variable','value'],peak_to_peak_changed:['variable','changed'],
+ extrema_times_changed:['variable','changed'],structural_cycles_changed:['changed'],normalization_groups_changed:['changed'],
+ normalization_method_changed:['changed'],dominance_changed:['changed'],
+ coalition_membership_shift:['baseline_partition','comparison_partition','leaving','entering'],
+ cycle_active_samples:['side','loop','value'],trajectory_endpoint:['side','variable','endpoint','value','decimals']
+};
+export const FACT_CLIENT_TOOLS_LAB=FACT_CLIENT_TOOLS_V2.map(t=>t.name==='review_saved_comparison_claims'?{...t,
+ description:'Check proposed claims against delivered facts. For cycle_active_samples use side baseline/comparison, exact loop ID and integer value; for trajectory_endpoint use side, variable, endpoint initial/final, value and decimals. Other kinds use only their relevant fields. Correct contradictions or explicitly limit the analysis. End only with approved_terminal from the last accepted review. This verifies structured propositions, not full scientific coverage.',
+ inputSchema:object({claims:array(object({...t.inputSchema.properties.claims.items.properties,kind:enumeration(Object.keys(labSections)),side:enumeration(['baseline','comparison']),loop:str,endpoint:enumeration(['initial','final']),decimals:num},['kind','fact_id'])),limits:array(enumeration(TARGETS))},['claims','limits'])}:t);
+
+export function createStructuredReview(prepared,{version=1,analysisLab=false}={}){
+ const claimSections=analysisLab?labSections:sectionOf;
  const grid=prepared.selected[0].run.series.time;
  const reference={...prepared.reference,normalization_rules:prepared.feedbacks.map(f=>f.normalization)};
  const issued=new Map(),history=[];let approved=null;
@@ -109,15 +123,17 @@ export function createStructuredReview(prepared,{version=1}={}){
   assert(sameKeys(args,['claims','limits'])&&Array.isArray(args.claims)&&args.claims.length<=16&&validList(args.limits,TARGETS,TARGETS.length),'CLAIM_SCHEMA');
   const received=delivered(attempts,events);
   const claims=args.claims.map(c=>{
-   assert(sameKeys(c,['kind','fact_id','variable','changed','value','start','end','baseline_partition','comparison_partition','leaving','entering'])&&Object.hasOwn(sectionOf,c.kind)&&typeof c.fact_id==='string','CLAIM_SCHEMA');
-   const section=sectionOf[c.kind],p=issued.get(c.fact_id),start=c.start??grid[0],end=c.end??grid.at(-1);
+   const allowed=analysisLab?['kind','fact_id','start','end',...(fieldsByKind[c?.kind]??[])]:['kind','fact_id','variable','changed','value','start','end','baseline_partition','comparison_partition','leaving','entering'];
+   assert(sameKeys(c,allowed)&&Object.hasOwn(claimSections,c.kind)&&typeof c.fact_id==='string','CLAIM_SCHEMA');
+   if(analysisLab)assert(fieldsByKind[c.kind].every(k=>Object.hasOwn(c,k)),'CLAIM_REQUIRED_FIELDS');
+   const section=claimSections[c.kind],p=issued.get(c.fact_id),start=c.start??grid[0],end=c.end??grid.at(-1);
    const interval=grid.includes(start)&&grid.includes(end)&&start<=end;
    const sufficient=interval&&received.has(c.fact_id)&&p.scope.sections.includes(section)&&(section!=='trajectories'||p.scope.variables.includes(c.variable));
    const verdict=checkPairedComparisonClaim(reference,{...c,start,end},grid);
    return {claim:{...c,start,end},execution_evidence:sufficient?'REQUESTED_SCOPE_FACTS_DELIVERED':'REQUESTED_SCOPE_FACTS_NOT_ESTABLISHED',
     reference_verdict:sufficient?verdict:{status:verdict.status,reason:'No relevant fact delivery established; request facts or declare limit.'}};
   });
-  const represented=new Set(claims.map(r=>sectionOf[r.claim.kind]==='normalization'?'limits':sectionOf[r.claim.kind]));
+  const represented=new Set(claims.map(r=>claimSections[r.claim.kind]==='normalization'?'limits':claimSections[r.claim.kind]));
   const omissions=TARGETS.filter(t=>!represented.has(t));
   // A target with any narrow checked assertion is not thereby complete.
   // Limits make omitted targets explicit; the full prose rubric is not certified.

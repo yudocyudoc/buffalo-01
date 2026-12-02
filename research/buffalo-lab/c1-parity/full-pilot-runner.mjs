@@ -5,7 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {POLICY,sha} from './semantic-live-plan.mjs';
 import {verifyFullPilotLedger,assertAliasLivePayload} from './full-pilot-plan.mjs';
 import {SavedRunRequestError,savedRunClient,verifyFullTrace} from './full-saved-runs.mjs';
-import {FACT_CLIENT_TOOLS,FACT_CLIENT_TOOLS_V2,createStructuredReview} from './full-calculated-facts.mjs';
+import {FACT_CLIENT_TOOLS,FACT_CLIENT_TOOLS_V2,FACT_CLIENT_TOOLS_LAB,createStructuredReview} from './full-calculated-facts.mjs';
 import {SAVED_RUN_SELDON_TOOLS} from '../../../infra/full-runtime/gateway.mjs';
 
 // Derive the accounting from durable broker rows and observed WS events, not
@@ -43,19 +43,20 @@ export function summarizeFullExecution(ledger,sessions,snapshot){
   totals:Object.fromEntries(keys.map(k=>[k,cases.reduce((n,c)=>n+c[k],0)])),cases};
 }
 
-export async function runFullPilot({broker,ledger,cases,request,key,bindProvider,session,out,structuredFacts=false,comparisonArm=null}){
+export async function runFullPilot({broker,ledger,cases,request,key,bindProvider,session,out,structuredFacts=false,comparisonArm=null,analysisLab=false}){
  const rows=verifyFullPilotLedger(ledger);
  const fresh=broker.snapshot();
  assert.equal(fresh.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
  assert.equal(fresh.quote_broker.permit.payload.plan_sha256,ledger.plan_sha256,'HOST_PERMIT_PLAN');
  const live=fresh.quote_broker.live_transport==='LIVE';
+ assert(!analysisLab||(!live&&structuredFacts&&!comparisonArm),'ANALYSIS_LAB_OFFLINE_ONLY');
  const auditOnly=!!ledger.comparison_arm;
  assert(!structuredFacts||!live||auditOnly,'FULL_FACTS_CONTROLLED_ONLY');
  assert(comparisonArm===null||structuredFacts&&['full','direct'].includes(comparisonArm)&&(!live||auditOnly),'SELDON_COMPARATOR_CONTROLLED_ONLY');
  if(auditOnly)assert(structuredFacts&&comparisonArm===ledger.comparison_arm,'SIGNED_COMPARISON_ARM_MISMATCH');
  if(live)assertAliasLivePayload(fresh.quote_broker.permit.payload);
  const report={contract:'BUFFALO_SD_AI_FULL_HOST_V1',status:'PENDING',origin:live?'live_provider_unverified':'controlled_fixture',
-  semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[],...(comparisonArm?{comparison_arm:comparisonArm}:{})};
+  semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[],...(analysisLab?{analysis_lab:true}:{}),...(comparisonArm?{comparison_arm:comparisonArm}:{})};
  const save=()=>{
   report.ledger=broker.snapshot();
   report.accounting=summarizeFullExecution(ledger,report.sessions,report.ledger);
@@ -71,9 +72,9 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
    const model=prepared.selected[1].model,clientRequest=savedRunClient(prepared.selected,ledger.run_identity);
    const observed={slot:row.id,caseId:row.caseId,session:null,requests:[],events:[],gateway_receipts:[],status:'PENDING'};
    const attempts=()=>broker.snapshot().attempts.filter(a=>a.slot===row.id);
-   const version=ledger.fact_contract_version??1;
-   const declarations=version===2?FACT_CLIENT_TOOLS_V2:FACT_CLIENT_TOOLS;
-   const factual=structuredFacts?createStructuredReview(prepared,{version}):null;
+   const version=analysisLab?2:ledger.fact_contract_version??1;
+   const declarations=analysisLab?FACT_CLIENT_TOOLS_LAB:version===2?FACT_CLIENT_TOOLS_V2:FACT_CLIENT_TOOLS;
+   const factual=structuredFacts?createStructuredReview(prepared,{version,analysisLab}):null;
    if(factual)observed.structured_review=factual.history;
    const factTools=auditOnly?declarations.map(t=>t.name==='review_saved_comparison_claims'?{...t,description:t.description.replace('If accepted, finish with exactly approved_terminal; otherwise revise, request facts or declare limits. No unreviewed prose in this experimental structured output.','Optional diagnostic for selected structured claims. It does not certify completeness or constrain the final prose. Answer the original full question, distinguish facts from interpretations and state limitations.')}:t):declarations;
    report.sessions.push(observed);save();
@@ -113,7 +114,7 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
       let reply;
       try{reply={result:factual&&message.type==='tool_call_request'?factual.handle(message,attempts(),observed.events):clientRequest(message,bindings),isError:false};}
       catch(error){
-       if(auditOnly&&message.type==='tool_call_request'&&error?.code==='ERR_ASSERTION'){
+       if((auditOnly||analysisLab)&&message.type==='tool_call_request'&&error?.code==='ERR_ASSERTION'){
         reply={result:{status:'REVIEW_REQUIRED',error:'INVALID_FACT_OR_CLAIM_ARGUMENTS',instruction:'Correct the arguments or state the limitation.'},isError:false};
        }else{
        if(!(error instanceof SavedRunRequestError))throw error;

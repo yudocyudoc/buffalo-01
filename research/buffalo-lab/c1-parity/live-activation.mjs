@@ -1,2 +1,2 @@
-// The saved-run SD-AI Full protocol requires its own reviewed commercial release.
-export const LIVE_ACTIVATION_ENABLED=false;
+// Isolated manual release of the matched Seldon plans with facts contract V2.
+export const LIVE_ACTIVATION_ENABLED=true;

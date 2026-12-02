@@ -1,3 +1,4 @@
+import {hostedVisualizationPython} from './utilities/hostedVisualizationPython.js';
 import { spawn, fork } from 'child_process';
 import { existsSync, readdirSync, readFileSync, statSync, unlink, unlinkSync, mkdirSync } from 'fs';
 import { randomBytes } from 'crypto';
@@ -358,6 +359,7 @@ export class WorkerSpawner {
   static #bwrapStaticSuffix = null;
 
   static #buildBwrapStaticArgs() {
+    const visualizationPython=hostedVisualizationPython();
     const nodeBin = process.execPath;
     const nodeBinDir = dirname(nodeBin);
     const claudeBin = WorkerSpawner.#findBinary('claude');
@@ -402,7 +404,8 @@ export class WorkerSpawner {
     for (const dir of (process.env.PATH || '').split(':')) {
       if (!dir || dir.startsWith('/usr') || !existsSync(dir)) continue;
       const parent = dirname(dir);
-      const mountTarget = existsSync(join(parent, 'pyvenv.cfg')) ? parent : dir;
+      const mountTarget = visualizationPython && dir === dirname(visualizationPython.executable)
+        ? visualizationPython.root : existsSync(join(parent, 'pyvenv.cfg')) ? parent : dir;
       if (alreadyMounted.has(mountTarget)) continue;
       alreadyMounted.add(mountTarget);
       const parts = mountTarget.split('/').filter(Boolean);

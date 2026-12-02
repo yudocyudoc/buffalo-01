@@ -1,3 +1,4 @@
+import {hostedVisualizationPython} from './hostedVisualizationPython.js';
 import { randomBytes } from 'crypto';
 import { join, resolve, normalize, dirname } from 'path';
 import { writeFileSync, readFileSync, existsSync, unlinkSync } from 'fs';
@@ -1095,14 +1096,16 @@ print('Visualization saved')
    */
   async executePythonScript(scriptPath) {
     const validatedPath = this.validatePath(scriptPath);
+    const hosted=hostedVisualizationPython();
 
     return new Promise((resolve, reject) => {
-      const pythonProcess = spawn('python3', [validatedPath], {
+      const pythonProcess = spawn(hosted?.executable ?? 'python3', hosted ? ['-I',validatedPath] : [validatedPath], {
         cwd: this.resolvedTempDir,
         env: {
           PATH: process.env.PATH,
           HOME: this.resolvedTempDir,
           TMPDIR: this.resolvedTempDir,
+          ...(hosted?{LD_LIBRARY_PATH:hosted.libraryPath}:{}),
         },
         timeout: 70000,
       });

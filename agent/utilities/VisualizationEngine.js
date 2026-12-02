@@ -916,7 +916,7 @@ print('Visualization saved')
       figsize: [(options.width || 800) / 100, (options.height || 600) / 100],
       timeRange: options.timeRange ?? null,
       variableKey: variable,
-      xLabel: 'Time',
+      xLabel: options.timeUnits ? `Time (${options.timeUnits})` : 'Time',
       yLabel: options.seriesUnits?.[variable] ? `${variable} (${options.seriesUnits[variable]})` : variable,
       title: options.title || `Comparison: ${variable}`
     };
@@ -925,6 +925,7 @@ print('Visualization saved')
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterRunKeyed()}
 fig, ax = plt.subplots(figsize=tuple(params['figsize']))

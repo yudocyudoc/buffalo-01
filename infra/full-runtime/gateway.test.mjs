@@ -197,3 +197,16 @@ test('optimization tools are separately opt-in, session-offered and excluded fro
   assert.equal(response.status,allowed?200:422);
  }
 });
+
+test('original template visualization opt-in does not expose CLD drawing, custom tools or comparison lanes',async()=>{
+ for(const options of [{},{visualizationEnabled:true},{visualizationEnabled:true,fullSavedRuns:true},{visualizationEnabled:true,parityComparisonEnabled:true}]){
+  const names=['create_visualization','draw_causal_loop_diagram','client_create_visualization','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'plot'}],tools:names.map(tool)})});
+  const allowed=options.visualizationEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?['create_visualization']:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'viz',type:'function',function:{name:'create_visualization',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});

@@ -21,7 +21,7 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
    check(!done&&Date.now()<deadline&&typeof event.data==='string'&&event.data.length<=262144,'INVALID_WS_FRAME');
    const m=JSON.parse(event.data);
    if(id)check(m.sessionId===id,'SESSION_MISMATCH');
-   if(strict&&stage==='disconnect'&&['tool_call_notification','tool_call_completed','agent_text','agent_complete'].includes(m.type))throw Error('POST_COMPLETE_FRAME');
+   if(strict&&stage==='disconnect'&&['tool_call_notification','tool_call_completed','agent_text','agent_complete','visualization'].includes(m.type))throw Error('POST_COMPLETE_FRAME');
    switch(m.type){
     case 'session_created':
      check(stage==='created'&&/^sess_[a-f0-9]{32}$/.test(m.sessionId),'EXPECTED_SESSION');
@@ -66,6 +66,12 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
      const {result,isError}=scenario.clientReply?await scenario.clientReply(m,current):{result:await scenario.clientRequest(m,current),isError:false};
      send('tool_call_response',{callId:m.requestId,result,isError});break;
     }
+    case 'visualization':
+     if(scenario?.onVisualization){
+      check(stage==='chat'&&m.format==='svg'&&typeof m.visualizationId==='string'&&typeof m.data==='string','INVALID_VISUALIZATION_FRAME');
+      await scenario.onVisualization(structuredClone(m));
+     }
+     break;
     case 'tool_call_notification':
     case 'tool_call_completed':
      if(strict){check(stage==='chat','TOOL_OUTSIDE_CHAT');terminal=null;}

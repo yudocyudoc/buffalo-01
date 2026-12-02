@@ -56,7 +56,7 @@ export function responseDiagnostic(result,offered){
     predicates,failed_predicates:failed};
 }
 
-export async function completion(request,ai,reserve,record,{engineEnabled=false,paritySeldonEnabled=false,parityComparisonEnabled=false,fullSavedRuns=false,fullFactsEnabled=false,seldonAvailable=true,analysisLab=false,sensitivityEnabled=false,calibrationEnabled=false,optimizationEnabled=false}={}){
+export async function completion(request,ai,reserve,record,{engineEnabled=false,paritySeldonEnabled=false,parityComparisonEnabled=false,fullSavedRuns=false,fullFactsEnabled=false,seldonAvailable=true,analysisLab=false,sensitivityEnabled=false,calibrationEnabled=false,optimizationEnabled=false,visualizationEnabled=false}={}){
   if(request.url!==ENDPOINT || request.method!=='POST' || !ai?.run)return reject(403);
   let body;
   try{body=await boundedJSON(request.body,512*1024);}catch{return reject(400);}
@@ -70,7 +70,7 @@ export async function completion(request,ai,reserve,record,{engineEnabled=false,
     ? (SAVED_RUN_TOOLS.includes(t.function?.name)||(fullFactsEnabled===true&&SAVED_RUN_FACT_TOOLS.includes(t.function?.name))||(engineEnabled===true&&(SAVED_RUN_ENGINE_TOOLS.includes(t.function?.name)||(analysisLab===true&&t.function?.name==='discuss_with_mentor'))&&(seldonAvailable||!SAVED_RUN_SELDON_TOOLS.includes(t.function?.name))))
     : parityComparisonEnabled===true
     ? (comparisonTools.has(t.function?.name)||(engineEnabled===true&&t.function?.name==='discuss_model_across_runs'))
-    : (MODEL_TOOLS.has(t.function?.name)||(sensitivityEnabled===true&&SENSITIVITY_CLIENT_TOOLS.includes(t.function?.name))||(calibrationEnabled===true&&CALIBRATION_CLIENT_TOOLS.includes(t.function?.name))||(optimizationEnabled===true&&OPTIMIZATION_CLIENT_TOOLS.includes(t.function?.name))||(engineEnabled&&(engineTools.has(t.function?.name)||(paritySeldonEnabled===true&&t.function?.name==='discuss_model_with_seldon'))))));
+    : (MODEL_TOOLS.has(t.function?.name)||(sensitivityEnabled===true&&SENSITIVITY_CLIENT_TOOLS.includes(t.function?.name))||(calibrationEnabled===true&&CALIBRATION_CLIENT_TOOLS.includes(t.function?.name))||(optimizationEnabled===true&&OPTIMIZATION_CLIENT_TOOLS.includes(t.function?.name))||(visualizationEnabled===true&&t.function?.name==='create_visualization')||(engineEnabled&&(engineTools.has(t.function?.name)||(paritySeldonEnabled===true&&t.function?.name==='discuss_model_with_seldon'))))));
   const offered=new Set(tools.map(t=>t.function.name));
   const wire={messages:body.messages,...(tools.length?{tools}:{}),max_completion_tokens:maxTokens,
     stream:false,chat_template_kwargs:{enable_thinking:false}};

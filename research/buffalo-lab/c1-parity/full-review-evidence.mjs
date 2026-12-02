@@ -22,7 +22,7 @@ const reply=a=>JSON.parse(a.response).choices[0].message.content;
 const evidenceKind=type=>type==='feedback_request'?'feedback':'series';
 const hashText=text=>createHash('sha256').update(text).digest('hex');
 
-function observedEvidence(session,attempts,client,prepared=null){
+function observedEvidence(session,attempts,client,prepared=null,version=1){
  const requests=session.requests.filter(({request})=>['feedback_request','get_variable_data'].includes(request.type));
  const received=[],failed=[];
  for(const entry of requests){
@@ -66,8 +66,8 @@ function observedEvidence(session,attempts,client,prepared=null){
  if(prepared){
   const calculated=[];
   for(const entry of session.requests.filter(r=>r.request.type==='tool_call_request'&&r.request.toolName==='get_saved_comparison_facts'&&!r.is_error)){
-   let p;try{p=calculatedFacts(prepared,entry.request.arguments);}catch{continue;}
-   if(sha({result:p,isError:false})!==entry.response_sha256)continue;
+   let p;try{p=calculatedFacts(prepared,entry.request.arguments,{version});}catch{continue;}
+   if(!p.fact_id||sha({result:p,isError:false})!==entry.response_sha256)continue;
    calculated.push(p);
   }
   const factDelivery=p=>({kind:'calculated_facts',fact_id:p.fact_id,request_id:p.fact_id,run_ids:p.source.identities.map(i=>i.run_id),scope:p.scope,grid:p.grid});
@@ -163,7 +163,7 @@ export function prepareFullReview(report,ledger,cases){
     const raw=reply(engine),parsed=parseJson(raw);
     add('nested_engine',engine,parsed?.response??parsed?.narrativeMarkdown??raw);
    }
-   const evidence=session?observedEvidence(session,attempts,savedRunClient(prepared.selected,ledger.run_identity),ledger.comparison_arm?prepared:null):null;
+   const evidence=session?observedEvidence(session,attempts,savedRunClient(prepared.selected,ledger.run_identity),ledger.comparison_arm?prepared:null,ledger.fact_contract_version??1):null;
    return {caseId:row.caseId,session_status:session?.status??'NOT_EXECUTED',evidence,
     review:{question:ledger.question,reference:{...prepared.reference,normalization_rules:prepared.feedbacks.map(f=>f.normalization)},saved_grid:[...prepared.selected[0].run.series.time],targets:[...TARGETS],outputs}};
   })};
@@ -189,7 +189,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const report=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const ledger=fullPilotLedgerForHash(report.ledger.quote_broker.permit.payload.plan_sha256);
  assert(ledger,'REVIEW_FULL_PLAN');
- const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity,recovery:ledger.phase===FULL_RECOVERY_PHASE,comparisonArm:ledger.comparison_arm??null});
+ const {cases}=await loadFullPilotInputs(process.argv[2],{aliases:!!ledger.run_identity,recovery:ledger.phase===FULL_RECOVERY_PHASE,comparisonArm:ledger.comparison_arm??null,comparisonVersion:ledger.fact_contract_version??1});
  const packet=prepareFullReview(report,ledger,cases);
  if(process.argv[5]){
   packet.factual_lint=lintFullReview(packet,JSON.parse(readFileSync(process.argv[5],'utf8')));

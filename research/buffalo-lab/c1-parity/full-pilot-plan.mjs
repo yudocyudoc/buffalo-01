@@ -33,18 +33,20 @@ const recoveryPlan={...aliasPlan,contract:'BUFFALO_SD_AI_FULL_SAVED_RUNS_V3',pha
 export const FULL_RECOVERY_PLAN_HASH=sha(recoveryPlan);
 export function fullRecoveryPilotLedger(){return structuredClone({...recoveryPlan,plan_sha256:FULL_RECOVERY_PLAN_HASH});}
 export const FULL_COMPARISON_PHASES=Object.freeze({full:'full_seldon_available',direct:'full_seldon_unavailable'});
-export function fullComparisonPilotLedger(arm){
+export function fullComparisonPilotLedger(arm,{version=2}={}){
  assert(Object.hasOwn(FULL_COMPARISON_PHASES,arm),'FULL_COMPARISON_ARM');
  const body={...recoveryPlan,contract:'BUFFALO_SD_AI_FULL_SELDON_COMPARISON_V1',phase:FULL_COMPARISON_PHASES[arm],
   intervention:'MATCHED_CALCULATED_FACTS_SELDON_AVAILABILITY_V1',comparison_arm:arm,
   scientific_review:'POST_RUN_EXPLICIT_ANNOTATIONS',structured_review:'OPTIONAL_NOT_TERMINAL_GATE'};
+ assert(version===1||version===2,'FULL_COMPARISON_VERSION');
+ if(version===2)Object.assign(body,{contract:'BUFFALO_SD_AI_FULL_SELDON_COMPARISON_V2',phase:FULL_COMPARISON_PHASES[arm]+'_facts_v2',intervention:'MATCHED_CALCULATED_FACTS_SELDON_AVAILABILITY_V2',fact_contract_version:2});
  return structuredClone({...body,plan_sha256:sha(body)});
 }
 export function fullPilotLedgerForHash(hash){
  if(hash===FULL_PLAN_HASH)return fullPilotLedger();
  if(hash===FULL_ALIAS_PLAN_HASH)return fullAliasPilotLedger();
  if(hash===FULL_RECOVERY_PLAN_HASH)return fullRecoveryPilotLedger();
- for(const arm of ['full','direct']){const next=fullComparisonPilotLedger(arm);if(hash===next.plan_sha256)return next;}
+ for(const arm of ['full','direct'])for(const version of [1,2]){const next=fullComparisonPilotLedger(arm,{version});if(hash===next.plan_sha256)return next;}
  return null;
 }
 export function verifyFullPilotLedger(ledger){
@@ -57,5 +59,5 @@ export function verifyFullPilotLedger(ledger){
 export function assertAliasLivePayload(payload){
  const ledger=fullPilotLedgerForHash(payload?.plan_sha256);
  assert(ledger&&payload.phase===ledger.phase&&(ledger.phase===FULL_RECOVERY_PHASE||ledger.comparison_arm),'FULL_ALIAS_LIVE_PERMIT_REQUIRED');
- if(ledger.comparison_arm)assert(payload.max_calls===16&&payload.budget_nano_usd===449152000,'FULL_COMPARISON_EXACT_CEILING');
+ if(ledger.comparison_arm){assert.equal(ledger.fact_contract_version,2,'HISTORICAL_COMPARISON_ADMISSION');assert(payload.max_calls===16&&payload.budget_nano_usd===449152000,'FULL_COMPARISON_EXACT_CEILING');}
 }

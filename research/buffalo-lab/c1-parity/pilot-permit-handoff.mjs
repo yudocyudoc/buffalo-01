@@ -34,8 +34,8 @@ export async function loadPilotInputs(root){
  }
  return {ledger,templates,cases,families};
 }
-export async function loadFullPilotInputs(root,{aliases=false,recovery=false,comparisonArm=null}={}){
- const ledger=comparisonArm?fullComparisonPilotLedger(comparisonArm):recovery?fullRecoveryPilotLedger():aliases?fullAliasPilotLedger():fullPilotLedger();
+export async function loadFullPilotInputs(root,{aliases=false,recovery=false,comparisonArm=null,comparisonVersion=2}={}){
+ const ledger=comparisonArm?fullComparisonPilotLedger(comparisonArm,{version:comparisonVersion}):recovery?fullRecoveryPilotLedger():aliases?fullAliasPilotLedger():fullPilotLedger();
  const families=readZip(root,'families.zip',SOURCE.archive_sha256,'c1-parity-families-false-false-false-false-false-false-false-true.json');
  const cases={};
  for(const row of ledger.rows){
@@ -60,7 +60,7 @@ export function makeUnsignedProposal({templates,expectedHead,accountId,runId,sig
  assert(Number.isSafeInteger(maxCalls)&&maxCalls>=1&&maxCalls<=POLICY.pilot_max_calls,'HANDOFF_CALL_CAP');
  assert(Number.isSafeInteger(budgetNano)&&budgetNano>0,'HANDOFF_BUDGET_REQUIRED');
  assert(Number.isSafeInteger(notBeforeMs)&&Number.isSafeInteger(expiresMs)&&expiresMs>notBeforeMs&&expiresMs-notBeforeMs<=3600000,'HANDOFF_WINDOW');
- const full=[FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE,...Object.values(FULL_COMPARISON_PHASES)].includes(phase);
+ const full=[FULL_PHASE,FULL_ALIAS_PHASE,FULL_RECOVERY_PHASE,...Object.values(FULL_COMPARISON_PHASES),...Object.values(FULL_COMPARISON_PHASES).map(p=>p+'_facts_v2')].includes(phase);
  if(full){
   verifyFullPilotLedger(templates);
   assert.equal(templates.phase,phase,'FULL_HANDOFF_PHASE_MISMATCH');

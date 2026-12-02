@@ -23,7 +23,8 @@ export const FACT_TOOL_NAMES=FACT_CLIENT_TOOLS.map(t=>'client_'+t.name);
 
 function validList(xs,allowed,max){return Array.isArray(xs)&&xs.length<=max&&new Set(xs).size===xs.length&&xs.every(x=>allowed.includes(x));}
 function sameKeys(o,keys){return o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>keys.includes(k));}
-export function calculatedFacts(prepared,args){
+export function calculatedFacts(prepared,args,{version=1}={}){
+ if(version===2)return calculatedFactsV2(prepared,args);
  const ref=prepared.reference,grid=prepared.selected[0].run.series.time;
  assert(sameKeys(args,['sections','variables'])&&validList(args.sections,sections,sections.length)&&args.sections.length,'FACT_SECTIONS');
  const variables=args.variables??[];
@@ -43,7 +44,45 @@ export function calculatedFacts(prepared,args){
  return {...payload,fact_id:sha(payload)};
 }
 
-export function createStructuredReview(prepared){
+// Exact case/whitespace normalization; never substitute different variables.
+const normalizeName=s=>s.trim().toLowerCase().replace(/\s+/g,'_');
+export const FACT_CLIENT_TOOLS_V2=FACT_CLIENT_TOOLS.map(t=>t.name==='get_saved_comparison_facts'?{...t,
+ description:'Get calculated comparisons on the full saved grid. Omit variables, use [], or ["*"] to obtain all selected reference trajectories. Display names or canonical names are accepted. The reference covers a selected subset of model variables; the response lists supported names and any unreturned requested variables. Other requested sections remain available. No new simulation.'}:t);
+function v2Diagnostic(code,available,details={}){
+ return {contract:'BUFFALO_FACT_REQUEST_DIAGNOSTIC_V2',status:'REQUEST_REJECTED',error:code,available_variables:available,available_sections:sections,
+ instruction:'Use the listed exact names or omit variables for all selected reference trajectories. Request other model variables through the existing saved-series tools; do not substitute a different variable.',...details};
+}
+function calculatedFactsV2(prepared,args){
+ const ref=prepared.reference,grid=prepared.selected[0].run.series.time;
+ const available=ref.trajectories.map(t=>t.variable);
+ if(!sameKeys(args,['sections','variables'])||!validList(args.sections,sections,sections.length)||!args.sections.length)return v2Diagnostic('INVALID_SECTIONS',available);
+ const requested=args.variables??[];
+ if(!Array.isArray(requested)||requested.length>128||requested.some(v=>typeof v!=='string'||!v.trim()||v.length>256))return v2Diagnostic('INVALID_VARIABLES',available);
+ const wantsTrajectory=args.sections.includes('trajectories');
+ const all=requested.length===0||(requested.length===1&&requested[0]==='*');
+ if(requested.includes('*')&&!all)return v2Diagnostic('AMBIGUOUS_WILDCARD',available);
+ if(!wantsTrajectory&&requested.length)return v2Diagnostic('VARIABLES_REQUIRE_TRAJECTORIES',available);
+ const knownModelNames=(prepared.names??[]).map(normalizeName);
+ const unmatched=wantsTrajectory&&!all?requested.filter(v=>!available.includes(normalizeName(v))).map(v=>({requested:v,reason:knownModelNames.includes(normalizeName(v))?'NOT_IN_SELECTED_REFERENCE':'UNKNOWN_VARIABLE'})):[];
+ const variables=wantsTrajectory?(all?[...available]:[...new Set(requested.map(normalizeName).filter(v=>available.includes(v)))]):[];
+ const selectedSections=args.sections.filter(k=>k!=='trajectories'||variables.length);
+ if(!selectedSections.length)return v2Diagnostic('NO_REQUESTED_TRAJECTORIES_AVAILABLE',available,{unreturned_variables:unmatched});
+ const payload={contract:'BUFFALO_SAVED_COMPARISON_FACTS_V2',caseId:prepared.caseId,source:{evidence_sha256:prepared.evidence_sha256,identities:ref.identities,aliases:['baseline','intervention']},
+  grid:{start:grid[0],end:grid.at(-1),samples:grid.length,time_units:ref.time_units,time_sha256:sha(grid)},scope:{sections:selectedSections,variables},facts:{},
+  coverage:{status:unmatched.length?'PARTIAL':'COMPLETE_REQUESTED_SCOPE',available_variables:available,unreturned_variables:unmatched,trajectory_scope:'SELECTED_REFERENCE_VARIABLES_ONLY'}};
+ // Exact all-grid tied extrema compression, no subsampling.
+ const compact=ext=>ext.times.length===grid.length&&ext.times.every((t,i)=>t===grid[i])?{value:ext.value,times:{kind:'ALL_SAVED_GRID_TIMES',count:grid.length,time_sha256:sha(grid)}}:structuredClone(ext);
+ for(const section of selectedSections){
+  if(section==='trajectories')payload.facts[section]=ref.trajectories.filter(t=>variables.includes(t.variable)).map(t=>{
+   const row=structuredClone(t);for(const key of ['baseline','comparison','delta'])for(const bound of ['min','max'])row[key][bound]=compact(t[key][bound]);return row;
+  });
+  else payload.facts[section]=calculatedFacts(prepared,{sections:[section]}).facts[section];
+ }
+ if(Buffer.byteLength(JSON.stringify({...payload,fact_id:'0'.repeat(64)}))>40000)return v2Diagnostic('FACT_PAYLOAD_LIMIT',available,{instruction:'Request fewer sections or variables per call; no facts were returned.'});
+ return {...payload,fact_id:sha(payload)};
+}
+
+export function createStructuredReview(prepared,{version=1}={}){
  const grid=prepared.selected[0].run.series.time;
  const reference={...prepared.reference,normalization_rules:prepared.feedbacks.map(f=>f.normalization)};
  const issued=new Map(),history=[];let approved=null;
@@ -60,7 +99,9 @@ export function createStructuredReview(prepared){
  function handle(message,attempts,events){
   const {toolName,arguments:args}=message;
   if(toolName==='get_saved_comparison_facts'){
-   const payload=calculatedFacts(prepared,args);issued.set(payload.fact_id,payload);
+   const payload=calculatedFacts(prepared,args,{version});
+   if(!payload.fact_id){history.push({tool:toolName,diagnostic:payload});return payload;}
+   issued.set(payload.fact_id,payload);
    history.push({tool:toolName,payload});return payload;
   }
   assert.equal(toolName,'review_saved_comparison_claims','FACT_TOOL_SCOPE');

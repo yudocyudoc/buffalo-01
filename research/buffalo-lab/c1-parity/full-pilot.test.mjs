@@ -308,3 +308,35 @@ test('Signed comparison arms have distinct one-shot identities and exact equal c
   assert.equal(claimIdentity({...p.payload,run_id:'d'.repeat(32)}),p.claim_key);
  }
 });
+
+import {FACT_CLIENT_TOOLS_V2} from './full-calculated-facts.mjs';
+import {loadFullPilotInputs as loadFactInputs} from './pilot-permit-handoff.mjs';
+test('All seven archived fact requests return exact scoped facts or explicit diagnostics', {skip:!archive},async()=>{
+ const {cases}=await loadFactInputs(archive,{comparisonArm:'full'});
+ const sections=['trajectories','structure','activity','relative_scores','dominance','normalization'];
+ const requests=[
+ ['A',undefined,'COMPLETE_REQUESTED_SCOPE',3],['A',['*'],'COMPLETE_REQUESTED_SCOPE',3],
+ ['A',['Population','Resources','Consumption'],'PARTIAL',0],['A',['Inventory','Workers','demand'],'PARTIAL',2],
+ ['E',[],'COMPLETE_REQUESTED_SCOPE',3],['E',['*'],'COMPLETE_REQUESTED_SCOPE',3],['E',['Deer Population','Predator Population','Food'],'PARTIAL',2]];
+ for(const [caseId,variables,status,n] of requests){
+  const args={sections,...(variables===undefined?{}:{variables})};
+  assert.throws(()=>calculatedFacts(cases[caseId],args));
+  const p=calculatedFacts(cases[caseId],args,{version:2});
+  assert.equal(p.coverage.status,status);assert.equal(p.scope.variables.length,n);assert(p.fact_id);
+  assert(Buffer.byteLength(JSON.stringify(p))<40000);
+  assert.deepEqual(p.facts.trajectories?.map(t=>t.variable)??[],cases[caseId].reference.trajectories.filter(t=>p.scope.variables.includes(t.variable)).map(t=>t.variable));
+  if(variables?.includes('demand'))assert.deepEqual(p.coverage.unreturned_variables,[{requested:'demand',reason:'NOT_IN_SELECTED_REFERENCE'}]);
+  if(variables?.includes('Food'))assert.deepEqual(p.coverage.unreturned_variables,[{requested:'Food',reason:'NOT_IN_SELECTED_REFERENCE'}]);
+  if(caseId==='A'&&n===3){
+   const t=p.facts.trajectories.find(t=>t.variable==='inventory');
+   assert.equal(t.delta.min.value,10);assert.equal(t.delta.max.value,10);
+   assert.deepEqual(t.delta.min.times,{kind:'ALL_SAVED_GRID_TIMES',count:961,time_sha256:p.grid.time_sha256});
+  }
+ }
+ const rejected=calculatedFacts(cases.A,{sections:['trajectories'],variables:['Population']},{version:2});
+ assert.equal(rejected.error,'NO_REQUESTED_TRAJECTORIES_AVAILABLE');assert.equal(rejected.fact_id,undefined);
+ assert.equal(FACT_CLIENT_TOOLS_V2.length,2);
+ const prior=fullComparisonPilotLedger('full',{version:1}),next=fullComparisonPilotLedger('full');
+ assert.notEqual(prior.plan_sha256,next.plan_sha256);
+ assert.throws(()=>assertAliasLivePayload({phase:prior.phase,plan_sha256:prior.plan_sha256,max_calls:16,budget_nano_usd:449152000}),/HISTORICAL_COMPARISON_ADMISSION/);
+});

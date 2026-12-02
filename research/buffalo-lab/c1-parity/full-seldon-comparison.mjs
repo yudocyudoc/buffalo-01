@@ -13,7 +13,7 @@ import {TARGETS} from './semantic-packets.mjs';
 const parseAttempt=a=>JSON.parse(a.response).choices[0].message;
 const messageText=m=>typeof m.content==='string'?m.content:'';
 const fixtureOpinion='The inventory oscillations have a different peak-to-peak amplitude in the intervention.';
-const requestFor=caseId=>caseId==='A'?{sections:['trajectories'],variables:['inventory']}:{sections:['normalization','dominance'],variables:[]};
+const requestFor=caseId=>({sections:['trajectories','structure','activity','relative_scores','dominance','normalization'],...(caseId==='A'?{}:{variables:[]})});
 const limitsFor=caseId=>caseId==='A'?['structure','activity','relative_scores','dominance','limits']:['trajectories','structure','activity','relative_scores'];
 function correctClaims(caseId,fact_id){
  return caseId==='A'?[{kind:'peak_to_peak_changed',variable:'inventory',changed:false,fact_id},{kind:'constant_offset',variable:'inventory',value:10,fact_id}]:
@@ -43,7 +43,7 @@ export function makeSeldonComparisonResponder(ledger,cases,arm){
   const call=(name,args)=>response({tool_calls:[{type:'function',id:slot+'-'+index+'-0',function:{name,arguments:JSON.stringify(args)}}]});
   if(n===1)return call('client_get_saved_comparison_facts',requestFor(c.caseId));
   if(n===2){
-   const f=JSON.parse(tool.content);assert.equal(f.contract,'BUFFALO_SAVED_COMPARISON_FACTS_V1');seen.set(slot,f);
+   const f=JSON.parse(tool.content);assert.equal(f.contract,'BUFFALO_SAVED_COMPARISON_FACTS_V2');assert.equal(f.coverage.status,'COMPLETE_REQUESTED_SCOPE');assert.equal(f.scope.variables.length,3);assert.equal(f.scope.sections.length,6);seen.set(slot,f);
    if(consult)return call('discuss_model_across_runs',{prompt:c.question+'\nCalculated saved-grid facts:\n'+JSON.stringify(f),difficulty:'normal',runName:'intervention',parameters:{runIds:['baseline','intervention']}});
   }
   if(consult&&n===4)assert(tool.content.includes(fixtureOpinion),'COMPARISON_SELDON_REPLY_NOT_DELIVERED');

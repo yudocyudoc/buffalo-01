@@ -5,6 +5,7 @@ import {engineCompletion} from './engine-gateway.mjs';
 import {ENGINE_ENDPOINT} from './engine-protocol.mjs';
 import {projectModel} from './project.mjs';
 import {projectRuns} from './project-runs.mjs';
+import {projectSensitivity} from './project-sensitivity.mjs';
 import {projectNativeLtm} from './native-ltm.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
 import {projectConversations} from './project-conversations.mjs';
@@ -110,6 +111,8 @@ export class ProjectRuntime extends DurableObject {
     if(revision&&Number.isSafeInteger(Number(revision[1])))return projectModel(request,this.ctx.storage,Number(revision[1]));
     if(url.pathname.startsWith('/project/model/revisions'))return deny();
     if(url.pathname==='/project/conversations'||url.pathname.startsWith('/project/conversations/'))return projectConversations(request,this.ctx.storage);
+    if(url.pathname==='/project/sensitivity')return projectSensitivity(request,this.ctx.storage);
+    if(url.pathname.startsWith('/project/sensitivity/'))return projectSensitivity(request,this.ctx.storage,url.pathname.slice('/project/sensitivity/'.length));
     if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage);
     const artifact=/^\/project\/runs\/([^/]+)\/(?:feedback|narratives\/([^/]+))$/.exec(url.pathname);
     if(artifact)return projectRunArtifact(request,this.ctx.storage,artifact[1],artifact[2]);

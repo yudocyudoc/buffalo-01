@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {openModelLab} from './model-lab-client.mjs';
-import {runSensitivityGrid} from './sensitivity-grid.mjs';
+import {saveSensitivity,loadSensitivity} from './sensitivity-client.mjs';
+import {randomUUID} from 'node:crypto';
 import {session} from './test-session.mjs';
 import {createConversationJournal,recoverHistoricalMessages} from './conversation-client.mjs';
 
@@ -83,7 +84,7 @@ export async function exerciseModelLab(request,other,key,useProvider){
  assert(history.some(x=>x.type==='agent_text'));
  return {runIds,records,base,revised,conversationId:journal.conversationId,history};
 }
-export async function reopenModelLab(request,state){
+export async function reopenModelLab(request,state,other){
  const lab=await openModelLab(request);
  assert.deepEqual(lab.identity(),state.revised);
  const {runs}=await lab.clientRequest({type:'get_run_info'},lab.model);
@@ -98,7 +99,24 @@ export async function reopenModelLab(request,state){
  // B1.2: sensitivity of the recovered immutable revision, with independent
  // scenario copies and real PySD. No current-model mutation or new inference.
  const plan={name:'Safety margin grid',method:'grid',numRuns:3,variables:[{variableName:parameter,distribution:'incremental',min:0.05,max:0.15}]};
- const grid=await runSensitivityGrid(lab.model,plan,columns,{baseIdentity:lab.identity()});
+ const grid=await saveSensitivity(request,lab.model,lab.identity(),plan,columns);
+ const path='/project/sensitivity/'+grid.analysis_id;
+ const put=(value,target=path,caller=request)=>caller(target,{method:'PUT',body:JSON.stringify(value)});
+ assert.deepEqual(await loadSensitivity(request,grid.analysis_id),grid);
+ assert.equal((await put(grid)).status,204);
+ const changed=structuredClone(grid);changed.runs[0].series['Our Weapons'][1]+=1;
+ assert.equal((await put(changed)).status,409);
+ const invalid=structuredClone(grid);invalid.runs[0].series.time[1]=0;
+ assert.equal((await put(invalid)).status,422);
+ const missing=structuredClone(grid);missing.analysis_id=randomUUID();missing.base.revision=999;
+ assert.equal((await put(missing,'/project/sensitivity/'+missing.analysis_id)).status,404);
+ const wrong=structuredClone(grid);wrong.analysis_id=randomUUID();wrong.base.revision=state.base.revision;
+ assert.equal((await put(wrong,'/project/sensitivity/'+wrong.analysis_id)).status,409);
+ assert.equal((await other(path)).status,404);
+ assert.equal((await put(grid,path,other)).status,404);
+ assert.deepEqual(await (await other('/project/sensitivity')).json(),{items:[],next_after:null});
+ assert.equal((await request(path,{method:'DELETE'})).status,405);
+ assert.equal((await request(path,{method:'PUT',body:' '.repeat(512*1024+1)})).status,413);
  assert.equal(grid.base.model_sha256,state.revised.model_sha256);
  assert.deepEqual(grid.runs.map(r=>r.parameter_value),[0.05,0.1,0.15]);
  for(const run of grid.runs){
@@ -110,4 +128,14 @@ export async function reopenModelLab(request,state){
  assert(middle.every((x,i)=>Math.abs(x-state.records[1].series.our_weapons[i])<1e-8*Math.max(1,Math.abs(x))));
  console.log('BUFFALO_B1_PYSD_SENSITIVITY_GRID '+JSON.stringify({analysis_id:grid.analysis_id,base:grid.base.model_sha256,values:grid.runs.map(r=>r.parameter_value),final:grid.runs.map(r=>r.series['Our Weapons'].at(-1)),samples:401,cross_backend_middle:'agreement_with_saved_simlin',commercial_calls:0}));
  console.log('BUFFALO_B1_NATIVE_MODEL_LAB_REOPENED '+JSON.stringify({provider:'controlled',commercial_calls:0,run_ids:state.runIds,revisions:[state.base.revision,state.revised.revision],scientific_scope:'Euler recurrence control; not Schoenberg reproduction or agent efficacy'}));
+ return grid;
 }
+export async function reopenSensitivityReport(request,other,grid){
+ const recovered=await loadSensitivity(request,grid.analysis_id);
+ assert.deepEqual(recovered,grid);
+ const list=await (await request('/project/sensitivity')).json();
+ assert.deepEqual(list,{items:[{seq:1,analysis_id:grid.analysis_id,revision:grid.base.revision,model_sha256:grid.base.model_sha256}],next_after:null});
+ assert.equal((await other('/project/sensitivity/'+grid.analysis_id)).status,404);
+ console.log('BUFFALO_B1_SENSITIVITY_REPORT_REOPENED '+JSON.stringify({analysis_id:grid.analysis_id,revision:grid.base.revision,scenarios:grid.runs.length,source:'client-reported PySD',commercial_calls:0}));
+}
+

@@ -6,6 +6,7 @@ import {POLICY,sha} from './semantic-live-plan.mjs';
 import {verifyFullPilotLedger,assertAliasLivePayload} from './full-pilot-plan.mjs';
 import {SavedRunRequestError,savedRunClient,verifyFullTrace} from './full-saved-runs.mjs';
 import {FACT_CLIENT_TOOLS,createStructuredReview} from './full-calculated-facts.mjs';
+import {SAVED_RUN_SELDON_TOOLS} from '../../../infra/full-runtime/gateway.mjs';
 
 // Derive the accounting from durable broker rows and observed WS events, not
 // from the fixture schedule. A transport receipt is not proof of provider billing.
@@ -41,16 +42,17 @@ export function summarizeFullExecution(ledger,sessions,snapshot){
   totals:Object.fromEntries(keys.map(k=>[k,cases.reduce((n,c)=>n+c[k],0)])),cases};
 }
 
-export async function runFullPilot({broker,ledger,cases,request,key,bindProvider,session,out,structuredFacts=false}){
+export async function runFullPilot({broker,ledger,cases,request,key,bindProvider,session,out,structuredFacts=false,comparisonArm=null}){
  const rows=verifyFullPilotLedger(ledger);
  const fresh=broker.snapshot();
  assert.equal(fresh.attempts.length,0,'HOST_FRESH_BROKER_REQUIRED');
  assert.equal(fresh.quote_broker.permit.payload.plan_sha256,ledger.plan_sha256,'HOST_PERMIT_PLAN');
  const live=fresh.quote_broker.live_transport==='LIVE';
  assert(!structuredFacts||!live,'FULL_FACTS_CONTROLLED_ONLY');
+ assert(comparisonArm===null||(!live&&structuredFacts&&['full','direct'].includes(comparisonArm)),'SELDON_COMPARATOR_CONTROLLED_ONLY');
  if(live)assertAliasLivePayload(fresh.quote_broker.permit.payload);
  const report={contract:'BUFFALO_SD_AI_FULL_HOST_V1',status:'PENDING',origin:live?'live_provider_unverified':'controlled_fixture',
-  semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[]};
+  semantic_accuracy:'not_measured',live_provider_calls:live?null:0,sessions:[],...(comparisonArm?{comparison_arm:comparisonArm}:{})};
  const save=()=>{
   report.ledger=broker.snapshot();
   report.accounting=summarizeFullExecution(ledger,report.sessions,report.ledger);
@@ -74,6 +76,14 @@ export async function runFullPilot({broker,ledger,cases,request,key,bindProvider
     assert.equal(providerModel,POLICY.model);assert(!busy&&observed.session,'FULL_BINDING_SESSION');busy=true;
     task=(async()=>{
      const kind=wire.response_format?'engine':'planner';
+     if(comparisonArm&&kind==='planner'){
+      const offered=(wire.tools??[]).map(t=>t.function.name);
+      assert(SAVED_RUN_SELDON_TOOLS.every(n=>offered.includes(n)===(comparisonArm==='full')),'SELDON_ARM_TOOL_BOUNDARY');
+     }
+     if(comparisonArm==='direct'&&kind==='engine'){
+      const last=attempts().filter(a=>a.kind==='planner').at(-1);
+      assert(last&&JSON.parse(last.response).choices[0].message.tool_calls.every(t=>!SAVED_RUN_SELDON_TOOLS.includes(t.function.name)),'DIRECT_SELDON_DISPATCH_FORBIDDEN');
+     }
      if(kind==='planner'){
       const expected=attempts().filter(a=>a.kind==='planner').reduce((n,a)=>n+(JSON.parse(a.response).choices[0].message.tool_calls?.length??0),0);
       const until=Date.now()+2000;while(observed.events.length<expected&&Date.now()<until)await delay(5);

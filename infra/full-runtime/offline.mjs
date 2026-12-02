@@ -46,6 +46,8 @@ const parityOnly=process.env.C1_PARITY_REPORT??null;
 const fullRehearsal=process.env.BUFFALO_FULL_SAVED_RUNS_REHEARSAL??null;
 const fullSavedRuns=!!(prepared||fullRehearsal);
 const structuredFacts=process.env.BUFFALO_FULL_FACTS_REHEARSAL==='true';
+const comparisonArm=process.env.BUFFALO_FULL_SELDON_COMPARATOR??null;
+if(comparisonArm!==null&&(!structuredFacts||!fullRehearsal||prepared||!['full','direct'].includes(comparisonArm)))throw Error('SELDON_COMPARATOR_OFFLINE_ONLY');
 if(structuredFacts&&(!fullRehearsal||prepared))throw Error('FACTS_OFFLINE_EXCLUSIVE');
 const parityAccumulate=process.env.C1_PARITY_ACCUMULATE==='true';
 const parityStrict=process.env.C1_PARITY_STRICT_CACHE==='true';
@@ -119,7 +121,7 @@ const fixtureOptions=(limit=27,ttl=600000)=>({...convertV4MiniflareOptions({cf:f
     script:"export default {fetch(r,e){const q=new Request(r);q.headers.set('x-buffalo-project',q.headers.get('x-fixture-project')==='other'?'other':'example');q.headers.delete('x-fixture-project');return e.FULL.fetch(q)}}"},
   {name:'full',modules:true,compatibilityDate:'2026-11-19',script,
     bindings:{RUNTIME_ENABLED:'true',APP_AUTH_KEY:'fixture',AI_PROJECT:'example',AI_MAX_CALLS:String(limit),ENGINE_INFERENCE_ENABLED:'true',
-      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...(structuredFacts?{FULL_FACTS_REHEARSAL:'true'}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}}}
+      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...(structuredFacts?{FULL_FACTS_REHEARSAL:'true',...(comparisonArm?{FULL_SELDON_COMPARATOR:comparisonArm}:{})}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}}}
 ]}),resourcePersistencePath:disk});
 const options=fixtureOptions();
 let mf,child,exited,calls=0,engineCalls=0,scenarioOffset=0,generationOffset=null,lastEngineRequest=null,failNextEngine=false,invalidNextEngine=null;
@@ -232,7 +234,7 @@ try{
     if(fullSavedRuns){
       const host={request,key,bindProvider:provider=>{engineFixture=provider;},out:parityOnly};
       const r=prepared?await commercial.executeCommercialPilot(commercialDir,prepared,host)
-        :await exerciseFullPilotFixture(fullRehearsal,parityOnly,{...host,session,structuredFacts});
+        :await exerciseFullPilotFixture(fullRehearsal,parityOnly,{...host,session,structuredFacts,comparisonArm});
       assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');
       assert.equal(guardedBindingRequests,r.sessions.reduce((n,s)=>n+s.gateway_receipts.length,0),'FULL_BINDING_COUNT');
       console.log('BUFFALO_SD_AI_FULL_SAVED_RUNS '+JSON.stringify({origin:r.origin,sessions:r.sessions.length,provider_calls:r.live_provider_calls}));

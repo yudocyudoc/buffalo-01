@@ -10,6 +10,7 @@ import {LocalClaimRegistry,QuoteRehearsalBroker,permitBytes} from './quote-rehea
 import {runFullPilot} from './full-pilot-runner.mjs';
 import {prepareFullReview} from './full-review-evidence.mjs';
 import {FACT_TOOL_NAMES} from './full-calculated-facts.mjs';
+import {makeSeldonComparisonResponder,summarizeComparisonArm} from './full-seldon-comparison.mjs';
 import {FULL_ALIAS_ERROR,FULL_RUN_ALIASES} from '../../../agent/tools/builtin/fullSavedRunAliases.js';
 
 export const ARCHIVED_INVALID_BASELINE_ID='5789f6bf-bc32-45c8-80be-f924b622f63a';
@@ -30,7 +31,9 @@ export async function exerciseFullPilotFixture(input,out,host){
  const envelope={payload,signature:sign(null,permitBytes(payload),privateKey).toString('base64url')};
  const registry=new LocalClaimRegistry(join(out,'rehearsal-claims.sqlite'));
  const recovery={diagnostic:null,correctedCall:null,engineAttempt:null};
+ const comparisonRespond=host.comparisonArm?makeSeldonComparisonResponder(ledger,cases,host.comparisonArm):null;
  const respond=({attempt_id,body})=>{
+  if(comparisonRespond)return comparisonRespond({attempt_id,body});
   const [slot,index]=attempt_id.split(':'),c=cases[ledger.rows.find(r=>r.id===slot).caseId];
   const wire=JSON.parse(body),tools=(wire.tools??[]).map(tool=>tool.function.name);
   const runIds=[...FULL_RUN_ALIASES],badRunIds=[ARCHIVED_INVALID_BASELINE_ID,runIds[1]];
@@ -121,6 +124,12 @@ export async function exerciseFullPilotFixture(input,out,host){
   broker=new QuoteRehearsalBroker(out,ledger,envelope,{expectedHead,expectedRunId,accountId,templates,
    trustedPublicKey:publicKey.export({type:'spki',format:'pem'}),registry,respond});
   const report=await runFullPilot({...host,broker,ledger,cases,out});
+  if(host.comparisonArm){
+   const arm=summarizeComparisonArm(report,ledger,cases,host.comparisonArm);
+   writeFileSync(join(out,'comparison-arm.json'),JSON.stringify(arm,null,2)+'\n',{flag:'wx'});
+   console.log('BUFFALO_SELDON_ARM '+JSON.stringify({arm:arm.arm,cells:arm.cells.map(c=>[c.caseId,c.accounting.reservations,c.selected_seldon_calls.length]),live_provider_calls:0}));
+   return report;
+  }
   if(host.structuredFacts){
    assert.equal(report.status,'PASS');assert.equal(report.live_provider_calls,0);
    assert.deepEqual(report.accounting.cases.map(c=>[c.status,c.reservations,c.reconciled_attempts,c.engine_reservations]),[['VERIFIED',5,5,0],['VERIFIED',4,4,0]]);

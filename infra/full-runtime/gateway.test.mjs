@@ -140,3 +140,18 @@ test('comparison pilot grants only declared read-only tools and requires engine 
   else assert(!observed.includes('discuss_model_across_runs'));
  }
 });
+
+import {SAVED_RUN_SELDON_TOOLS,SAVED_RUN_FACT_TOOLS,SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS} from './gateway.mjs';
+test('Matched availability removes only Seldon tools and rejects an unavailable selection',async()=>{
+ const definitions=[...SAVED_RUN_TOOLS,...SAVED_RUN_FACT_TOOLS,...SAVED_RUN_ENGINE_TOOLS].map(tool);
+ const offered=[];
+ for(const seldonAvailable of [true,false]){
+  const response=await completion(new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'compare'}],tools:definitions})}),{run:async(_,wire)=>{
+   offered.push(wire.tools);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'s',type:'function',function:{name:'discuss_model_across_runs',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},{engineEnabled:true,fullSavedRuns:true,fullFactsEnabled:true,seldonAvailable});
+  assert.equal(response.status,seldonAvailable?200:422);
+ }
+ assert.deepEqual(offered[0],definitions);
+ assert.deepEqual(offered[1],offered[0].filter(t=>!SAVED_RUN_SELDON_TOOLS.includes(t.function.name)));
+});

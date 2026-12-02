@@ -6,7 +6,7 @@ Corte inicial: PR #127, después de la comparación Full/Directo V2. No autoriza
 
 A/E es un banco de ensayo de solo lectura, no el producto. El objetivo vuelve a ser la hoja de ruta original: generar, editar, simular, analizar, documentar, visualizar, calibrar, comparar y reabrir proyectos con los motores originales. No reconstruir los motores con un LLM. Integrar por familias y probar cada herramienta con su contrato, dependencias y estado real. No retirar Seldon por no uso en dos casos. No convertir toda la arquitectura en un clasificador de afirmaciones.
 
-## Inventario del proveedor original (25 herramientas)
+## Inventario del proveedor de la versión amplia de Buffalo (25 herramientas; no el commit fijado por la publicación)
 
 | Familia | Herramientas originales | Trabajo pendiente en Buffalo Full |
 |---|---|---|
@@ -38,7 +38,7 @@ Calibración, payoffs, optimización, sensibilidad y assemblies son herramientas
 
 ## Frontera de este corte
 
-Inventario y nueva regla BRG, no incorporación funcional de todos los motores. Se preserva el release comercial anterior; ninguna admisión se reactiva. Los 25 nombres y 21 directorios provienen del árbol original, no de una estimación de soporte. Cada nueva fase debe actualizar el estado con evidencia reproducible y declarar explícitamente cualquier herramienta pendiente.
+Inventario y nueva regla BRG, no incorporación funcional de todos los motores. Se preserva el release comercial anterior; ninguna admisión se reactiva. Los 25 nombres y 21 directorios provienen del árbol amplio de Buffalo, no de una estimación de soporte; distinguirlos del commit fijado por la publicación (véase auditoría posterior). Cada nueva fase debe actualizar el estado con evidencia reproducible y declarar explícitamente cualquier herramienta pendiente.
 
 ## First analytic-lab integration
 
@@ -137,3 +137,11 @@ Commit a016b7011e73802d7d41a94aae90fbdd038f8597: 8/8 workflows passed, [native C
 Original WebSocket client tools create_optimization, list_optimization_analyses and run_optimization with Buffalo-specific get_optimization_scope and get_optimization_report. Explicit separate FULL_OPTIMIZATION_TOOLS opt-in, disabled by default and excluded from previous comparison lanes. Host grant fixes stored dataset/payoff IDs and digests, scalar parameter, enclosing bounds, minimum tolerance and maximum simulation attempts. Up to four session-local plans, conservative reservation of each entire plan budget before computation (no refund or automatic retry), report returned only after server replay and durable save. Current model revision and exact content checked at dispatch; no tool to apply winning parameter. Only explicitly granted historical report IDs or results of this adapter can be retrieved, and sources/plan must match the grant. No general compute quota or transaction lock spanning the solver; an intervening concurrent edit would leave a historical result rather than modify the newer model. No edit_optimization or automatic active index yet.
 
 Controlled test uses the already verified synthetic control, repeats the mathematical search with real PySD through Merlin's original dynamic-tool protocol, compares complete search trace, tests denied bounds/tolerance/budget/payoff/report/replay/stale model, verifies no model change, then reopens report and conversation after restart. Seven additional local controlled planner reservations (28 total); no commercial calls or BRG changes. CI pending. This remains a scalar golden-section calibration search, not Powell, general optimization, empirical validation or autonomous agent efficacy. Before B2, inventory remaining original tools and actual Schoenberg reproduction blockers; do not claim full B1 closure.
+
+## B1.2e3 observed verification — 2026-12-02
+
+Commit 08c863777bed080470c042c76afbf056e11d9feb: 8/8 workflows passed, [native CI](https://github.com/yudocyudoc/buffalo-01/actions/runs/46986069574/job/143840003128) 117/117, BUFFALO_B1_MERLIN_DYNAMIC_OPTIMIZATION_REOPENED, revision 2, 24 evaluations, interval_tolerance, best 0.10000013328890368 / 5.848719623058517e-13, controlled provider, unchanged model, zero commercial calls.
+
+## B1 coverage audit — 2026-12-02
+
+See [BUFFALO_B1_CAPABILITY_MATRIX.md](BUFFALO_B1_CAPABILITY_MATRIX.md). Correction to initial inventory terminology: the 25 tools/21 engine directories/five profiles refer to the current broader source tree, not the publication-pinned reference, which registers 19 tools, has 18 engine directories and two profiles. Distinguish the two goals; B1 remains open. First next implementation: original create_visualization deterministic comparison path, with explicit WS artifact handling and persisted source identity, before AI-custom or wider capability activation. No runtime or BRG changes in this audit.

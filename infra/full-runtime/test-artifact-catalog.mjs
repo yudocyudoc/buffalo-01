@@ -36,6 +36,8 @@ export async function exerciseArtifactCatalog(request,other,state,schema){
  assert.equal((await request(root+'/reconcile')).status,405);
  assert.equal((await request(root+'/reconcile',{method:'POST',body:'{}'})).status,400);
  assert.deepEqual(await reconcile(request),success);
+ const explicitEmpty=await request(root+'/reconcile',{method:'POST',body:''});assert.equal(explicitEmpty.status,200);assert.deepEqual(await explicitEmpty.json(),success);
+ assert.equal((await request(root+'/reconcile',{method:'POST',body:' '})).status,400);
  const damage=mode=>request('/fixture/catalog-damage',{method:'POST',body:JSON.stringify({artifact_id:single.artifact_id,mode})});
  assert.equal((await damage('conflict')).status,204);
  assert.equal((await request(root)).status,409);

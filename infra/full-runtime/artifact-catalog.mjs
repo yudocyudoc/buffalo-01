@@ -55,6 +55,21 @@ function afterValue(url){
  const s=url.searchParams.get('after')??'0';
  return /^\d{1,16}$/.test(s)&&Number.isSafeInteger(Number(s))?Number(s):null;
 }
+// Service binding forwarding may materialize an empty ReadableStream even
+// when the original POST has no payload. Check bytes, not stream presence.
+// Reject the first nonempty chunk without buffering an arbitrary body.
+export async function emptyReconcileBody(request){
+ if(!request.body)return true;
+ const reader=request.body.getReader();
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)return true;
+   if(value?.byteLength>0)return false;
+  }
+ }catch{return false;}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
 export async function projectArtifactCatalog(request,storage,{scope,db,enabled}){
  if(!enabled)return empty(404);
  if(!db?.prepare)return empty(503);
@@ -66,7 +81,7 @@ export async function projectArtifactCatalog(request,storage,{scope,db,enabled})
  initArtifactOutbox(sql);
  if(reconcile){
   if(request.method!=='POST')return empty(405);
-  if(request.body)return empty(400);
+  if(!await emptyReconcileBody(request))return empty(400);
   // Explicit bounded scan of all known manifests, including delivered rows:
   // reconstruct a lost D1 index and detect conflicting immutable metadata.
   const rows=sql.exec('SELECT seq,artifact_id,metadata FROM artifact_catalog_outbox WHERE seq>? ORDER BY seq LIMIT 21',after).toArray();

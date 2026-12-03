@@ -42,6 +42,7 @@ import {exerciseSingleRunPersistence,reopenSingleRunPersistence} from './test-si
 import {migrateVisualizationArtifacts,reopenR2Visualizations} from './test-r2-visualization-persistence.mjs';
 import {exerciseArtifactCatalog,reopenArtifactCatalog} from './test-artifact-catalog.mjs';
 import {exerciseMultipartStorage,reopenMultipartStorage} from './test-multipart-storage.mjs';
+import {exerciseMultipartLifecycle,reopenMultipartLifecycle} from './test-multipart-lifecycle.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
@@ -113,6 +114,7 @@ const {build}=deps('esbuild');
 const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs';
 import {artifactPrefix,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
 import {putMultipartArtifact,verifyMultipartArtifact} from './infra/full-runtime/artifact-multipart.mjs';
+import {executeMultipartOperation,readMultipartOperation,reconcileMultipartOperation} from './infra/full-runtime/artifact-multipart-lifecycle.mjs';
 import {digest} from './infra/full-runtime/provider-wire.mjs';
 export {FullApplication,default} from './infra/full-runtime/worker.mjs';
 export class LocalProject extends ProjectRuntime {
@@ -125,6 +127,10 @@ export class LocalProject extends ProjectRuntime {
   }
   fetch(r){
     const path=new URL(r.url).pathname;
+    if(path==='/fixture/multipart-operation'||path.startsWith('/fixture/multipart-operation/')){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
+      return this.multipartOperationFixture(r,path);
+    }
     if(path==='/fixture/multipart-artifact'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.multipartFixture(r);
@@ -141,6 +147,43 @@ export class LocalProject extends ProjectRuntime {
       return this.infer(new Request(path==='/fixture/infer-engine'?'${ENGINE_ENDPOINT}':'${ENDPOINT}',r),r.headers.get('x-buffalo-project'));
     }
     return super.fetch(r);
+  }
+  async multipartOperationFixture(r,path){
+    const root='/fixture/multipart-operation',scope=this.ctx.id.toString(),storage=this.ctx.storage,bucket=this.env.ARTIFACTS;
+    if(path!==root){
+      const id=path.slice(root.length+1),operation=readMultipartOperation(storage,scope,id);
+      if(!operation)return new Response(null,{status:404});
+      if(r.method==='GET')return Response.json(operation);
+      if(r.method==='POST')return Response.json(await reconcileMultipartOperation(storage,bucket,scope,id));
+      return new Response(null,{status:405});
+    }
+    if(r.method!=='POST')return new Response(null,{status:405});
+    const {id,mode,expected}=await r.json(),size=5*1024*1024+37;
+    if(expected.bytes!==size||!['normal','lost_complete','lost_abort','lost_create'].includes(mode))return new Response(null,{status:400});
+    if(readMultipartOperation(storage,scope,id))return new Response(null,{status:409});
+    let offset=0;
+    const data=new ReadableStream({pull(c){
+      if(offset===size){c.close();return;}
+      const b=new Uint8Array(Math.min(65536,size-offset));
+      for(let i=0;i<b.length;i++)b[i]=(offset+i)%251;
+      if(mode==='lost_abort'&&offset===0)b[0]^=1;
+      offset+=b.length;c.enqueue(b);
+    }});
+    const faultBucket={
+      get:key=>bucket.get(key),
+      async createMultipartUpload(key,options){
+        if(mode==='lost_create')throw Error('fixture create acknowledgment unavailable');
+        const upload=await bucket.createMultipartUpload(key,options);
+        return {uploadId:upload.uploadId,uploadPart:(n,b)=>upload.uploadPart(n,b),
+          async complete(parts){const result=await upload.complete(parts);if(mode==='lost_complete')throw Error('fixture lost completion acknowledgment');return result;},
+          async abort(){if(mode==='lost_abort')throw Error('fixture interrupted before abort');return upload.abort();}
+        };
+      }
+    };
+    let error=null;
+    try{await executeMultipartOperation(storage,faultBucket,scope,id,data,expected,{maxBytes:size});}
+    catch(e){error=e.message;if(!['MULTIPART_COMPLETION_UNCONFIRMED','MULTIPART_ABORT_UNCONFIRMED','MULTIPART_CREATE_UNCONFIRMED'].includes(error))throw e;}
+    return Response.json({operation:readMultipartOperation(storage,scope,id),error});
   }
   async multipartFixture(r){
     const key='fixture-multipart-ref',scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
@@ -614,6 +657,9 @@ try{
     const multipartRef=await exerciseMultipartStorage(request,other);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenMultipartStorage(request,other,multipartRef);
+    const uploadOperations=await exerciseMultipartLifecycle(request,other);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenMultipartLifecycle(request,other,uploadOperations);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);
   }

@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2 verified in local CI; B1.S3a implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a verified in local CI; B1.S3b implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -31,3 +31,7 @@ Apply `migrations/artifacts/0001_catalog.sql` only to a dedicated catalog databa
 ## B1.S3a raw multipart transport
 
 Raw binary ref kind raw_multipart_v1 records object_id, sha256, bytes, part_bytes, parts. Key projects/<DO identity>/multipart/<sha256>/<random UUID>.bin, not the existing conditional JSON key. Multipart upload cannot rely on conditional create, so write-once unique key rather than deduplication. Fixed 5 MiB part buffer, final part can be shorter; host must explicitly supply an operation budget and expected raw byte count and digest; max 10,000 parts. Native Workers crypto.DigestStream computes raw SHA-256 incrementally (no whole-object allocation, no tee); verify via second streaming read of completed object before returning ref. No exposure of unverified stream to clients. Abort before completion on errors; uncertain completion never deletes a possibly complete object. Ref and (if abort uncertain) upload ID provided to trusted caller; no durable staging/reconciliation yet, so process interruption may orphan uploads/objects. No automatic retry. Unit tests fake adapter and independent crypto; actual Miniflare multipart proof uses generated 10 MiB + 37 bytes with independent host digest, verifies after restart. This tests transport not large simulation semantics. Existing production routes unchanged; subsequent stage adds durable lifecycle and authorized manifest integration. See https://developers.cloudflare.com/r2/api/workers/workers-multipart-usage/ and https://developers.cloudflare.com/workers/runtime-apis/web-crypto/ .
+
+## B1.S3b durable upload operations
+
+Private DO SQLite ledger records operation ID, owning scope, exact reference, upload ID, state. Claim creating before R2 create, uploading after ID, completing before external complete, verified only after full digest. No retry under same operation ID. Known incomplete upload may be explicitly aborted by owning DO if object absent; unknown creation or unconfirmed complete stays unresolved. Reconciliation verifies complete objects without rewriting, and refuses to infer absence of an incomplete upload from absence of a completed object. State verified means byte-level storage verification only, not authority to publish into experimental catalog. Live exclusion is local to the single owning DO runtime; no cross-DO orchestration. Test-only routes inject lost completion acknowledgment, unavailable abort, and simulated unknown creation (not actual crash); restart before reconciliation. No production API, automatic cleanup, semantic migration or resumable multi-request upload yet.

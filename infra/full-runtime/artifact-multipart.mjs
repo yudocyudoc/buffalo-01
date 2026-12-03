@@ -51,27 +51,32 @@ async function consume(stream,expected,onChunk,makeDigest){
   writer.releaseLock();
  }
 }
-function validRef(ref){
+export function validMultipartRef(ref){
  return expectedValid(ref)&&ref.kind==='raw_multipart_v1'&&uuid(ref.object_id)&&ref.part_bytes===MULTIPART_PART_BYTES&&ref.parts===Math.ceil(ref.bytes/MULTIPART_PART_BYTES);
 }
 export async function verifyMultipartArtifact(bucket,scope,ref,{makeDigest=nativeDigest}={}){
- require(bucket?.get&&validRef(ref),'MULTIPART_REF');
+ require(bucket?.get&&validMultipartRef(ref),'MULTIPART_REF');
  const object=await bucket.get(multipartKey(scope,ref));
  require(object?.body,'MULTIPART_OBJECT_MISSING');
  if(object.size!==ref.bytes){await object.body.cancel().catch(()=>{});throw Error('MULTIPART_LENGTH');}
  await consume(object.body,ref,async()=>{},makeDigest);
  return {bytes:ref.bytes,sha256:ref.sha256,parts:ref.parts};
 }
-export async function putMultipartArtifact(bucket,scope,stream,expected,{maxBytes,makeDigest=nativeDigest}={}){
+export function planMultipartArtifact(expected,maxBytes){
+ require(expectedValid(expected)&&Number.isSafeInteger(maxBytes)&&maxBytes>0&&expected.bytes<=maxBytes,'MULTIPART_BUDGET');
+ return {kind:'raw_multipart_v1',object_id:crypto.randomUUID(),sha256:expected.sha256,bytes:expected.bytes,part_bytes:MULTIPART_PART_BYTES,parts:Math.ceil(expected.bytes/MULTIPART_PART_BYTES)};
+}
+export async function putMultipartArtifact(bucket,scope,stream,expected,{maxBytes,makeDigest=nativeDigest,plannedRef,lifecycle}={}){
  require(bucket?.createMultipartUpload&&bucket?.get,'MULTIPART_BINDING');
  require(expectedValid(expected)&&Number.isSafeInteger(maxBytes)&&maxBytes>0&&expected.bytes<=maxBytes,'MULTIPART_BUDGET');
- // Random write-once key because multipart creation/completion has no
- // conditional-create guarantee. Digest is still independently verified.
- const ref={kind:'raw_multipart_v1',object_id:crypto.randomUUID(),sha256:expected.sha256,bytes:expected.bytes,part_bytes:MULTIPART_PART_BYTES,parts:Math.ceil(expected.bytes/MULTIPART_PART_BYTES)};
+ // Trusted lifecycle caller may durably reserve this unique key before create.
+ const ref=plannedRef??planMultipartArtifact(expected,maxBytes);
+ require(validMultipartRef(ref)&&ref.bytes===expected.bytes&&ref.sha256===expected.sha256,'MULTIPART_REF');
  const key=multipartKey(scope,ref);
  let upload,completionAttempted=false;
  try{
   upload=await bucket.createMultipartUpload(key,{httpMetadata:{contentType:'application/octet-stream'}});
+  if(lifecycle)await lifecycle.created(upload.uploadId);
   const buffer=new Uint8Array(MULTIPART_PART_BYTES),parts=[];
   let filled=0;
   const flush=async()=>{
@@ -89,6 +94,7 @@ export async function putMultipartArtifact(bucket,scope,stream,expected,{maxByte
   },makeDigest);
   if(filled)await flush();
   require(parts.length===ref.parts,'MULTIPART_PART_COUNT');
+  if(lifecycle)await lifecycle.completing();
   completionAttempted=true;
   const object=await upload.complete(parts);
   require(object?.key===key&&object.size===ref.bytes,'MULTIPART_COMPLETION_RECEIPT');
@@ -98,7 +104,7 @@ export async function putMultipartArtifact(bucket,scope,stream,expected,{maxByte
   // No deletion of a possibly completed object; preserve the uncertain
   // reference for operator reconciliation. Incomplete uploads are aborted.
   if(upload&&!completionAttempted){
-   try{await upload.abort();}catch(abortCause){
+   try{await upload.abort();if(lifecycle)await lifecycle.aborted();}catch(abortCause){
     throw Object.assign(Error('MULTIPART_ABORT_UNCONFIRMED',{cause:abortCause}),{ref,upload_id:upload.uploadId});
    }
   }

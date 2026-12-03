@@ -5,6 +5,7 @@ import {RUN_ID} from './project-runs.mjs';
 import {digest} from './provider-wire.mjs';
 import {prepareGrid} from './sensitivity-grid-contract.mjs';
 import {putArtifactText,readArtifactText} from './artifact-blob.mjs';
+import {enqueueSensitivityCatalog} from './experiment-catalog.mjs';
 
 const SHA=/^[a-f0-9]{64}$/;
 const MAX_BODY=512*1024,PAGE=50;
@@ -96,7 +97,11 @@ export async function projectSensitivity(request,storage,id=null,blobs=null){
  if(before){
   let original;try{original=await readBody(before,blobs);}catch(e){return empty(blobStatus(e));}
   if(original!==body)return empty(409);
-  if(before.sha256||!blobs?.enabled)return empty(204);
+  if(before.sha256){
+   if(blobs?.enabled)storage.transactionSync(()=>enqueueSensitivityCatalog(sql,blobs.scope,value,{sha256:before.sha256,bytes:before.bytes}));
+   return empty(204);
+  }
+  if(!blobs?.enabled)return empty(204);
  }
  if(!blobs?.enabled)return storage.transactionSync(()=>{
   const old=find();
@@ -107,11 +112,15 @@ export async function projectSensitivity(request,storage,id=null,blobs=null){
  let ref;try{ref=await putArtifactText(blobs.bucket,blobs.scope,body);}catch(e){return empty(blobStatus(e));}
  return storage.transactionSync(()=>{
   const old=find();
-  if(old?.sha256)return empty(old.sha256===ref.sha256&&old.bytes===ref.bytes?204:409);
+  if(old?.sha256){
+   if(old.sha256!==ref.sha256||old.bytes!==ref.bytes)return empty(409);
+   enqueueSensitivityCatalog(sql,blobs.scope,value,ref);return empty(204);
+  }
   if(old&&old.body!==body)return empty(409);
   if(old)sql.exec("UPDATE sensitivity_reports SET body='' WHERE analysis_id=?",id);
   else sql.exec('INSERT INTO sensitivity_reports(analysis_id,revision,model_sha256,body) VALUES (?,?,?,?)',id,value.base.revision,value.base.model_sha256,'');
   sql.exec('INSERT INTO sensitivity_blob_refs(analysis_id,sha256,bytes) VALUES (?,?,?)',id,ref.sha256,ref.bytes);
+  enqueueSensitivityCatalog(sql,blobs.scope,value,ref);
   return empty(old?204:201);
  });
 }

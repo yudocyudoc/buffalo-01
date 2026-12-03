@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -51,3 +51,7 @@ Apply migrations/artifacts/0002_native_runs.sql in the existing dedicated artifa
 ## B1.S4d.1a sensitivity
 
 Opt-in direct R2 write and exact-byte legacy replay migration for sensitivity_reports; sensitivity_blob_refs is authoritative together with immutable parent row. Same sequence and content, conditional R2 create/readback before transaction. Client opt-in r2 raises buffered processing allowance from 512 KiB to 4 MiB, not a storage capacity claim. Calibration internal reads receive project R2 binding. Existing scientific grid bounds and report admission unchanged. D1 indexing, failure-injected write recovery, large/multipart semantic workload and other experiment families remain pending.
+
+## B1.S4d.1b shared experiment index
+
+Apply migrations/artifacts/0003_experiments.sql in ARTIFACT_INDEX. Shared sequence per project for typed experiment family records; fixed family-specific authority checks, no arbitrary table names. Sensitivity is the only admitted family. Atomic outbox enqueue at R2 ref commit, or verified same-byte PUT backfill. GET /project/artifact-catalog/experiments, POST /project/artifact-catalog/experiments/reconcile. Indexed summary derived from validated report (not certification of client numerical truth). DO manifest remains authority; D1 holds only metadata. Separate existing visual/native namespaces unchanged. Future calibration and optimization adapters must validate their own source manifests; no generic admission from caller metadata. Explicit reconciliation, no completeness guarantee or automatic repair of conflicting rows.

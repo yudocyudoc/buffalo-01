@@ -758,7 +758,7 @@ try{
     const experimentIndex=await exerciseExperimentCatalog(request,other,sensitivityR2,readFileSync(new URL('./migrations/artifacts/0003_experiments.sql',import.meta.url),'utf8'));
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenExperimentCatalog(request,other,experimentIndex,sensitivityR2);
-    const calibrationR2=await exerciseCalibrationR2(request,other,savedOptimization);
+    const calibrationR2=await exerciseCalibrationR2(request,other,savedOptimization,sensitivityR2.evaluation);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCalibrationR2(request,other,calibrationR2);
     await reopenExperimentCatalog(request,other,experimentIndex,sensitivityR2);

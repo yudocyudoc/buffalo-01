@@ -7,7 +7,7 @@ const root='/project/calibration/',kinds=['datasets','payoffs','evaluations'];
 const put=value=>({method:'PUT',body:JSON.stringify(value)});
 const list=async(request,kind)=>(await (await request(root+kind)).json()).items;
 async function bodyOf(request,kind,id,r2){
- const res=await request(root+kind+'/'+id);assert.equal(res.status,200);assert.equal(res.headers.get('x-buffalo-artifact-storage'),r2?'r2':'sqlite');
+ const res=await request(root+kind+'/'+id);assert.equal(res.status,200);assert.equal(res.headers.get('x-buffalo-artifact-storage'),r2?'r2':'sqlite',kind+'/'+id+' storage lane');
  const body=await res.text();assert.equal(res.headers.get('x-buffalo-record-sha256'),await digest(body));return body;
 }
 function command(kind,r){
@@ -15,14 +15,26 @@ function command(kind,r){
  if(kind==='payoffs')return {dataset_id:r.dataset_id,dataset_record_sha256:r.dataset_record_sha256,definition:r.payoff.definition};
  return {analysis_id:r.analysis_id,report_sha256:r.report_sha256,payoff_id:r.payoff_id,payoff_record_sha256:r.payoff_record_sha256};
 }
-export async function exerciseCalibrationR2(request,other,optimization){
+export async function exerciseCalibrationR2(request,other,optimization,priorEvaluation){
  const saved=[],before={};
+ // The preceding sensitivity R2 rehearsal creates exactly one evaluation
+ // while R2 is enabled. Everything else must still be in the legacy lane.
+ const existingId=priorEvaluation.record_id;
+ assert.equal(priorEvaluation.kind,'calibration_evaluation_record_v1');
+ const initialProbe=await (await request('/fixture/calibration-r2-probe')).json();
+ assert.equal(initialProbe.refs,1);
+ assert(initialProbe.inline_bytes>0);
+ let migrated=0,alreadyR2=0;
  // Dependency order is deliberate: payoff and evaluation admission read
  // earlier migrated R2 records, not duplicate caller-supplied parents.
  for(const kind of kinds){
   before[kind]=await list(request,kind);assert(before[kind].length>0);
   for(const item of before[kind]){
-   const id=item.record_id,path=root+kind+'/'+id,body=await bodyOf(request,kind,id,false),record=JSON.parse(body),cmd=command(kind,record);
+   const id=item.record_id,path=root+kind+'/'+id;
+   const preexistingR2=kind==='evaluations'&&id===existingId;
+   const body=await bodyOf(request,kind,id,preexistingR2),record=JSON.parse(body),cmd=command(kind,record);
+   if(preexistingR2){assert.deepEqual(record,priorEvaluation);alreadyR2++;}
+   else migrated++;
    assert.equal((await request(path,put(cmd))).status,204);
    assert.equal(await bodyOf(request,kind,id,true),body);
    assert.equal((await request(path,put(cmd))).status,204);
@@ -40,6 +52,12 @@ export async function exerciseCalibrationR2(request,other,optimization){
   }
   assert.deepEqual(await list(request,kind),before[kind]);
  }
+ assert.equal(alreadyR2,1);
+ assert(migrated>=kinds.length);
+ assert.equal(migrated+alreadyR2,saved.length);
+ const migratedProbe=await (await request('/fixture/calibration-r2-probe')).json();
+ assert.equal(migratedProbe.refs,migrated+alreadyR2);
+ assert.equal(migratedProbe.inline_bytes,0);
  // Direct creation in each family using the same historic scientific control.
  const source=saved.find(x=>x.kind==='evaluations'),e=JSON.parse(source.body);
  const d=JSON.parse(saved.find(x=>x.kind==='datasets'&&x.id===e.dataset_id).body);
@@ -89,7 +107,8 @@ export async function exerciseCalibrationR2(request,other,optimization){
  const otherDataset={id:shared.id,body:independentBody};
  const probe=await (await request('/fixture/calibration-r2-probe')).json();
  assert.equal(probe.refs,saved.length);assert.equal(probe.inline_bytes,0);
- return {saved,items,probe,optimization,otherDataset};
+ assert.equal(saved.length,migrated+alreadyR2+3);
+ return {saved,items,probe,optimization,otherDataset,migrated,alreadyR2};
 }
 export async function reopenCalibrationR2(request,other,state){
  for(const k of kinds)assert.deepEqual(await list(request,k),state.items[k]);
@@ -102,5 +121,5 @@ export async function reopenCalibrationR2(request,other,state){
  assert.deepEqual(await loadOptimization(request,state.optimization.report.optimization_id),state.optimization);
  assert.equal((await request('/project/optimization/'+state.optimization.report.optimization_id,put(state.optimization.report))).status,204);
  assert.deepEqual(await (await request('/fixture/calibration-r2-probe')).json(),state.probe);
- console.log('BUFFALO_B1_CALIBRATION_R2_REOPENED '+JSON.stringify({records:state.saved.map(x=>({kind:x.kind,record_id:x.id,bytes:Buffer.byteLength(x.body)})),inline_bytes:0,optimization_replay_from_r2:true,independent_same_id_dataset:true,commercial_calls:0}));
+ console.log('BUFFALO_B1_CALIBRATION_R2_REOPENED '+JSON.stringify({records:state.saved.map(x=>({kind:x.kind,record_id:x.id,bytes:Buffer.byteLength(x.body)})),migrated:state.migrated,already_r2:state.alreadyR2,new_direct:3,inline_bytes:0,optimization_replay_from_r2:true,independent_same_id_dataset:true,commercial_calls:0}));
 }

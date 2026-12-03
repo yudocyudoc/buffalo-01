@@ -41,6 +41,7 @@ import {exerciseSingleRunVisualizations} from './test-single-run-visualization.m
 import {exerciseSingleRunPersistence,reopenSingleRunPersistence} from './test-single-run-persistence.mjs';
 import {migrateVisualizationArtifacts,reopenR2Visualizations} from './test-r2-visualization-persistence.mjs';
 import {exerciseArtifactCatalog,reopenArtifactCatalog} from './test-artifact-catalog.mjs';
+import {exerciseMultipartStorage,reopenMultipartStorage} from './test-multipart-storage.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
@@ -111,6 +112,7 @@ const {build}=deps('esbuild');
 // Substitute local TCP listeners for the container port and AI binding.
 const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs';
 import {artifactPrefix,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
+import {putMultipartArtifact,verifyMultipartArtifact} from './infra/full-runtime/artifact-multipart.mjs';
 import {digest} from './infra/full-runtime/provider-wire.mjs';
 export {FullApplication,default} from './infra/full-runtime/worker.mjs';
 export class LocalProject extends ProjectRuntime {
@@ -123,6 +125,10 @@ export class LocalProject extends ProjectRuntime {
   }
   fetch(r){
     const path=new URL(r.url).pathname;
+    if(path==='/fixture/multipart-artifact'){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
+      return this.multipartFixture(r);
+    }
     if(path==='/fixture/catalog-schema'||path==='/fixture/catalog-damage'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
       return this.catalogFixture(r,path);
@@ -135,6 +141,27 @@ export class LocalProject extends ProjectRuntime {
       return this.infer(new Request(path==='/fixture/infer-engine'?'${ENGINE_ENDPOINT}':'${ENDPOINT}',r),r.headers.get('x-buffalo-project'));
     }
     return super.fetch(r);
+  }
+  async multipartFixture(r){
+    const key='fixture-multipart-ref',scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
+    if(r.method==='POST'){
+      if(await this.ctx.storage.get(key))return new Response(null,{status:409});
+      const expected=await r.json(),size=10*1024*1024+37;
+      if(expected.bytes!==size)return new Response(null,{status:400});
+      let offset=0;
+      const data=new ReadableStream({pull(c){
+        if(offset===size){c.close();return;}
+        const b=new Uint8Array(Math.min(65536,size-offset));
+        for(let i=0;i<b.length;i++)b[i]=(offset+i)%251;
+        offset+=b.length;c.enqueue(b);
+      }});
+      const ref=await putMultipartArtifact(bucket,scope,data,expected,{maxBytes:size});
+      await this.ctx.storage.put(key,ref);
+      return Response.json(ref);
+    }
+    if(r.method!=='GET')return new Response(null,{status:405});
+    const ref=await this.ctx.storage.get(key);if(!ref)return new Response(null,{status:404});
+    await verifyMultipartArtifact(bucket,scope,ref);return Response.json(ref);
   }
   async catalogFixture(r,path){
     const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString();
@@ -583,6 +610,10 @@ try{
     mf=new Miniflare(catalogOptions);await mf.ready;
     const indexed=await exerciseArtifactCatalog(request,other,migratedArtifacts,readFileSync(new URL('./migrations/artifacts/0001_catalog.sql',import.meta.url),'utf8'));
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
+    const multipartRef=await exerciseMultipartStorage(request,other);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenMultipartStorage(request,other,multipartRef);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);
   }

@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1 verified in local CI; B1.S2 implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2 verified in local CI; B1.S3a implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -27,3 +27,7 @@ References: https://developers.cloudflare.com/r2/api/workers/workers-api-referen
 ## B1.S2 catalog contract
 
 Apply `migrations/artifacts/0001_catalog.sql` only to a dedicated catalog database. `ARTIFACT_INDEX` binding plus `FULL_ARTIFACT_CATALOG=true` and R2 opt-in; deployment templates unchanged. Each committed R2 visualization reference has an immutable metadata outbox entry (same transaction). Legacy R2 references without entry require identical PUT replay. Reconcile explicitly via POST `/project/artifact-catalog/reconcile?after=0`, bounded 20 entries including delivered, continue using `next_after`; errors leave pending and return HTTP 503 with results. GET `/project/artifact-catalog` supports `kind`, `run_id`, `revision`, `after`; 50 entries per page. Returned items checked against DO authority, no guarantee of index completeness (including previously delivered rows lost externally). Pending count covers known outbox entries, not undiscovered legacy records. No cron or alarm, no destructive automatic repair, conflicts need operator review. Test-only Miniflare schema/fault routes are not in production Worker. Catalog does not verify the entire R2 object on each listing; existing artifact GET still does.
+
+## B1.S3a raw multipart transport
+
+Raw binary ref kind raw_multipart_v1 records object_id, sha256, bytes, part_bytes, parts. Key projects/<DO identity>/multipart/<sha256>/<random UUID>.bin, not the existing conditional JSON key. Multipart upload cannot rely on conditional create, so write-once unique key rather than deduplication. Fixed 5 MiB part buffer, final part can be shorter; host must explicitly supply an operation budget and expected raw byte count and digest; max 10,000 parts. Native Workers crypto.DigestStream computes raw SHA-256 incrementally (no whole-object allocation, no tee); verify via second streaming read of completed object before returning ref. No exposure of unverified stream to clients. Abort before completion on errors; uncertain completion never deletes a possibly complete object. Ref and (if abort uncertain) upload ID provided to trusted caller; no durable staging/reconciliation yet, so process interruption may orphan uploads/objects. No automatic retry. Unit tests fake adapter and independent crypto; actual Miniflare multipart proof uses generated 10 MiB + 37 bytes with independent host digest, verifies after restart. This tests transport not large simulation semantics. Existing production routes unchanged; subsequent stage adds durable lifecycle and authorized manifest integration. See https://developers.cloudflare.com/r2/api/workers/workers-multipart-usage/ and https://developers.cloudflare.com/workers/runtime-apis/web-crypto/ .

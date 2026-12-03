@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -55,3 +55,7 @@ Opt-in direct R2 write and exact-byte legacy replay migration for sensitivity_re
 ## B1.S4d.1b shared experiment index
 
 Apply migrations/artifacts/0003_experiments.sql in ARTIFACT_INDEX. Shared sequence per project for typed experiment family records; fixed family-specific authority checks, no arbitrary table names. Sensitivity is the only admitted family. Atomic outbox enqueue at R2 ref commit, or verified same-byte PUT backfill. GET /project/artifact-catalog/experiments, POST /project/artifact-catalog/experiments/reconcile. Indexed summary derived from validated report (not certification of client numerical truth). DO manifest remains authority; D1 holds only metadata. Separate existing visual/native namespaces unchanged. Future calibration and optimization adapters must validate their own source manifests; no generic admission from caller metadata. Explicit reconciliation, no completeness guarantee or automatic repair of conflicting rows.
+
+## B1.S4d.2a calibration
+
+Datasets/payoffs/evaluations use exact derived JSON R2 bodies with calibration_blob_refs keyed by (kind,record_id); same-command replay revalidates parent identities and computed evaluation then migrates exact bytes. New records direct R2 admission. Internal calibration and optimization reads receive the project binding; missing/corrupt bodies fail closed rather than reporting scientific conflict. Buffered output limit 4 MiB in R2 mode, original command and scientific bounds unchanged. Existing record sequence preserved. D1 calibration adapter, larger semantic workload and multipart family integration remain pending.

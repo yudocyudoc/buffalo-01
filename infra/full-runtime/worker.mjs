@@ -124,7 +124,10 @@ export class ProjectRuntime extends DurableObject {
     if(url.pathname.startsWith('/project/model/revisions'))return deny();
     if(url.pathname==='/project/conversations'||url.pathname.startsWith('/project/conversations/'))return projectConversations(request,this.ctx.storage);
     const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);
-    if(calibration)return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null,blobs);
+    if(calibration){
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null,blobs);
+    }
     if(url.pathname.startsWith('/project/calibration'))return deny();
     if(url.pathname==='/project/artifact-catalog'||url.pathname.startsWith('/project/artifact-catalog/')){
       const project=request.headers.get('x-buffalo-project');
@@ -141,8 +144,10 @@ export class ProjectRuntime extends DurableObject {
       const id=url.pathname==='/project/visualizations'?null:url.pathname.slice('/project/visualizations/'.length);
       return projectVisualization(request,this.ctx.storage,id,{enabled:this.env.FULL_ARTIFACT_R2==='true',bucket:this.env.ARTIFACTS,scope:this.ctx.id.toString()});
     }
-    if(url.pathname==='/project/optimization')return projectOptimization(request,this.ctx.storage);
-    if(url.pathname.startsWith('/project/optimization/'))return projectOptimization(request,this.ctx.storage,url.pathname.slice('/project/optimization/'.length));
+    if(url.pathname==='/project/optimization'||url.pathname.startsWith('/project/optimization/')){
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      return projectOptimization(request,this.ctx.storage,url.pathname==='/project/optimization'?null:url.pathname.slice('/project/optimization/'.length),blobs);
+    }
     if(url.pathname==='/project/sensitivity'||url.pathname.startsWith('/project/sensitivity/')){
       if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
       return projectSensitivity(request,this.ctx.storage,url.pathname==='/project/sensitivity'?null:url.pathname.slice('/project/sensitivity/'.length),blobs);

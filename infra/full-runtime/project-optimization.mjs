@@ -10,13 +10,13 @@ const json=x=>Response.json(x,{headers:{'cache-control':'no-store'}});
 const id=x=>typeof x==='string'&&RUN_ID.test(x);
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const init=sql=>sql.exec('CREATE TABLE IF NOT EXISTS optimization_reports (seq INTEGER PRIMARY KEY, optimization_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, model_sha256 TEXT NOT NULL, body TEXT NOT NULL)');
-async function source(storage,kind,id){
- const r=await projectCalibration(new Request('https://internal/project/calibration/'+kind+'/'+id),storage,kind,id);
- if(r.status!==200)return null;
+async function source(storage,kind,id,blobs){
+ const r=await projectCalibration(new Request('https://internal/project/calibration/'+kind+'/'+id),storage,kind,id,blobs);
+ if(r.status!==200)return {error:r.status};
  const body=await r.text();
  return {record:JSON.parse(body),sha256:await digest(body)};
 }
-export async function projectOptimization(request,storage,reportId=null){
+export async function projectOptimization(request,storage,reportId=null,blobs=null){
  const {sql}=storage;
  if(reportId===null){
   if(request.method!=='GET')return empty(405);
@@ -42,8 +42,8 @@ export async function projectOptimization(request,storage,reportId=null){
  const parent=modelRevision(sql,base.revision);
  if(!parent)return empty(404);
  if(await digest(parent.body)!==base.model_sha256||parent.body!==JSON.stringify(base.model))return empty(409);
- const dataset=await source(storage,'datasets',value.dataset_id),payoff=await source(storage,'payoffs',value.payoff_id);
- if(!dataset||!payoff)return empty(404);
+ const dataset=await source(storage,'datasets',value.dataset_id,blobs);if(dataset.error)return empty(dataset.error);
+ const payoff=await source(storage,'payoffs',value.payoff_id,blobs);if(payoff.error)return empty(payoff.error);
  if(dataset.sha256!==value.dataset_record_sha256||payoff.sha256!==value.payoff_record_sha256)return empty(409);
  const identity={revision:base.revision,model_sha256:base.model_sha256};
  if(JSON.stringify(dataset.record.base)!==JSON.stringify(identity)||JSON.stringify(payoff.record.base)!==JSON.stringify(identity))return empty(409);

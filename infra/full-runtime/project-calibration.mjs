@@ -4,6 +4,7 @@
 import {modelRevision,readProjectBody} from './project.mjs';
 import {RUN_ID} from './project-runs.mjs';
 import {digest} from './provider-wire.mjs';
+import {putArtifactText,readArtifactText,byteLength} from './artifact-blob.mjs';
 import {projectSensitivity} from './project-sensitivity.mjs';
 import {loadCalibrationObservations,createCalibrationPayoff,evaluateCalibrationGrid} from './calibration-payoff.mjs';
 const KINDS=['datasets','payoffs','evaluations'];
@@ -18,7 +19,21 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const empty=status=>new Response(null,{status});
 const json=value=>Response.json(value,{headers:{'cache-control':'no-store'}});
 const init=sql=>sql.exec('CREATE TABLE IF NOT EXISTS calibration_records (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, record_id TEXT NOT NULL, revision INTEGER NOT NULL, model_sha256 TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(kind,record_id))');
-const read=(sql,kind,recordId)=>sql.exec('SELECT body FROM calibration_records WHERE kind=? AND record_id=?',kind,recordId).toArray()[0];
+const initRefs=sql=>sql.exec('CREATE TABLE IF NOT EXISTS calibration_blob_refs (kind TEXT NOT NULL, record_id TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(kind,record_id))');
+const read=(sql,kind,recordId)=>sql.exec('SELECT c.body,b.sha256,b.bytes FROM calibration_records c LEFT JOIN calibration_blob_refs b ON c.kind=b.kind AND c.record_id=b.record_id WHERE c.kind=? AND c.record_id=?',kind,recordId).toArray()[0];
+const storageStatus=e=>e?.message==='ARTIFACT_OBJECT_CORRUPT'?502:503;
+async function exactBody(row,blobs){
+ if(row.sha256==null){
+  if(!row.body)throw Error('ARTIFACT_REF_MISSING');
+  return row.body;
+ }
+ if(row.body!=='')throw Error('ARTIFACT_REF_CONFLICT');
+ return readArtifactText(blobs?.bucket,blobs?.scope,{sha256:row.sha256,bytes:row.bytes});
+}
+async function load(sql,kind,id,blobs){
+ const row=read(sql,kind,id);
+ return row?{body:await exactBody(row,blobs)}:null;
+}
 export async function projectCalibration(request,storage,kind,recordId=null,blobs=null){
  if(!KINDS.includes(kind))return empty(404);
  const {sql}=storage;
@@ -33,12 +48,14 @@ export async function projectCalibration(request,storage,kind,recordId=null,blob
  }
  if(!id(recordId))return empty(404);
  if(!['GET','PUT'].includes(request.method))return empty(405);
- init(sql);
+ init(sql);initRefs(sql);
  const find=()=>read(sql,kind,recordId);
  if(request.method==='GET'){
-  const row=find();
-  return row?new Response(row.body,{headers:{'content-type':'application/json','cache-control':'no-store','x-buffalo-record-sha256':await digest(row.body)}}):empty(404);
+  const row=find();if(!row)return empty(404);
+  let body;try{body=await exactBody(row,blobs);}catch(e){return empty(storageStatus(e));}
+  return new Response(body,{headers:{'content-type':'application/json','cache-control':'no-store','x-buffalo-record-sha256':await digest(body),'x-buffalo-artifact-storage':row.sha256?'r2':'sqlite'}});
  }
+ if(blobs?.enabled&&!blobs.bucket)return empty(503);
  const parsed=await readProjectBody(request,MAX_INPUT);
  if(parsed.error)return empty(parsed.error);
  const {value}=parsed;
@@ -54,7 +71,7 @@ export async function projectCalibration(request,storage,kind,recordId=null,blob
    record={record_id:recordId,kind:'calibration_dataset_record_v1',base:dataset.base,raw:value.raw,dataset};
   }else if(kind==='payoffs'){
    if(!keys(value,['dataset_id','dataset_record_sha256','definition'])||!id(value.dataset_id)||!hash(value.dataset_record_sha256))return empty(422);
-   const parent=read(sql,'datasets',value.dataset_id);
+   const parent=await load(sql,'datasets',value.dataset_id,blobs);
    if(!parent)return empty(404);
    if(await digest(parent.body)!==value.dataset_record_sha256)return empty(409);
    const {dataset}=JSON.parse(parent.body);
@@ -63,11 +80,11 @@ export async function projectCalibration(request,storage,kind,recordId=null,blob
   }else{
    if(!keys(value,['analysis_id','report_sha256','payoff_id','payoff_record_sha256'])||
     !id(value.analysis_id)||!hash(value.report_sha256)||!id(value.payoff_id)||!hash(value.payoff_record_sha256))return empty(422);
-   const pay=read(sql,'payoffs',value.payoff_id);
+   const pay=await load(sql,'payoffs',value.payoff_id,blobs);
    if(!pay)return empty(404);
    if(await digest(pay.body)!==value.payoff_record_sha256)return empty(409);
    const payoffRecord=JSON.parse(pay.body);
-   const dat=read(sql,'datasets',payoffRecord.dataset_id);
+   const dat=await load(sql,'datasets',payoffRecord.dataset_id,blobs);
    if(!dat)return empty(404);
    if(await digest(dat.body)!==payoffRecord.dataset_record_sha256)return empty(409);
    const datasetRecord=JSON.parse(dat.body);
@@ -88,14 +105,32 @@ export async function projectCalibration(request,storage,kind,recordId=null,blob
   // Known validation failures are client errors. Unexpected runtime faults
   // must not be mislabeled as rejected scientific inputs.
   if(/^(CALIBRATION_|PAYOFF_)/.test(String(error?.message)))return empty(422);
+  if(String(error?.message).startsWith('ARTIFACT_'))return empty(storageStatus(error));
   throw error;
  }
  const body=JSON.stringify(record);
- if(new TextEncoder().encode(body).byteLength>MAX_RECORD)return empty(413);
- return storage.transactionSync(()=>{
+ // Bounds are for the buffered command/derived-record processing, not R2.
+ if(byteLength(body)>(blobs?.enabled?4*1024*1024:MAX_RECORD))return empty(413);
+ const before=find();
+ if(before){
+  let original;try{original=await exactBody(before,blobs);}catch(e){return empty(storageStatus(e));}
+  if(original!==body)return empty(409);
+  if(before.sha256||!blobs?.enabled)return empty(204);
+ }
+ if(!blobs?.enabled)return storage.transactionSync(()=>{
   const old=find();
-  if(old)return empty(old.body===body?204:409);
+  if(old)return empty(old.sha256?409:old.body===body?204:409);
   sql.exec('INSERT INTO calibration_records(kind,record_id,revision,model_sha256,body) VALUES (?,?,?,?,?)',kind,recordId,record.base.revision,record.base.model_sha256,body);
   return empty(201);
+ });
+ let ref;try{ref=await putArtifactText(blobs.bucket,blobs.scope,body);}catch(e){return empty(storageStatus(e));}
+ return storage.transactionSync(()=>{
+  const old=find();
+  if(old?.sha256)return empty(old.sha256===ref.sha256&&old.bytes===ref.bytes?204:409);
+  if(old&&old.body!==body)return empty(409);
+  if(old)sql.exec("UPDATE calibration_records SET body='' WHERE kind=? AND record_id=?",kind,recordId);
+  else sql.exec('INSERT INTO calibration_records(kind,record_id,revision,model_sha256,body) VALUES (?,?,?,?,?)',kind,recordId,record.base.revision,record.base.model_sha256,'');
+  sql.exec('INSERT INTO calibration_blob_refs(kind,record_id,sha256,bytes) VALUES (?,?,?,?)',kind,recordId,ref.sha256,ref.bytes);
+  return empty(old?204:201);
  });
 }

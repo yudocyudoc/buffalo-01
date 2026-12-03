@@ -2,7 +2,7 @@
 // identity, not the scientific truth of client-reported results.
 import {modelRevision,readProjectBody} from './project.mjs';
 import {digest} from './provider-wire.mjs';
-import {readNativeText} from './native-ltm-storage.mjs';
+import {readNativeText,loadNativeText,nativeBlobManifest,nativeStorageStatus} from './native-ltm-storage.mjs';
 
 export const RUN_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SHA=/^[0-9a-f]{64}$/;
@@ -47,7 +47,12 @@ export function storedRun(sql,id){
  const row=sql.exec('SELECT body FROM simulation_runs WHERE run_id=?',id).toArray()[0];
  return row?.body==='' ? {body:readNativeText(sql,id,'run')} : row;
 }
-export async function projectRuns(request,storage,runId=null){
+export async function loadStoredRun(sql,id,blobs){
+ init(sql);
+ const row=sql.exec('SELECT body FROM simulation_runs WHERE run_id=?',id).toArray()[0];
+ return row?.body===''?{body:await loadNativeText(sql,id,'run',blobs)}:row;
+}
+export async function projectRuns(request,storage,runId=null,blobs=null){
  const sql=storage.sql;
  const find=()=>storedRun(sql,runId);
  if(runId===null){
@@ -62,8 +67,8 @@ export async function projectRuns(request,storage,runId=null){
  }
  if(!RUN_ID.test(runId))return response(404);
  if(request.method==='GET'){
-  const row=find();
-  return row?new Response(row.body,{headers:{'content-type':'application/json','cache-control':'no-store'}}):response(404);
+  let row;try{row=await loadStoredRun(sql,runId,blobs);}catch(e){return response(nativeStorageStatus(e));}
+  return row?new Response(row.body,{headers:{'content-type':'application/json','cache-control':'no-store',...(nativeBlobManifest(sql,runId)?{'x-buffalo-artifact-storage':'r2'}:{})}}):response(404);
  }
  if(request.method!=='PUT')return response(405);
  const parsed=await readProjectBody(request,MAX_BODY);
@@ -78,6 +83,7 @@ export async function projectRuns(request,storage,runId=null){
  const specs=JSON.parse(model.body).specs;
  if(!object(specs)||!specKeys.every(k=>specs[k]===value.settings[k]))return response(422);
  return storage.transactionSync(()=>{
+  if(nativeBlobManifest(sql,runId))return response(409); // Native server records cannot be replaced by client records.
   const existing=find();
   if(existing)return response(existing.body===body?204:409);
   sql.exec('INSERT INTO simulation_runs(run_id,revision,model_sha256,body) VALUES (?,?,?,?)',runId,value.revision,value.model_sha256,body);

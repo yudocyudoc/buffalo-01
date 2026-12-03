@@ -1,3 +1,4 @@
+import {readArtifactText} from './artifact-blob.mjs';
 function table(sql) {
   sql.exec('CREATE TABLE IF NOT EXISTS native_ltm_parts (run_id TEXT, kind TEXT, part INTEGER, body TEXT NOT NULL, PRIMARY KEY(run_id,kind,part))');
 }
@@ -19,4 +20,26 @@ export function readNativeText(sql,id,kind) {
   table(sql);
   const parts=sql.exec('SELECT body FROM native_ltm_parts WHERE run_id=? AND kind=? ORDER BY part',id,kind).toArray();
   return parts.length ? parts.map(row=>row.body).join('') : undefined;
+}
+
+ // The manifest is atomic for the entire native run/ltm/feedback bundle.
+ // A committed reference must never fall back to old SQLite chunks.
+export function nativeBlobManifest(sql,id){
+ sql.exec('CREATE TABLE IF NOT EXISTS native_ltm_blob_manifests (run_id TEXT PRIMARY KEY, refs TEXT NOT NULL)');
+ const row=sql.exec('SELECT refs FROM native_ltm_blob_manifests WHERE run_id=?',id).toArray()[0];
+ return row?JSON.parse(row.refs):null;
+}
+export async function loadNativeText(sql,id,kind,blobs){
+ const refs=nativeBlobManifest(sql,id);
+ if(!refs)return readNativeText(sql,id,kind);
+ if(!Object.hasOwn(refs,kind))throw Error('ARTIFACT_REF_MISSING');
+ return readArtifactText(blobs?.bucket,blobs?.scope,refs[kind]);
+}
+export function nativeStorageStatus(e){
+ return e?.message==='ARTIFACT_OBJECT_CORRUPT'?502:503;
+}
+export function commitNativeBlobManifest(sql,id,refs){
+ if(nativeBlobManifest(sql,id))throw Error('NATIVE_MANIFEST_ALREADY_EXISTS');
+ sql.exec('INSERT INTO native_ltm_blob_manifests(run_id,refs) VALUES (?,?)',id,JSON.stringify(refs));
+ sql.exec('DELETE FROM native_ltm_parts WHERE run_id=?',id);
 }

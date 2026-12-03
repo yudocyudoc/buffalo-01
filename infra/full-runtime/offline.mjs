@@ -43,6 +43,7 @@ import {migrateVisualizationArtifacts,reopenR2Visualizations} from './test-r2-vi
 import {exerciseArtifactCatalog,reopenArtifactCatalog} from './test-artifact-catalog.mjs';
 import {exerciseMultipartStorage,reopenMultipartStorage} from './test-multipart-storage.mjs';
 import {exerciseMultipartLifecycle,reopenMultipartLifecycle} from './test-multipart-lifecycle.mjs';
+import {exerciseNativeRunR2,reopenNativeRunR2} from './test-native-run-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
@@ -127,6 +128,11 @@ export class LocalProject extends ProjectRuntime {
   }
   fetch(r){
     const path=new URL(r.url).pathname;
+    if(path==='/fixture/native-r2-probe'){
+      if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
+      const sql=this.ctx.storage.sql;
+      return Response.json({manifests:sql.exec('SELECT COUNT(*) AS n FROM native_ltm_blob_manifests').toArray()[0].n,inline_parts:sql.exec('SELECT COUNT(*) AS n FROM native_ltm_parts').toArray()[0].n});
+    }
     if(path==='/fixture/multipart-operation'||path.startsWith('/fixture/multipart-operation/')){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.multipartOperationFixture(r,path);
@@ -660,6 +666,10 @@ try{
     const uploadOperations=await exerciseMultipartLifecycle(request,other);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenMultipartLifecycle(request,other,uploadOperations);
+    await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
+    const nativeR2=await exerciseNativeRunR2(request,other,labState,migratedArtifacts);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenNativeRunR2(request,other,nativeR2,migratedArtifacts);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);
   }

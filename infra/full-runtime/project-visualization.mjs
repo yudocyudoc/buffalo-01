@@ -23,11 +23,11 @@ async function rowBody(row,blobs){
  if(row.body!=='')throw Error('ARTIFACT_REF_CONFLICT');
  return readArtifactText(blobs?.bucket,blobs?.scope,{sha256:row.sha256,bytes:row.bytes});
 }
-function sourceRequest(storage){
+function sourceRequest(storage,blobs){
  return async path=>{
   const req=new Request('https://internal'+path);
   const run=/^\/project\/runs\/([^/]+)$/.exec(path),model=/^\/project\/model\/revisions\/(\d+)$/.exec(path);
-  if(run)return projectRuns(req,storage,run[1]);
+  if(run)return projectRuns(req,storage,run[1],blobs);
   if(model)return projectModel(req,storage,Number(model[1]));
   if(path.startsWith('/project/conversations/'))return projectConversations(req,storage);
   return empty(404);
@@ -59,7 +59,7 @@ export async function projectVisualization(request,storage,id=null,blobs=null){
  const {body,value}=parsed;
  if(value?.artifact_id!==id)return empty(409);
  if(!validVisualizationRecord(value))return empty(422);
- try{await verifyVisualizationRecord(sourceRequest(storage),value);}
+ try{await verifyVisualizationRecord(sourceRequest(storage,blobs),value);}
  catch(e){
   const code=String(e?.message);
   if(/^VIZ_(RUN|TURN)_UNAVAILABLE_404$/.test(code)||code==='VIZ_PARENT_UNAVAILABLE')return empty(404);

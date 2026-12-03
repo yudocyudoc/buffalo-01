@@ -1,9 +1,9 @@
 import {digest, boundedJSON} from './provider-wire.mjs';
 import {modelRevision, readProjectBody} from './project.mjs';
-import {RUN_ID, storedRun, validRun} from './project-runs.mjs';
+import {RUN_ID, loadStoredRun, validRun} from './project-runs.mjs';
 import {initRunArtifacts} from './project-run-artifacts.mjs';
 import {validFeedback} from './run-narrative.mjs';
-import {writeNativeText, readNativeText} from './native-ltm-storage.mjs';
+import {writeNativeText, loadNativeText, nativeBlobManifest, nativeStorageStatus} from './native-ltm-storage.mjs';
 
 const empty = status => new Response(null, {status});
 const SHA = /^[a-f0-9]{64}$/;
@@ -54,12 +54,12 @@ function nativeFeedback(data) {
     dominanceRule:'pysimlin 0.8.5 Run.dominant_periods', activitySamples:time.length};
 }
 
-export async function projectNativeLtm(request, storage, runId, simulate) {
+export async function projectNativeLtm(request, storage, runId, simulate, blobs=null) {
   if (!RUN_ID.test(runId)) return empty(404);
   const {sql} = storage;
   if (request.method === 'GET') {
-    const body = readNativeText(sql,runId,'ltm');
-    return body === undefined ? empty(404) : new Response(body,{headers:{'content-type':'application/json','cache-control':'no-store'}});
+    let body;try{body=await loadNativeText(sql,runId,'ltm',blobs);}catch(e){return empty(nativeStorageStatus(e));}
+    return body === undefined ? empty(404) : new Response(body,{headers:{'content-type':'application/json','cache-control':'no-store',...(nativeBlobManifest(sql,runId)?{'x-buffalo-artifact-storage':'r2'}:{})}});
   }
   if (request.method !== 'PUT') return empty(405);
   const input = await readProjectBody(request,1024);
@@ -70,13 +70,13 @@ export async function projectNativeLtm(request, storage, runId, simulate) {
   const model = modelRevision(sql,revision);
   if (!model) return empty(404);
   if (await digest(model.body)!==model_sha256) return empty(409);
-  const replay = () => {
-    const row = storedRun(sql,runId);
+  const replay = async () => {
+    let row;try{row=await loadStoredRun(sql,runId,blobs);}catch(e){return empty(nativeStorageStatus(e));}
     if (!row) return null;
     const run = JSON.parse(row.body);
     return empty(run.simulator.source==='server' && run.revision===revision && run.model_sha256===model_sha256 ? 204 : 409);
   };
-  const previous = replay();
+  const previous = await replay();
   if (previous) return previous;
   const {specs} = JSON.parse(model.body);
   if (!specs || ![specs.dt,specs.startTime,specs.stopTime].every(numeric) || specs.dt<=0 ||
@@ -109,15 +109,15 @@ export async function projectNativeLtm(request, storage, runId, simulate) {
     content.provenance = {...identity,revision,model_sha256,engine:source.name,version:source.version};
     feedbackBody = JSON.stringify({...identity,source:{...source,evidence_sha256:await digest(evidenceBody)},content});
   } catch { return empty(422); }
-  return storage.transactionSync(()=>{
-    const concurrent = replay();
-    if (concurrent) return concurrent;
+  const committed=storage.transactionSync(()=>{
+    if(sql.exec('SELECT 1 FROM simulation_runs WHERE run_id=?',runId).toArray().length)return false;
     initRunArtifacts(sql);
     writeNativeText(sql,runId,'run',runBody);
     writeNativeText(sql,runId,'ltm',evidenceBody);
     writeNativeText(sql,runId,'feedback',feedbackBody);
     sql.exec('INSERT INTO simulation_runs(run_id,revision,model_sha256,body) VALUES (?,?,?,?)',runId,revision,model_sha256,'');
     sql.exec('INSERT INTO run_artifacts(run_id,artifact_id,body) VALUES (?,?,?)',runId,'feedback','');
-    return empty(201);
+    return true;
   });
+  return committed?empty(201):await replay();
 }

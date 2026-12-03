@@ -11,6 +11,7 @@ import {projectOptimization} from './project-optimization.mjs';
 import {projectVisualization} from './project-visualization.mjs';
 import {projectArtifactCatalog} from './artifact-catalog.mjs';
 import {projectNativeLtm} from './native-ltm.mjs';
+import {migrateNativeRun} from './native-run-migration.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
 import {projectConversations} from './project-conversations.mjs';
 
@@ -108,8 +109,13 @@ export class ProjectRuntime extends DurableObject {
   }
   async fetch(request){
     const url=new URL(request.url);
+    const project=request.headers.get('x-buffalo-project');
+    const blobs={enabled:this.env.FULL_ARTIFACT_R2==='true',bucket:this.env.ARTIFACTS,scope:this.ctx.id.toString()};
+    if(url.pathname.startsWith('/project/runs')&&(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project))))return deny();
+    const migration=/^\/project\/runs\/([^/]+)\/storage$/.exec(url.pathname);
+    if(migration)return migrateNativeRun(request,this.ctx.storage,migration[1],blobs);
     const native=/^\/project\/runs\/([^/]+)\/ltm$/.exec(url.pathname);
-    if(native)return projectNativeLtm(request,this.ctx.storage,native[1],body=>this.simulateNative(request.headers.get('x-buffalo-project'),body));
+    if(native)return projectNativeLtm(request,this.ctx.storage,native[1],body=>this.simulateNative(request.headers.get('x-buffalo-project'),body),blobs);
     if(url.pathname==='/project/model')return projectModel(request,this.ctx.storage);
     const revision=/^\/project\/model\/revisions\/([1-9]\d{0,15})$/.exec(url.pathname);
     if(revision&&Number.isSafeInteger(Number(revision[1])))return projectModel(request,this.ctx.storage,Number(revision[1]));
@@ -134,10 +140,10 @@ export class ProjectRuntime extends DurableObject {
     if(url.pathname.startsWith('/project/optimization/'))return projectOptimization(request,this.ctx.storage,url.pathname.slice('/project/optimization/'.length));
     if(url.pathname==='/project/sensitivity')return projectSensitivity(request,this.ctx.storage);
     if(url.pathname.startsWith('/project/sensitivity/'))return projectSensitivity(request,this.ctx.storage,url.pathname.slice('/project/sensitivity/'.length));
-    if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage);
+    if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage,null,blobs);
     const artifact=/^\/project\/runs\/([^/]+)\/(?:feedback|narratives\/([^/]+))$/.exec(url.pathname);
-    if(artifact)return projectRunArtifact(request,this.ctx.storage,artifact[1],artifact[2]);
-    if(url.pathname.startsWith('/project/runs/'))return projectRuns(request,this.ctx.storage,url.pathname.slice('/project/runs/'.length));
+    if(artifact)return projectRunArtifact(request,this.ctx.storage,artifact[1],artifact[2],blobs);
+    if(url.pathname.startsWith('/project/runs/'))return projectRuns(request,this.ctx.storage,url.pathname.slice('/project/runs/'.length),blobs);
     const attempt=/^\/project\/inference\/([1-9]\d{0,15})$/.exec(url.pathname);
     if(attempt){
       if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});

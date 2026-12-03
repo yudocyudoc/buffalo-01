@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a verified in local CI; B1.S3b implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -35,3 +35,7 @@ Raw binary ref kind raw_multipart_v1 records object_id, sha256, bytes, part_byte
 ## B1.S3b durable upload operations
 
 Private DO SQLite ledger records operation ID, owning scope, exact reference, upload ID, state. Claim creating before R2 create, uploading after ID, completing before external complete, verified only after full digest. No retry under same operation ID. Known incomplete upload may be explicitly aborted by owning DO if object absent; unknown creation or unconfirmed complete stays unresolved. Reconciliation verifies complete objects without rewriting, and refuses to infer absence of an incomplete upload from absence of a completed object. State verified means byte-level storage verification only, not authority to publish into experimental catalog. Live exclusion is local to the single owning DO runtime; no cross-DO orchestration. Test-only routes inject lost completion acknowledgment, unavailable abort, and simulated unknown creation (not actual crash); restart before reconciliation. No production API, automatic cleanup, semantic migration or resumable multi-request upload yet.
+
+## B1.S4a native run bundle
+
+Explicit authorized POST `/project/runs/{UUID}/storage` migrates the three already admitted immutable server-native JSON bodies as one logical bundle. R2 stores exact bytes under existing project/hash keys; DO manifest commits atomically with deletion of the legacy chunks. All three bodies must be confirmed before commit. Reads of migrated records require the same R2 binding even if the write opt-in is later disabled. No client replacement or simulator rerun. This is a buffered migration of existing native results; fresh native writes, multipart family admission, D1 indexing of runs and other families remain pending. Do not remove bucket bindings while any committed references remain.

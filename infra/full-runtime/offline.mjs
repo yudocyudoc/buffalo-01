@@ -38,6 +38,7 @@ import {exerciseOptimizationTools,reopenOptimizationTools} from './test-optimiza
 import {exerciseTemplateComparison} from './test-template-comparison.mjs';
 import {exerciseVisualizationPersistence,reopenVisualizationPersistence} from './test-visualization-persistence.mjs';
 import {exerciseSingleRunVisualizations} from './test-single-run-visualization.mjs';
+import {exerciseSingleRunPersistence,reopenSingleRunPersistence} from './test-single-run-persistence.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
 import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
@@ -527,10 +528,12 @@ try{
     const singleRunOptions={...fixtureOptions(42,600000,false,false,false,true),resourcePersistencePath:join(disk,'model-lab')};
     mf=new Miniflare(singleRunOptions);await mf.ready;
     start(true,true);await rest(base,key);
-    await exerciseSingleRunVisualizations(request,other,key,provider=>{engineFixture=provider;},labState);
+    const singleRunReceipt=await exerciseSingleRunVisualizations(request,other,key,provider=>{engineFixture=provider;},labState);
+    const storedSingleRun=await exerciseSingleRunPersistence(request,other,singleRunReceipt);
     assert.equal((await request('/project/inference/42')).status,200);
     assert.equal((await request('/project/inference/43')).status,404);
-    await stop();
+    await stop();await mf.dispose();mf=new Miniflare(singleRunOptions);await mf.ready;
+    await reopenSingleRunPersistence(request,other,storedSingleRun,storedVisualization);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.

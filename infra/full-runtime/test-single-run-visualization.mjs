@@ -61,4 +61,5 @@ export async function exerciseSingleRunVisualizations(request,other,key,useProvi
  const receipt={kind:'original_single_run_templates_control_v1',provider:'controlled',source,records,journal_id:journal.conversationId,turn_id:journal.turnId,commercial_calls:0};
  if(process.env.FULL_VISUALIZATION_REPORT)writeFileSync(process.env.FULL_VISUALIZATION_REPORT.replace(/visualization-comparison\.json$/,'visualization-single-run.json'),JSON.stringify(receipt));
  console.log('BUFFALO_B1_ORIGINAL_SINGLE_RUN_TEMPLATES '+JSON.stringify({run_id:id,revision:source.revision,series_sha256:source.series_sha256,svg_sha256:records.map(r=>r.svg_sha256),time_series_vertices:802,phase_vertices:401,phase_markers:401,commercial_calls:0}));
+ return receipt;
 }

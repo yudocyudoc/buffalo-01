@@ -7,8 +7,8 @@ export async function loadVisualization(request,id){
  const response=await request(path(id));require(response.status===200,'VIZ_READ_'+response.status);
  const body=await response.text(),sha256=await digest(body),record=JSON.parse(body);
  require(record.artifact_id===id&&response.headers.get('x-buffalo-record-sha256')===sha256,'VIZ_RECORD_IDENTITY');
- const {vertices}=await verifyVisualizationRecord(request,record);
- return {record,sha256,vertices};
+ const {vertices,markers}=await verifyVisualizationRecord(request,record);
+ return {record,sha256,vertices,...(markers===undefined?{}:{markers})};
 }
 export async function saveVisualization(request,record){
  const body=JSON.stringify(record);

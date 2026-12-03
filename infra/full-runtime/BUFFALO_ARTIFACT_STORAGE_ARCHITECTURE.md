@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a verified in local CI; B1.S4d.2b implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a verified in local CI; B1.S4d.2b verified in local CI; B1.S4d.3a implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -63,3 +63,7 @@ Datasets/payoffs/evaluations use exact derived JSON R2 bodies with calibration_b
 ## B1.S4d.2b calibration catalog
 
 Extend 0003 experiment catalog with typed calibration_dataset, calibration_payoff, calibration_evaluation adapters. Same family+record_id namespace and shared sequence. Atomic outbox enqueue at R2 manifest commit, or verified same-command replay. Metadata retains exact dataset/payoff/report identities, source hashes, model revision and bounded summaries; no raw input or residual arrays. Catalog does not assert that all referenced parents have been indexed (mixed legacy/R2 is supported); clients still use authoritative reads. No additional migration or remote activation. Existing bounds and reconciliation semantics unchanged.
+
+## B1.S4d.3a optimization
+
+optimization_blob_refs is authoritative together with immutable optimization_reports parent row. Exact original body, conditional content-addressed R2 create/readback, atomic inline clearing; verified exact replay migrates or returns idempotent success. No new solver during admission replay. Historical calibration R2 parents remain required; missing and corrupt blob statuses preserved. R2 buffered request cap 4 MiB (legacy 1 MiB); explicit host option, no changed scientific/agent budget constraints. D1 optimization adapter and semantic large/multipart proof remain pending.

@@ -2,6 +2,7 @@ import {digest} from './provider-wire.mjs';
 import {RUN_ID} from './project-runs.mjs';
 import {readCalibrationRecord} from './calibration-client.mjs';
 import {replayOptimization} from './optimization-replay.mjs';
+import {OPTIMIZATION_R2_PROCESS_MAX} from './project-optimization.mjs';
 const require=(ok,code)=>{if(!ok)throw Error(code);};
 const path=id=>{require(typeof id==='string'&&RUN_ID.test(id),'OPTIMIZATION_ID');return '/project/optimization/'+id;};
 export async function loadOptimization(request,id){
@@ -17,9 +18,9 @@ export async function loadOptimization(request,id){
  await replayOptimization(report,JSON.parse(modelBody),identity,{dataset,payoff});
  return {report,sha256};
 }
-export async function saveOptimization(request,report){
+export async function saveOptimization(request,report,{r2=false}={}){
  const body=JSON.stringify(report);
- require(new TextEncoder().encode(body).byteLength<=1024*1024,'OPTIMIZATION_RECORD_LIMIT');
+ require(new TextEncoder().encode(body).byteLength<=(r2?OPTIMIZATION_R2_PROCESS_MAX:1024*1024),'OPTIMIZATION_RECORD_LIMIT');
  const r=await request(path(report.optimization_id),{method:'PUT',body});
  require(r.status===201||r.status===204,'OPTIMIZATION_WRITE_'+r.status+'_'+report.optimization_id);
  const item=await loadOptimization(request,report.optimization_id);

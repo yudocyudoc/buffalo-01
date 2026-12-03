@@ -49,6 +49,7 @@ import {exerciseNativeCatalog,reopenNativeCatalog} from './test-native-run-catal
 import {exerciseSensitivityR2,reopenSensitivityR2} from './test-sensitivity-r2.mjs';
 import {exerciseExperimentCatalog,reopenExperimentCatalog} from './test-experiment-catalog.mjs';
 import {exerciseCalibrationCatalog,reopenCalibrationCatalog} from './test-calibration-catalog.mjs';
+import {exerciseOptimizationR2,reopenOptimizationR2} from './test-optimization-r2.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -139,6 +140,11 @@ export class LocalProject extends ProjectRuntime {
     if(path.startsWith('/fixture/native-admission/')){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.nativeAdmissionFixture(r,path.slice('/fixture/native-admission/'.length));
+    }
+    if(path==='/fixture/optimization-r2-probe'){
+      if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
+      const sql=this.ctx.storage.sql;
+      return Response.json({refs:sql.exec('SELECT COUNT(*) AS n FROM optimization_blob_refs').toArray()[0].n,inline_bytes:sql.exec('SELECT COALESCE(SUM(length(body)),0) AS n FROM optimization_reports').toArray()[0].n});
     }
     if(path==='/fixture/calibration-r2-probe'){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
@@ -765,6 +771,10 @@ try{
     await reopenCalibrationR2(request,other,calibrationR2);
     const calibrationIndex=await exerciseCalibrationCatalog(request,other,calibrationR2,experimentIndex,sensitivityR2.evaluation.record_id);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2);
+    const optimizationR2=await exerciseOptimizationR2(request,other,savedOptimization,dynamicOptimization.item);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenOptimizationR2(request,other,optimizationR2);
     await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);

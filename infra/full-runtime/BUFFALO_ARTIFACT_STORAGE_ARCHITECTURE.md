@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -47,3 +47,7 @@ With FULL_ARTIFACT_R2=true, reserve run_id + immutable model identity in DO SQLi
 ## B1.S4c native-run catalog
 
 Apply migrations/artifacts/0002_native_runs.sql in the existing dedicated artifact-index database after 0001. Native catalog has its own typed table and sequence (run list sequence); no collision with visualization UUIDs/cursors. No invented conversation/turn/time metadata. Atomic enqueue at native R2 manifest commit, or on explicit verified POST /project/runs/{UUID}/storage for pre-catalog manifests. GET /project/artifact-catalog/native-runs supports run_id, revision, model_sha256, after. POST /project/artifact-catalog/native-runs/reconcile scans 20 committed outbox entries per page; 503 for unavailable/conflicting index; reads 50 per page, compare index row to owning DO manifest. No automatic cleanup or index completeness guarantee; GET native bodies still verifies R2 digest. Prepared or reserved attempts do not enter this catalog. Same catalog DB, typed query namespaces, no global union yet.
+
+## B1.S4d.1a sensitivity
+
+Opt-in direct R2 write and exact-byte legacy replay migration for sensitivity_reports; sensitivity_blob_refs is authoritative together with immutable parent row. Same sequence and content, conditional R2 create/readback before transaction. Client opt-in r2 raises buffered processing allowance from 512 KiB to 4 MiB, not a storage capacity claim. Calibration internal reads receive project R2 binding. Existing scientific grid bounds and report admission unchanged. D1 indexing, failure-injected write recovery, large/multipart semantic workload and other experiment families remain pending.

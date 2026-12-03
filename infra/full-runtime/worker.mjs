@@ -123,7 +123,7 @@ export class ProjectRuntime extends DurableObject {
     if(url.pathname.startsWith('/project/model/revisions'))return deny();
     if(url.pathname==='/project/conversations'||url.pathname.startsWith('/project/conversations/'))return projectConversations(request,this.ctx.storage);
     const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);
-    if(calibration)return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null);
+    if(calibration)return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null,blobs);
     if(url.pathname.startsWith('/project/calibration'))return deny();
     if(url.pathname==='/project/artifact-catalog'||url.pathname.startsWith('/project/artifact-catalog/')){
       const project=request.headers.get('x-buffalo-project');
@@ -141,8 +141,10 @@ export class ProjectRuntime extends DurableObject {
     }
     if(url.pathname==='/project/optimization')return projectOptimization(request,this.ctx.storage);
     if(url.pathname.startsWith('/project/optimization/'))return projectOptimization(request,this.ctx.storage,url.pathname.slice('/project/optimization/'.length));
-    if(url.pathname==='/project/sensitivity')return projectSensitivity(request,this.ctx.storage);
-    if(url.pathname.startsWith('/project/sensitivity/'))return projectSensitivity(request,this.ctx.storage,url.pathname.slice('/project/sensitivity/'.length));
+    if(url.pathname==='/project/sensitivity'||url.pathname.startsWith('/project/sensitivity/')){
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      return projectSensitivity(request,this.ctx.storage,url.pathname==='/project/sensitivity'?null:url.pathname.slice('/project/sensitivity/'.length),blobs);
+    }
     if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage,null,blobs);
     const artifact=/^\/project\/runs\/([^/]+)\/(?:feedback|narratives\/([^/]+))$/.exec(url.pathname);
     if(artifact)return projectRunArtifact(request,this.ctx.storage,artifact[1],artifact[2],blobs);

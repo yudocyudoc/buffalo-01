@@ -19,7 +19,7 @@ const empty=status=>new Response(null,{status});
 const json=value=>Response.json(value,{headers:{'cache-control':'no-store'}});
 const init=sql=>sql.exec('CREATE TABLE IF NOT EXISTS calibration_records (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, record_id TEXT NOT NULL, revision INTEGER NOT NULL, model_sha256 TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(kind,record_id))');
 const read=(sql,kind,recordId)=>sql.exec('SELECT body FROM calibration_records WHERE kind=? AND record_id=?',kind,recordId).toArray()[0];
-export async function projectCalibration(request,storage,kind,recordId=null){
+export async function projectCalibration(request,storage,kind,recordId=null,blobs=null){
  if(!KINDS.includes(kind))return empty(404);
  const {sql}=storage;
  if(recordId===null){
@@ -72,7 +72,7 @@ export async function projectCalibration(request,storage,kind,recordId=null){
    if(await digest(dat.body)!==payoffRecord.dataset_record_sha256)return empty(409);
    const datasetRecord=JSON.parse(dat.body);
    // The existing project sensitivity store is the sole simulation source.
-   const response=await projectSensitivity(new Request('https://internal/project/sensitivity/'+value.analysis_id),storage,value.analysis_id);
+   const response=await projectSensitivity(new Request('https://internal/project/sensitivity/'+value.analysis_id),storage,value.analysis_id,blobs);
    if(response.status!==200)return empty(response.status);
    const body=await response.text(),report=JSON.parse(body);
    if(await digest(body)!==value.report_sha256)return empty(409);

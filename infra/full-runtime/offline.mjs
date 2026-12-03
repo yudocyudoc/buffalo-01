@@ -46,6 +46,7 @@ import {exerciseMultipartLifecycle,reopenMultipartLifecycle} from './test-multip
 import {exerciseNativeRunR2,reopenNativeRunR2} from './test-native-run-r2.mjs';
 import {exerciseNativeDirectR2,reopenNativeDirectR2} from './test-native-direct-r2.mjs';
 import {exerciseNativeCatalog,reopenNativeCatalog} from './test-native-run-catalog.mjs';
+import {exerciseSensitivityR2,reopenSensitivityR2} from './test-sensitivity-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
@@ -135,6 +136,11 @@ export class LocalProject extends ProjectRuntime {
     if(path.startsWith('/fixture/native-admission/')){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.nativeAdmissionFixture(r,path.slice('/fixture/native-admission/'.length));
+    }
+    if(path==='/fixture/sensitivity-r2-probe'){
+      if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
+      const sql=this.ctx.storage.sql;
+      return Response.json({refs:sql.exec('SELECT COUNT(*) AS n FROM sensitivity_blob_refs').toArray()[0].n,inline_bytes:sql.exec('SELECT COALESCE(SUM(length(body)),0) AS n FROM sensitivity_reports').toArray()[0].n});
     }
     if(path==='/fixture/native-r2-probe'){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
@@ -727,6 +733,10 @@ try{
     await reopenNativeDirectR2(request,other,directNative,migratedArtifacts);
     const nativeIndex=await exerciseNativeCatalog(request,other,nativeR2,directNative,readFileSync(new URL('./migrations/artifacts/0002_native_runs.sql',import.meta.url),'utf8'));
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenNativeCatalog(request,other,nativeIndex,directNative);
+    const sensitivityR2=await exerciseSensitivityR2(request,other,grid,dynamic);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenSensitivityR2(request,other,sensitivityR2);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);

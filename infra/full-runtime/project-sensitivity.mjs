@@ -4,9 +4,12 @@ import {modelRevision,readProjectBody} from './project.mjs';
 import {RUN_ID} from './project-runs.mjs';
 import {digest} from './provider-wire.mjs';
 import {prepareGrid} from './sensitivity-grid-contract.mjs';
+import {putArtifactText,readArtifactText} from './artifact-blob.mjs';
 
 const SHA=/^[a-f0-9]{64}$/;
 const MAX_BODY=512*1024,PAGE=50;
+export const SENSITIVITY_R2_PROCESS_MAX=4*1024*1024;
+const blobStatus=e=>e?.message==='ARTIFACT_OBJECT_CORRUPT'?502:503;
 const empty=status=>new Response(null,{status});
 const json=value=>Response.json(value,{headers:{'cache-control':'no-store'}});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -47,7 +50,18 @@ export async function validSensitivityReport(value){
 function init(sql){
  sql.exec('CREATE TABLE IF NOT EXISTS sensitivity_reports (seq INTEGER PRIMARY KEY, analysis_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, model_sha256 TEXT NOT NULL, body TEXT NOT NULL)');
 }
-export async function projectSensitivity(request,storage,id=null){
+function initRefs(sql){
+ sql.exec('CREATE TABLE IF NOT EXISTS sensitivity_blob_refs (analysis_id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL)');
+}
+async function readBody(row,blobs){
+ if(row.sha256==null){
+  if(!row.body)throw Error('ARTIFACT_REF_MISSING');
+  return row.body;
+ }
+ if(row.body!=='')throw Error('ARTIFACT_REF_CONFLICT');
+ return readArtifactText(blobs?.bucket,blobs?.scope,{sha256:row.sha256,bytes:row.bytes});
+}
+export async function projectSensitivity(request,storage,id=null,blobs=null){
  const {sql}=storage;
  if(id===null){
   if(request.method!=='GET')return empty(405);
@@ -61,12 +75,15 @@ export async function projectSensitivity(request,storage,id=null){
  if(!RUN_ID.test(id))return empty(404);
  if(!['GET','PUT'].includes(request.method))return empty(405);
  init(sql);
- const find=()=>sql.exec('SELECT body FROM sensitivity_reports WHERE analysis_id=?',id).toArray()[0];
+ initRefs(sql);
+ const find=()=>sql.exec('SELECT s.body,b.sha256,b.bytes FROM sensitivity_reports s LEFT JOIN sensitivity_blob_refs b ON s.analysis_id=b.analysis_id WHERE s.analysis_id=?',id).toArray()[0];
  if(request.method==='GET'){
-  const row=find();
-  return row?new Response(row.body,{headers:{'content-type':'application/json','cache-control':'no-store'}}):empty(404);
+  const row=find();if(!row)return empty(404);
+  let body;try{body=await readBody(row,blobs);}catch(e){return empty(blobStatus(e));}
+  return new Response(body,{headers:{'content-type':'application/json','cache-control':'no-store','x-buffalo-record-sha256':await digest(body),'x-buffalo-artifact-storage':row.sha256?'r2':'sqlite'}});
  }
- const parsed=await readProjectBody(request,MAX_BODY);
+ if(blobs?.enabled&&!blobs.bucket)return empty(503);
+ const parsed=await readProjectBody(request,blobs?.enabled?SENSITIVITY_R2_PROCESS_MAX:MAX_BODY);
  if(parsed.error)return empty(parsed.error);
  const {body,value}=parsed;
  if(value?.analysis_id!==id)return empty(409);
@@ -74,10 +91,27 @@ export async function projectSensitivity(request,storage,id=null){
  const parent=modelRevision(sql,value.base.revision);
  if(!parent)return empty(404);
  if(await digest(parent.body)!==value.base.model_sha256||parent.body!==JSON.stringify(value.base.model))return empty(409);
- return storage.transactionSync(()=>{
+ // Preserve all scientific/identity validation before immutable conflict.
+ const before=find();
+ if(before){
+  let original;try{original=await readBody(before,blobs);}catch(e){return empty(blobStatus(e));}
+  if(original!==body)return empty(409);
+  if(before.sha256||!blobs?.enabled)return empty(204);
+ }
+ if(!blobs?.enabled)return storage.transactionSync(()=>{
   const old=find();
-  if(old)return empty(old.body===body?204:409);
+  if(old)return empty(old.sha256?409:old.body===body?204:409);
   sql.exec('INSERT INTO sensitivity_reports(analysis_id,revision,model_sha256,body) VALUES (?,?,?,?)',id,value.base.revision,value.base.model_sha256,body);
   return empty(201);
+ });
+ let ref;try{ref=await putArtifactText(blobs.bucket,blobs.scope,body);}catch(e){return empty(blobStatus(e));}
+ return storage.transactionSync(()=>{
+  const old=find();
+  if(old?.sha256)return empty(old.sha256===ref.sha256&&old.bytes===ref.bytes?204:409);
+  if(old&&old.body!==body)return empty(409);
+  if(old)sql.exec("UPDATE sensitivity_reports SET body='' WHERE analysis_id=?",id);
+  else sql.exec('INSERT INTO sensitivity_reports(analysis_id,revision,model_sha256,body) VALUES (?,?,?,?)',id,value.base.revision,value.base.model_sha256,'');
+  sql.exec('INSERT INTO sensitivity_blob_refs(analysis_id,sha256,bytes) VALUES (?,?,?)',id,ref.sha256,ref.bytes);
+  return empty(old?204:201);
  });
 }

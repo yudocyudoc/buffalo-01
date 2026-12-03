@@ -1,4 +1,4 @@
--- Typed native-run projection; same dedicated catalog database.
+-- Typed native-run projection in the same dedicated catalog database.
 -- Run sequences are independent of visualization sequences.
 CREATE TABLE IF NOT EXISTS native_run_catalog (
  project_scope TEXT NOT NULL,

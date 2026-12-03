@@ -21,7 +21,9 @@ export async function exerciseNativeCatalog(request,other,historical,direct,sche
  assert.equal(failed.pending,4);assert.deepEqual(failed.results.map(x=>x.run_id),ids);
  assert(failed.results.every(x=>x.error==='NATIVE_CATALOG_INDEX_UNAVAILABLE'));
  for(const id of ids)await openNativeLtmRun(request,id);
- assert.equal((await request('/fixture/catalog-schema',{method:'POST',body:schema})).status,204);
+ // Regression: a semicolon inside a standalone SQL comment is not DDL.
+ const installed=await request('/fixture/catalog-schema',{method:'POST',body:'-- fixture comment; not a statement\n'+schema});
+ assert.equal(installed.status,204,installed.status===204?'native catalog schema installed':(await installed.text()).slice(0,1200));
  assert.deepEqual(await read(request),{items:[],pending:4,next_after:null,source:'derived_index'});
  const delivered=await reconcile(request);assert.equal(delivered.pending,0);assert.equal(delivered.results.length,4);
  const index=await read(request);assert.deepEqual(index.items.map(x=>x.run_id),ids);
@@ -64,5 +66,5 @@ export async function reopenNativeCatalog(request,other,index,direct){
  assert.equal((await read(other)).items.length,0);
  assert.deepEqual((await read(request,'?run_id='+direct.partial)).items,[]);
  const probe=await (await request('/fixture/native-admission/'+direct.lost)).json();assert.equal(probe.total_solver_calls,3);
- console.log('BUFFALO_B1_NATIVE_D1_CATALOG_REOPENED '+JSON.stringify({runs:index.items.map(x=>({run_id:x.run_id,revision:x.revision,refs:x.refs})),objects:12,pending:0,unpublished_excluded:true,unavailable_recovered:true,conflict_rejected:true,deleted_index_rebuilt:true,total_solver_calls:3,commercial_calls:0}));
+ console.log('BUFFALO_B1_NATIVE_D1_CATALOG_REOPENED '+JSON.stringify({runs:index.items.map(x=>({run_id:x.run_id,revision:x.revision,refs:x.refs})),logical_blob_refs:12,pending:0,unpublished_excluded:true,unavailable_recovered:true,conflict_rejected:true,deleted_index_rebuilt:true,total_solver_calls:3,commercial_calls:0}));
 }

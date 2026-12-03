@@ -253,7 +253,12 @@ export class LocalProject extends ProjectRuntime {
     const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString();
     if(path==='/fixture/catalog-schema'){
       const schema=await r.text();
-      for(const stmt of schema.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(stmt).run();
+      // This fixture only installs trusted, simple DDL migration files.
+      // Strip standalone line comments before splitting statements; this is
+      // not a general SQL parser. Production migrations use Wrangler.
+      const statements=schema.split('\\n').filter(line=>!line.trimStart().startsWith('--')).join('\\n').split(';').map(x=>x.trim()).filter(Boolean);
+      try{await db.batch(statements.map(stmt=>db.prepare(stmt)));}
+      catch(e){return new Response(String(e?.message??e).slice(0,1200),{status:500});}
     }else{
       const {artifact_id,mode}=await r.json();
       if(mode==='conflict')await db.prepare('UPDATE artifact_catalog SET sha256=? WHERE project_scope=? AND artifact_id=?').bind('0'.repeat(64),scope,artifact_id).run();

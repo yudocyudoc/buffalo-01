@@ -3,7 +3,7 @@ import {modelRevision, readProjectBody} from './project.mjs';
 import {RUN_ID, loadStoredRun, validRun} from './project-runs.mjs';
 import {initRunArtifacts} from './project-run-artifacts.mjs';
 import {validFeedback} from './run-narrative.mjs';
-import {writeNativeText, loadNativeText, nativeBlobManifest, nativeStorageStatus,nativeAdmission,commitNativeBlobManifest} from './native-ltm-storage.mjs';
+import {writeNativeText, loadNativeText, nativeBlobManifest, nativeStorageStatus,nativeAdmission,commitNativeBlobManifest,enqueueNativeCatalog} from './native-ltm-storage.mjs';
 import {byteLength,putArtifactText,readArtifactText} from './artifact-blob.mjs';
 
 const empty = status => new Response(null, {status});
@@ -100,6 +100,7 @@ export async function projectNativeLtm(request, storage, runId, simulate, blobs=
       sql.exec('INSERT INTO simulation_runs(run_id,revision,model_sha256,body) VALUES (?,?,?,?)',runId,revision,model_sha256,'');
       sql.exec('INSERT INTO run_artifacts(run_id,artifact_id,body) VALUES (?,?,?)',runId,'feedback','');
       sql.exec("UPDATE native_r2_attempts SET state='committed' WHERE run_id=?",runId);
+      enqueueNativeCatalog(sql,runId);
       return true;
     });
     if(committed)return empty(201);

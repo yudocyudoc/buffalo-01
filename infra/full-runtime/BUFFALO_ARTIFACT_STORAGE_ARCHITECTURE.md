@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -43,3 +43,7 @@ Explicit authorized POST `/project/runs/{UUID}/storage` migrates the three alrea
 ## B1.S4b native direct admission
 
 With FULL_ARTIFACT_R2=true, reserve run_id + immutable model identity in DO SQLite before invoking Simlin. Prepared state contains only three exact expected blob refs after normal native validation. Upload immutable R2 bodies, verify all, then atomically commit native manifest, run and feedback rows, and admission state. A same-identity native PUT can reconcile prepared state without repeating solver; missing data stays unpublished. Reserved state without references cannot establish completion and is not retried automatically. A new run ID is a distinct experiment. No durable staging body or repair mechanism for partially uploaded content in this increment. Existing buffered JSON/native solver size limits unchanged; D1 indexing and multipart semantic integration remain subsequent work.
+
+## B1.S4c native-run catalog
+
+Apply migrations/artifacts/0002_native_runs.sql in the existing dedicated artifact-index database after 0001. Native catalog has its own typed table and sequence (run list sequence); no collision with visualization UUIDs/cursors. No invented conversation/turn/time metadata. Atomic enqueue at native R2 manifest commit, or on explicit verified POST /project/runs/{UUID}/storage for pre-catalog manifests. GET /project/artifact-catalog/native-runs supports run_id, revision, model_sha256, after. POST /project/artifact-catalog/native-runs/reconcile scans 20 committed outbox entries per page; 503 for unavailable/conflicting index; reads 50 per page, compare index row to owning DO manifest. No automatic cleanup or index completeness guarantee; GET native bodies still verifies R2 digest. Prepared or reserved attempts do not enter this catalog. Same catalog DB, typed query namespaces, no global union yet.

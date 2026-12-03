@@ -3,7 +3,7 @@ import {RUN_ID,validRun,loadStoredRun} from './project-runs.mjs';
 import {modelRevision} from './project.mjs';
 import {digest} from './provider-wire.mjs';
 import {putArtifactText} from './artifact-blob.mjs';
-import {nativeBlobManifest,readNativeText,loadNativeText,commitNativeBlobManifest,nativeStorageStatus} from './native-ltm-storage.mjs';
+import {nativeBlobManifest,readNativeText,loadNativeText,commitNativeBlobManifest,nativeStorageStatus,enqueueNativeCatalog} from './native-ltm-storage.mjs';
 const kinds=['run','ltm','feedback'];
 const empty=status=>new Response(null,{status});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -30,16 +30,17 @@ export async function migrateNativeRun(request,storage,id,blobs){
  if(!validRun(run,'server')||!model||await digest(model.body)!==run.model_sha256||
     ltm.run_id!==id||ltm.run_sha256!==runHash||ltm.revision!==run.revision||ltm.model_sha256!==run.model_sha256||
     feedback.run_id!==id||feedback.run_sha256!==runHash||feedback.source?.evidence_sha256!==ltmHash)return empty(409);
- if(nativeBlobManifest(sql,id))return empty(204); // Reads above verified every R2 object.
+ if(nativeBlobManifest(sql,id))return storage.transactionSync(()=>{enqueueNativeCatalog(sql,id);return empty(204);}); // Verified explicit replay backfills pre-catalog manifests.
  const refs={};
  try{for(const [i,k] of kinds.entries())refs[k]=await putArtifactText(blobs.bucket,blobs.scope,bodies[i]);}
  catch(e){return empty(nativeStorageStatus(e));}
  return storage.transactionSync(()=>{
   const old=nativeBlobManifest(sql,id);
-  if(old)return empty(same(old,refs)?204:409);
+  if(old){if(!same(old,refs))return empty(409);enqueueNativeCatalog(sql,id);return empty(204);}
   // Source chunks are immutable, but verify they still match before removal.
   if(!kinds.every((k,i)=>readNativeText(sql,id,k)===bodies[i]))return empty(409);
   commitNativeBlobManifest(sql,id,refs);
+  enqueueNativeCatalog(sql,id);
   return empty(204);
  });
 }

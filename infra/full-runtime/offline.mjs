@@ -45,6 +45,7 @@ import {exerciseMultipartStorage,reopenMultipartStorage} from './test-multipart-
 import {exerciseMultipartLifecycle,reopenMultipartLifecycle} from './test-multipart-lifecycle.mjs';
 import {exerciseNativeRunR2,reopenNativeRunR2} from './test-native-run-r2.mjs';
 import {exerciseNativeDirectR2,reopenNativeDirectR2} from './test-native-direct-r2.mjs';
+import {exerciseNativeCatalog,reopenNativeCatalog} from './test-native-run-catalog.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
@@ -148,6 +149,10 @@ export class LocalProject extends ProjectRuntime {
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.multipartFixture(r);
     }
+    if(path==='/fixture/native-catalog-damage'){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
+      return this.nativeCatalogDamage(r);
+    }
     if(path==='/fixture/catalog-schema'||path==='/fixture/catalog-damage'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
       return this.catalogFixture(r,path);
@@ -236,6 +241,13 @@ export class LocalProject extends ProjectRuntime {
     if(r.method!=='GET')return new Response(null,{status:405});
     const ref=await this.ctx.storage.get(key);if(!ref)return new Response(null,{status:404});
     await verifyMultipartArtifact(bucket,scope,ref);return Response.json(ref);
+  }
+  async nativeCatalogDamage(r){
+    const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString(),{run_id,mode}=await r.json();
+    if(mode==='conflict')await db.prepare('UPDATE native_run_catalog SET ltm_sha256=? WHERE project_scope=? AND run_id=?').bind('0'.repeat(64),scope,run_id).run();
+    else if(mode==='delete')await db.prepare('DELETE FROM native_run_catalog WHERE project_scope=? AND run_id=?').bind(scope,run_id).run();
+    else return new Response(null,{status:400});
+    return new Response(null,{status:204});
   }
   async catalogFixture(r,path){
     const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString();
@@ -708,6 +720,9 @@ try{
     // Stop the solver before the recovery rehearsal: no replay can rely on it.
     await stop();await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenNativeDirectR2(request,other,directNative,migratedArtifacts);
+    const nativeIndex=await exerciseNativeCatalog(request,other,nativeR2,directNative,readFileSync(new URL('./migrations/artifacts/0002_native_runs.sql',import.meta.url),'utf8'));
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);
   }

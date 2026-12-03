@@ -52,3 +52,15 @@ export function nativeAdmission(sql,id){
  const row=sql.exec('SELECT revision,model_sha256,state,refs FROM native_r2_attempts WHERE run_id=?',id).toArray()[0];
  return row?{...row,refs:row.refs===null?null:JSON.parse(row.refs)}:null;
 }
+
+ // Native catalog outbox is a projection of the committed bundle, never an
+ // admission authority. No fabricated conversation, turn or timestamp.
+export function initNativeCatalogOutbox(sql){
+ sql.exec("CREATE TABLE IF NOT EXISTS native_catalog_outbox (seq INTEGER PRIMARY KEY, run_id TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK(state IN ('pending','delivered')), last_error TEXT)");
+}
+export function enqueueNativeCatalog(sql,id){
+ initNativeCatalogOutbox(sql);
+ const parent=sql.exec('SELECT seq,body FROM simulation_runs WHERE run_id=?',id).toArray()[0];
+ if(!parent||parent.body!==''||!nativeBlobManifest(sql,id))throw Error('NATIVE_CATALOG_MANIFEST_MISSING');
+ sql.exec("INSERT INTO native_catalog_outbox(seq,run_id,state) VALUES (?,?,'pending') ON CONFLICT(run_id) DO NOTHING",parent.seq,id);
+}

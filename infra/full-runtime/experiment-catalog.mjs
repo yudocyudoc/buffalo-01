@@ -7,7 +7,7 @@ const uuid=x=>typeof x==='string'&&RUN_ID.test(x);
 const pos=x=>Number.isSafeInteger(x)&&x>0;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const calibrationKinds={calibration_dataset:'datasets',calibration_payoff:'payoffs',calibration_evaluation:'evaluations'};
-const families=['sensitivity',...Object.keys(calibrationKinds)];
+const families=['sensitivity',...Object.keys(calibrationKinds),'optimization'];
 const columns=['project_scope','family','record_id','seq','revision','model_sha256','sha256','bytes','metadata'];
 const selected=columns.join(',');
 const empty=status=>new Response(null,{status});
@@ -19,6 +19,7 @@ function init(sql){
 function manifest(sql,family,id){
  if(family==='sensitivity')return sql.exec('SELECT s.revision,s.model_sha256,s.body,b.sha256,b.bytes FROM sensitivity_reports s JOIN sensitivity_blob_refs b ON s.analysis_id=b.analysis_id WHERE s.analysis_id=?',id).toArray()[0];
  if(Object.hasOwn(calibrationKinds,family))return sql.exec('SELECT c.revision,c.model_sha256,c.body,b.sha256,b.bytes FROM calibration_records c JOIN calibration_blob_refs b ON c.kind=b.kind AND c.record_id=b.record_id WHERE c.kind=? AND c.record_id=?',calibrationKinds[family],id).toArray()[0];
+ if(family==='optimization')return sql.exec('SELECT o.revision,o.model_sha256,o.body,b.sha256,b.bytes FROM optimization_reports o JOIN optimization_blob_refs b ON o.optimization_id=b.optimization_id WHERE o.optimization_id=?',id).toArray()[0];
  throw Error('EXPERIMENT_CATALOG_FAMILY');
 }
 function checkManifest(sql,m){
@@ -43,6 +44,10 @@ export function enqueueCalibrationCatalog(sql,scope,record,ref){
   summary={dataset_id:record.dataset_id,dataset_record_sha256:record.dataset_record_sha256,payoff_id:record.payoff_id,payoff_record_sha256:record.payoff_record_sha256,analysis_id:record.analysis_id,report_sha256:record.report_sha256,candidates:record.evaluation.evaluations.length,best_evaluated:record.evaluation.best_evaluated};
  }else throw Error('EXPERIMENT_CATALOG_FAMILY');
  enqueue(sql,{project_scope:scope,family,record_id:record.record_id,kind:record.kind,revision:record.base.revision,model_sha256:record.base.model_sha256,ref:{sha256:ref.sha256,bytes:ref.bytes},summary});
+}
+export function enqueueOptimizationCatalog(sql,scope,report,ref){
+ const summary={dataset_id:report.dataset_id,dataset_record_sha256:report.dataset_record_sha256,payoff_id:report.payoff_id,payoff_record_sha256:report.payoff_record_sha256,parameter:report.plan.parameters[0].variableName,bounds:[report.plan.parameters[0].min,report.plan.parameters[0].max],tolerance:report.plan.tolerance,budget:report.plan.numSims,outputs:report.outputs,simulator:report.simulator,optimizer:report.optimizer,evaluations:report.search.evaluations,termination:report.search.termination,final_interval:report.search.final_interval,best_evaluated:report.search.best_evaluated,limitation:report.limitation};
+ enqueue(sql,{project_scope:scope,family:'optimization',record_id:report.optimization_id,kind:report.kind,revision:report.base.revision,model_sha256:report.base.model_sha256,ref:{sha256:ref.sha256,bytes:ref.bytes},summary});
 }
 function enqueue(sql,m){
  init(sql);

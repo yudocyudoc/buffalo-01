@@ -30,13 +30,14 @@ export async function exerciseExperimentCatalog(request,other,state,schema){
  const earlyBody=await (await request(state.evaluationPath)).text();
  assert.deepEqual(JSON.parse(earlyBody),state.evaluation);assert.equal(all.items[3].ref.sha256,await digest(earlyBody));
  assert.deepEqual(await read(request,'?family=sensitivity'),index);
+ assert.deepEqual((await read(request,'?family=optimization')).items,[]);
  assert.deepEqual((await read(request,'?record_id='+ids[0])).items,[index.items[0]]);
  const {revision,model_sha256,seq}=index.items[0];
  assert.deepEqual((await read(request,'?revision='+revision+'&model_sha256='+model_sha256)).items,all.items.filter(x=>x.revision===revision&&x.model_sha256===model_sha256));
  assert.deepEqual((await read(request,'?after='+seq)).items,all.items.slice(1));
  assert.deepEqual((await reconcile(request,200,'?after='+seq)).results,delivered.results.slice(1));
  assert.equal((await read(other)).items.length,0);assert.equal((await reconcile(other)).results.length,0);
- for(const q of ['?family=optimization','?record_id=bad','?revision=0','?model_sha256=bad','?after=-1','?project_scope='+index.items[0].project_scope,'?family=sensitivity&family=sensitivity'])assert.equal((await request(root+q)).status,400);
+ for(const q of ['?family=unknown','?record_id=bad','?revision=0','?model_sha256=bad','?after=-1','?project_scope='+index.items[0].project_scope,'?family=sensitivity&family=sensitivity'])assert.equal((await request(root+q)).status,400);
  assert.equal((await request(root+'/reconcile',{method:'POST',body:'{}'})).status,400);
  const damage=mode=>request('/fixture/experiment-catalog-damage',{method:'POST',body:JSON.stringify({record_id:ids[2],mode})});
  assert.equal((await damage('conflict')).status,204);

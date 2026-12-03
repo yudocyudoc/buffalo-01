@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a verified in local CI; B1.S4d.2b verified in local CI; B1.S4d.3a implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a verified in local CI; B1.S4d.2b verified in local CI; B1.S4d.3a verified in local CI; B1.S4d.3b implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -67,3 +67,7 @@ Extend 0003 experiment catalog with typed calibration_dataset, calibration_payof
 ## B1.S4d.3a optimization
 
 optimization_blob_refs is authoritative together with immutable optimization_reports parent row. Exact original body, conditional content-addressed R2 create/readback, atomic inline clearing; verified exact replay migrates or returns idempotent success. No new solver during admission replay. Historical calibration R2 parents remain required; missing and corrupt blob statuses preserved. R2 buffered request cap 4 MiB (legacy 1 MiB); explicit host option, no changed scientific/agent budget constraints. D1 optimization adapter and semantic large/multipart proof remain pending.
+
+## B1.S4d.3b optimization catalog
+
+Existing experiment_catalog gains fixed optimization adapter and shared sequence. Atomic outbox enqueue with R2 manifest; exact verified replay backfill. Metadata retains exact source links, search bounds/budget/tolerance, engine provenance, termination and best evaluated (not global optimum). R2 contains complete candidate trajectories and search trace. Expected combined 17 records across five experiment families in the main project plus independent dataset in other project. D1 reads verify DO authority but do not independently verify all R2 bytes or completeness. Explicit reconciliation and failure controls unchanged. Next: integral reconciliation of manifests, outbox and blob inventory, before semantic multipart scale expansion.

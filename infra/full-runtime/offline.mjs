@@ -50,6 +50,7 @@ import {exerciseSensitivityR2,reopenSensitivityR2} from './test-sensitivity-r2.m
 import {exerciseExperimentCatalog,reopenExperimentCatalog} from './test-experiment-catalog.mjs';
 import {exerciseCalibrationCatalog,reopenCalibrationCatalog} from './test-calibration-catalog.mjs';
 import {exerciseOptimizationR2,reopenOptimizationR2} from './test-optimization-r2.mjs';
+import {exerciseOptimizationCatalog,reopenOptimizationCatalog} from './test-optimization-catalog.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -268,7 +269,7 @@ export class LocalProject extends ProjectRuntime {
   }
   async experimentCatalogDamage(r){
     const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString(),{family='sensitivity',record_id,mode}=await r.json();
-    if(!['sensitivity','calibration_dataset','calibration_payoff','calibration_evaluation'].includes(family))return new Response(null,{status:400});
+    if(!['sensitivity','calibration_dataset','calibration_payoff','calibration_evaluation','optimization'].includes(family))return new Response(null,{status:400});
     if(mode==='conflict')await db.prepare("UPDATE experiment_catalog SET sha256=? WHERE project_scope=? AND family=? AND record_id=?").bind('0'.repeat(64),scope,family,record_id).run();
     else if(mode==='delete')await db.prepare("DELETE FROM experiment_catalog WHERE project_scope=? AND family=? AND record_id=?").bind(scope,family,record_id).run();
     else return new Response(null,{status:400});
@@ -769,13 +770,16 @@ try{
     const calibrationR2=await exerciseCalibrationR2(request,other,savedOptimization,sensitivityR2.evaluation);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCalibrationR2(request,other,calibrationR2);
-    const calibrationIndex=await exerciseCalibrationCatalog(request,other,calibrationR2,experimentIndex,sensitivityR2.evaluation.record_id);
+    const calibrationIndex=await exerciseCalibrationCatalog(request,other,calibrationR2,experimentIndex,sensitivityR2.evaluation.record_id,savedOptimization);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2);
     const optimizationR2=await exerciseOptimizationR2(request,other,savedOptimization,dynamicOptimization.item);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenOptimizationR2(request,other,optimizationR2);
-    await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2);
+    const optimizationIndex=await exerciseOptimizationCatalog(request,other,optimizationR2,calibrationIndex);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
+    await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2,{additionalOptimization:2});
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);

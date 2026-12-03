@@ -5,6 +5,7 @@ import {replayOptimization} from './optimization-replay.mjs';
 import {RUN_ID} from './project-runs.mjs';
 import {digest} from './provider-wire.mjs';
 import {putArtifactText,readArtifactText} from './artifact-blob.mjs';
+import {enqueueOptimizationCatalog} from './experiment-catalog.mjs';
 const MAX=1024*1024,PAGE=50;
 export const OPTIMIZATION_R2_PROCESS_MAX=4*1024*1024;
 const blobStatus=e=>e?.message==='ARTIFACT_OBJECT_CORRUPT'?502:503;
@@ -74,7 +75,11 @@ export async function projectOptimization(request,storage,reportId=null,blobs=nu
  if(before){
   let original;try{original=await exactBody(before,blobs);}catch(e){return empty(blobStatus(e));}
   if(original!==body)return empty(409);
-  if(before.sha256||!blobs?.enabled)return empty(204);
+  if(before.sha256){
+   if(blobs?.enabled)storage.transactionSync(()=>enqueueOptimizationCatalog(sql,blobs.scope,value,{sha256:before.sha256,bytes:before.bytes}));
+   return empty(204);
+  }
+  if(!blobs?.enabled)return empty(204);
  }
  if(!blobs?.enabled)return storage.transactionSync(()=>{
   const old=find();if(old)return empty(old.sha256?409:old.body===body?204:409);
@@ -84,11 +89,15 @@ export async function projectOptimization(request,storage,reportId=null,blobs=nu
  let ref;try{ref=await putArtifactText(blobs.bucket,blobs.scope,body);}catch(e){return empty(blobStatus(e));}
  return storage.transactionSync(()=>{
   const old=find();
-  if(old?.sha256)return empty(old.sha256===ref.sha256&&old.bytes===ref.bytes?204:409);
+  if(old?.sha256){
+   if(old.sha256!==ref.sha256||old.bytes!==ref.bytes)return empty(409);
+   enqueueOptimizationCatalog(sql,blobs.scope,value,ref);return empty(204);
+  }
   if(old&&old.body!==body)return empty(409);
   if(old)sql.exec("UPDATE optimization_reports SET body='' WHERE optimization_id=?",reportId);
   else sql.exec('INSERT INTO optimization_reports(optimization_id,revision,model_sha256,body) VALUES (?,?,?,?)',reportId,base.revision,base.model_sha256,'');
   sql.exec('INSERT INTO optimization_blob_refs(optimization_id,sha256,bytes) VALUES (?,?,?)',reportId,ref.sha256,ref.bytes);
+  enqueueOptimizationCatalog(sql,blobs.scope,value,ref);
   return empty(old?204:201);
  });
 }

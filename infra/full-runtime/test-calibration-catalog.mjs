@@ -33,14 +33,14 @@ async function links(index){
   }
  }
 }
-export async function exerciseCalibrationCatalog(request,other,state,sensitivityIndex,earlyId){
+export async function exerciseCalibrationCatalog(request,other,state,sensitivityIndex,earlyId,earlyOptimization){
  // Early evaluation was already delivered by the sensitivity index rehearsal.
  const before=await read(request);
- assert.equal(before.items.length,4);assert.equal(before.pending,state.saved.length-1);
+ assert.equal(before.items.length,4);assert.equal(before.pending,state.saved.length);
  assert.deepEqual(before.items.slice(0,3),sensitivityIndex.items);
  assert.equal(before.items[3].record_id,earlyId);
- const delivered=await reconcile(request);assert.equal(delivered.pending,0);assert.equal(delivered.results.length,state.saved.length+3);
- const index=await read(request);assert.equal(index.items.length,state.saved.length+3);
+ const delivered=await reconcile(request);assert.equal(delivered.pending,0);assert.equal(delivered.results.length,state.saved.length+4);
+ const index=await read(request);assert.equal(index.items.length,state.saved.length+4);
  assert.deepEqual(index.items.slice(0,4),before.items);
  assert.equal(new Set(index.items.map(x=>x.seq)).size,index.items.length);
  for(const kind of Object.keys(families)){
@@ -48,6 +48,8 @@ export async function exerciseCalibrationCatalog(request,other,state,sensitivity
   assert.equal(filtered.items.length,saved.length);
   for(const m of filtered.items)await exact(request,m,saved.find(x=>x.id===m.record_id));
  }
+ const early=(await read(request,'?family=optimization')).items;
+ assert.equal(early.length,1);assert.equal(early[0].record_id,earlyOptimization.report.optimization_id);assert.equal(early[0].ref.sha256,earlyOptimization.sha256);
  await links(index);
  assert.deepEqual((await read(request,'?family=sensitivity')).items,sensitivityIndex.items);
  const shared=state.otherDataset;
@@ -70,11 +72,15 @@ export async function exerciseCalibrationCatalog(request,other,state,sensitivity
  assert.deepEqual(await read(other),otherIndex);
  return {index,otherIndex};
 }
-export async function reopenCalibrationCatalog(request,other,state,saved){
- assert.deepEqual(await read(request),state.index);assert.deepEqual(await read(other),state.otherIndex);
+export async function reopenCalibrationCatalog(request,other,state,saved,{additionalOptimization=0}={}){
+ const now=await read(request);
+ assert.deepEqual(now.items.slice(0,state.index.items.length),state.index.items);
+ assert.equal(now.items.length,state.index.items.length+additionalOptimization);
+ assert(now.items.slice(state.index.items.length).every(x=>x.family==='optimization'));
+ assert.deepEqual(await read(other),state.otherIndex);
  assert.equal((await reconcile(request)).pending,0);assert.equal((await reconcile(other)).pending,0);
  for(const x of saved.saved)await exact(request,state.index.items.find(m=>m.family===families[x.kind]&&m.record_id===x.id),x);
  await exact(other,state.otherIndex.items[0],{kind:'datasets',...saved.otherDataset});
- await links(state.index);
+ await links(now);
  console.log('BUFFALO_B1_CALIBRATION_D1_CATALOG_REOPENED '+JSON.stringify({families:Object.fromEntries(Object.entries(families).map(([k,f])=>[k,state.index.items.filter(x=>x.family===f).length])),sensitivity:state.index.items.filter(x=>x.family==='sensitivity').length,source_links_verified:true,independent_same_id_dataset:true,pending:0,conflict_rejected:true,deleted_index_rebuilt:true,commercial_calls:0}));
 }

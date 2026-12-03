@@ -39,6 +39,7 @@ import {exerciseTemplateComparison} from './test-template-comparison.mjs';
 import {exerciseVisualizationPersistence,reopenVisualizationPersistence} from './test-visualization-persistence.mjs';
 import {exerciseSingleRunVisualizations} from './test-single-run-visualization.mjs';
 import {exerciseSingleRunPersistence,reopenSingleRunPersistence} from './test-single-run-persistence.mjs';
+import {migrateVisualizationArtifacts,reopenR2Visualizations} from './test-r2-visualization-persistence.mjs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
 import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
@@ -107,6 +108,8 @@ const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
 const {build}=deps('esbuild');
 // Substitute local TCP listeners for the container port and AI binding.
 const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs';
+import {artifactPrefix,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
+import {digest} from './infra/full-runtime/provider-wire.mjs';
 export {FullApplication,default} from './infra/full-runtime/worker.mjs';
 export class LocalProject extends ProjectRuntime {
   constructor(ctx,env){
@@ -118,10 +121,25 @@ export class LocalProject extends ProjectRuntime {
   }
   fetch(r){
     const path=new URL(r.url).pathname;
+    if(path==='/fixture/artifact-probe'){
+      if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
+      return this.artifactProbe(r);
+    }
     if(path==='/fixture/infer'||path==='/fixture/infer-engine'){
       return this.infer(new Request(path==='/fixture/infer-engine'?'${ENGINE_ENDPOINT}':'${ENDPOINT}',r),r.headers.get('x-buffalo-project'));
     }
     return super.fetch(r);
+  }
+  async artifactProbe(r){
+    const scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
+    const body=JSON.stringify({samples:'z'.repeat(3*1024*1024)});
+    const ref={sha256:await digest(body),bytes:new TextEncoder().encode(body).byteLength};
+    if(r.method==='POST')await putArtifactText(bucket,scope,body);
+    if(await readArtifactText(bucket,scope,ref)!==body)throw Error('R2_PROBE_BYTES');
+    const refs=this.ctx.storage.sql.exec("SELECT v.artifact_id,length(v.body) AS inline_bytes,b.sha256,b.bytes FROM visualization_records v JOIN visualization_blob_refs b ON v.artifact_id=b.artifact_id ORDER BY v.seq").toArray();
+    const list=await bucket.list({prefix:artifactPrefix(scope)});
+    if(list.truncated)throw Error('R2_PROBE_TRUNCATED');
+    return Response.json({refs,large_bytes:ref.bytes,objects:list.objects.length});
   }
   async simulateNative(project,body){return fetch('http://127.0.0.1:8081/simulate',{method:'POST',body});}
   async applicationPort(){return {fetch(r){const u=new URL(r.url);u.host='127.0.0.1:8080';return fetch(new Request(u,r));}};}
@@ -129,12 +147,12 @@ export class LocalProject extends ProjectRuntime {
 const script=(await build({stdin:{contents:testModule,resolveDir:process.cwd()},bundle:true,write:false,
   format:'esm',target:'es2022',external:['cloudflare:workers']})).outputFiles[0].text;
 const disk=await mkdtemp(join(tmpdir(),'buffalo-full-test-'));
-const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,optimization=false,visualization=false)=>({...convertV4MiniflareOptions({cf:false,host:'127.0.0.1',port:8793,workers:[
+const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,optimization=false,visualization=false,artifactR2=false)=>({...convertV4MiniflareOptions({cf:false,host:'127.0.0.1',port:8793,workers:[
   {name:'client',modules:true,compatibilityDate:'2026-11-19',serviceBindings:{FULL:{name:'full',entrypoint:'FullApplication'}},
     script:"export default {fetch(r,e){const q=new Request(r);q.headers.set('x-buffalo-project',q.headers.get('x-fixture-project')==='other'?'other':'example');q.headers.delete('x-fixture-project');return e.FULL.fetch(q)}}"},
   {name:'full',modules:true,compatibilityDate:'2026-11-19',script,
     bindings:{RUNTIME_ENABLED:'true',APP_AUTH_KEY:'fixture',AI_PROJECT:'example',AI_MAX_CALLS:String(limit),ENGINE_INFERENCE_ENABLED:'true',
-      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...(analysisLab?{FULL_ANALYSIS_LAB:'true'}:{}),...((structuredFacts||prepared?.ledger?.comparison_arm)?{FULL_FACTS_REHEARSAL:'true',...((comparisonArm||prepared?.ledger?.comparison_arm)?{FULL_SELDON_COMPARATOR:comparisonArm||prepared.ledger.comparison_arm}:{})}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}}}
+      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...(analysisLab?{FULL_ANALYSIS_LAB:'true'}:{}),...((structuredFacts||prepared?.ledger?.comparison_arm)?{FULL_FACTS_REHEARSAL:'true',...((comparisonArm||prepared?.ledger?.comparison_arm)?{FULL_SELDON_COMPARATOR:comparisonArm||prepared.ledger.comparison_arm}:{})}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{})}
 ]}),resourcePersistencePath:disk});
 const options=fixtureOptions();
 let mf,child,exited,calls=0,engineCalls=0,scenarioOffset=0,generationOffset=null,lastEngineRequest=null,failNextEngine=false,invalidNextEngine=null;
@@ -534,6 +552,13 @@ try{
     assert.equal((await request('/project/inference/43')).status,404);
     await stop();await mf.dispose();mf=new Miniflare(singleRunOptions);await mf.ready;
     await reopenSingleRunPersistence(request,other,storedSingleRun,storedVisualization);
+    await mf.dispose();
+    const artifactOptions={...fixtureOptions(42,600000,false,false,false,false,true),resourcePersistencePath:join(disk,'model-lab')};
+    mf=new Miniflare(artifactOptions);await mf.ready;
+    const migratedArtifacts=await migrateVisualizationArtifacts(request,other,[storedVisualization.saved,storedSingleRun.saved]);
+    await mf.dispose();mf=new Miniflare(artifactOptions);await mf.ready;
+    await reopenR2Visualizations(request,other,migratedArtifacts);
+    assert.equal((await request('/project/inference/43')).status,404);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.

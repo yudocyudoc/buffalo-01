@@ -87,6 +87,9 @@ test('new narratives require the exact server-derived assessment, even if unveri
     assert.equal((await f.put(id, reordered)).status, 201);
     assert.equal((await f.put(id, reordered)).status, 204);
     assert.equal((await f.put(id, f.historical)).status, 422);
+    assert.equal((await f.put(id, {...f.narrative, assessment: {...assessment, prose: 'verified'}})).status, 422);
+    assert.equal((await f.put(id, {...f.narrative, prompt: 'A valid but different prompt.'})).status, 409);
+    assert.equal(await (await f.get(id)).text(), JSON.stringify(reordered));
     f.restart();
     assert.equal(await (await f.get(id)).text(), JSON.stringify(reordered));
   }

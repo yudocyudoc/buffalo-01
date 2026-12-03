@@ -38,7 +38,9 @@ export async function projectRunArtifact(request, storage, runId, narrativeId, b
   if (error) return empty(error);
   // An identical replay of a historical immutable artifact is still an acknowledgement.
   let prior;try{prior=await lookup(id);}catch(e){return empty(nativeStorageStatus(e));}
-  if(prior)return empty(prior.body===body?204:409);
+  if(prior?.body===body)return empty(204);
+  // A different body must still pass all source and semantic validation.
+  // Only a byte-identical replay bypasses admission, as in the legacy contract.
   if (value?.run_id !== runId || value.run_sha256 !== await digest(run.body)) return empty(409);
   if (narrativeId === undefined) {
     if (!validFeedbackSource(value.source) || !validFeedback(value.content, JSON.parse(run.body).series.time)) return empty(422);
@@ -55,7 +57,10 @@ export async function projectRunArtifact(request, storage, runId, narrativeId, b
     if (assessment.dominance.status === 'contradicted' ||
         !Object.hasOwn(value, 'assessment') || !matchesAssessment(value.assessment, assessment)) return empty(422);
   }
-  // Both parent records are immutable. Only the same-ID insert needs serialization.
+  // Preserve semantic 422 before immutable conflict 409, including legacy
+  // narratives and R2-backed feedback. Both parent records are immutable.
+  if(prior)return empty(409);
+  // Only the same-ID insert needs serialization.
   return storage.transactionSync(() => {
     const existing = rawLookup(id);
     if (existing) return empty(existing.body === body ? 204 : 409);

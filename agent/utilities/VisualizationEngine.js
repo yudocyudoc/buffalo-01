@@ -723,6 +723,7 @@ with open('${paramsPath}', 'r') as f:
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 import matplotlib.patches as mpatches
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterFlat()}
@@ -779,6 +780,7 @@ print('Visualization saved')
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 import numpy as np
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterFlat()}
@@ -802,6 +804,7 @@ ax.grid(True, alpha=0.3)
 
 cbar = plt.colorbar(scatter, ax=ax)
 cbar.set_label(params['timeLabel'], fontsize=10)
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"cbar.solids.set_rasterized(False)":''}
 
 plt.tight_layout()
 plt.savefig('${outputPath}', format='svg', bbox_inches='tight')

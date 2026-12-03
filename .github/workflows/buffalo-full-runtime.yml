@@ -121,6 +121,8 @@ jobs:
         if: always()
         with:
           name: buffalo-template-comparison-${{ github.run_id }}
-          path: ${{ runner.temp }}/visualization-comparison.json
+          path: |
+            ${{ runner.temp }}/visualization-comparison.json
+            ${{ runner.temp }}/visualization-single-run.json
           retention-days: 30
           if-no-files-found: warn

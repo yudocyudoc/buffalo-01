@@ -27,3 +27,19 @@ test('SVG evidence rejects active elements, external references, external CSS an
  }
  assert.throws(()=>validateTemplateSvg('<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>'+wrap('')),/VIZ_SVG_XML/);
 });
+
+test('single-run acquisition admits only exact ordered two-stock time and phase templates',()=>{
+ const previous=process.env.BUFFALO_TEMPLATE_COMPARISON;process.env.BUFFALO_TEMPLATE_COMPARISON='true';
+ try{
+  const id='00000000-0000-4000-8000-000000000001',session={},filePath='/session/variable_data_2.json',variables=['A','B'],data={[id]:{time:[0,1],A:[1,2],B:[2,4]}};
+  const args={type:'time_series',filePath,variables,title:'Time',usePython:true,useAICustom:false,options:{timeUnits:'days',seriesUnits:{A:'items',B:'items'},width:800,height:600}};
+  recordTemplateComparison(session,filePath,data,[id],variables,true);
+  assert.throws(()=>requireTemplateComparison(session,{...args,type:'comparison'}),/TEMPLATE_ONLY/);
+  assert.throws(()=>requireTemplateComparison(session,{...args,type:'phase_portrait',title:'Phase Portrait: A vs B',variables:['B','A']}),/TEMPLATE_ONLY/);
+  assert.throws(()=>requireTemplateComparison(session,{...args,type:'phase_portrait',title:'wrong'}),/TEMPLATE_ONLY/);
+  consumeTemplateComparison(requireTemplateComparison(session,args),data);
+  assert.throws(()=>requireTemplateComparison(session,args),/SOURCE_NOT_ACQUIRED/);
+  recordTemplateComparison(session,filePath,data,[id],variables,true);
+  consumeTemplateComparison(requireTemplateComparison(session,{...args,type:'phase_portrait',title:'Phase Portrait: B vs A'}),data);
+ }finally{if(previous===undefined)delete process.env.BUFFALO_TEMPLATE_COMPARISON;else process.env.BUFFALO_TEMPLATE_COMPARISON=previous;}
+});

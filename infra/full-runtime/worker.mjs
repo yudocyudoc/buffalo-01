@@ -9,6 +9,7 @@ import {projectSensitivity} from './project-sensitivity.mjs';
 import {projectCalibration} from './project-calibration.mjs';
 import {projectOptimization} from './project-optimization.mjs';
 import {projectVisualization} from './project-visualization.mjs';
+import {projectArtifactCatalog} from './artifact-catalog.mjs';
 import {projectNativeLtm} from './native-ltm.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
 import {projectConversations} from './project-conversations.mjs';
@@ -117,6 +118,12 @@ export class ProjectRuntime extends DurableObject {
     const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);
     if(calibration)return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null);
     if(url.pathname.startsWith('/project/calibration'))return deny();
+    if(url.pathname==='/project/artifact-catalog'||url.pathname.startsWith('/project/artifact-catalog/')){
+      const project=request.headers.get('x-buffalo-project');
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      if(!['/project/artifact-catalog','/project/artifact-catalog/reconcile'].includes(url.pathname))return deny();
+      return projectArtifactCatalog(request,this.ctx.storage,{scope:this.ctx.id.toString(),db:this.env.ARTIFACT_INDEX,enabled:this.env.FULL_ARTIFACT_R2==='true'&&this.env.FULL_ARTIFACT_CATALOG==='true'});
+    }
     if(url.pathname==='/project/visualizations'||url.pathname.startsWith('/project/visualizations/')){
       const project=request.headers.get('x-buffalo-project');
       if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();

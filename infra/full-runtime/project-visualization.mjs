@@ -6,6 +6,7 @@ import {projectConversations} from './project-conversations.mjs';
 import {validVisualizationRecord,verifyVisualizationRecord} from './visualization-record.mjs';
 import {digest} from './provider-wire.mjs';
 import {putArtifactText,readArtifactText} from './artifact-blob.mjs';
+import {enqueueVisualization} from './artifact-catalog.mjs';
 const LEGACY_MAX=512*1024,PROCESS_MAX=4*1024*1024,PAGE=50;
 const empty=status=>new Response(null,{status});
 const json=x=>Response.json(x,{headers:{'cache-control':'no-store'}});
@@ -73,7 +74,13 @@ export async function projectVisualization(request,storage,id=null,blobs=null){
  if(before){
   let oldBody;try{oldBody=await rowBody(before,blobs);}catch(e){return empty(blobStatus(e));}
   if(oldBody!==body)return empty(409);
-  if(before.sha256||!blobs?.enabled)return empty(204);
+  if(before.sha256){
+   // Explicit replay also backfills pre-catalog R2 manifests. No D1 write
+   // required for the committed object to remain available.
+   if(blobs?.enabled)storage.transactionSync(()=>enqueueVisualization(sql,blobs.scope,value,{sha256:before.sha256,bytes:before.bytes}));
+   return empty(204);
+  }
+  if(!blobs?.enabled)return empty(204);
  }else if(turnExists(value))return empty(409);
  if(!blobs?.enabled)return storage.transactionSync(()=>{
   const old=find();if(old)return empty(old.sha256?409:old.body===body?204:409);
@@ -84,12 +91,16 @@ export async function projectVisualization(request,storage,id=null,blobs=null){
  let ref;try{ref=await putArtifactText(blobs.bucket,blobs.scope,body);}catch(e){return empty(blobStatus(e));}
  return storage.transactionSync(()=>{
   const old=find();
-  if(old?.sha256)return empty(old.sha256===ref.sha256&&old.bytes===ref.bytes?204:409);
+  if(old?.sha256){
+   if(old.sha256!==ref.sha256||old.bytes!==ref.bytes)return empty(409);
+   enqueueVisualization(sql,blobs.scope,value,ref);return empty(204);
+  }
   if(old&&old.body!==body)return empty(409);
   if(!old&&turnExists(value))return empty(409);
   if(old)sql.exec("UPDATE visualization_records SET body='' WHERE artifact_id=?",id);
   else sql.exec('INSERT INTO visualization_records(artifact_id,conversation_id,turn_id,body) VALUES (?,?,?,?)',id,value.conversation_id,value.turn_id,'');
   sql.exec('INSERT INTO visualization_blob_refs(artifact_id,sha256,bytes) VALUES (?,?,?)',id,ref.sha256,ref.bytes);
+  enqueueVisualization(sql,blobs.scope,value,ref);
   return empty(old?204:201);
  });
 }

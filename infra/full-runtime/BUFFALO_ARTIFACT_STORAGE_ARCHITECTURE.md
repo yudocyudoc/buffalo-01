@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -39,3 +39,7 @@ Private DO SQLite ledger records operation ID, owning scope, exact reference, up
 ## B1.S4a native run bundle
 
 Explicit authorized POST `/project/runs/{UUID}/storage` migrates the three already admitted immutable server-native JSON bodies as one logical bundle. R2 stores exact bytes under existing project/hash keys; DO manifest commits atomically with deletion of the legacy chunks. All three bodies must be confirmed before commit. Reads of migrated records require the same R2 binding even if the write opt-in is later disabled. No client replacement or simulator rerun. This is a buffered migration of existing native results; fresh native writes, multipart family admission, D1 indexing of runs and other families remain pending. Do not remove bucket bindings while any committed references remain.
+
+## B1.S4b native direct admission
+
+With FULL_ARTIFACT_R2=true, reserve run_id + immutable model identity in DO SQLite before invoking Simlin. Prepared state contains only three exact expected blob refs after normal native validation. Upload immutable R2 bodies, verify all, then atomically commit native manifest, run and feedback rows, and admission state. A same-identity native PUT can reconcile prepared state without repeating solver; missing data stays unpublished. Reserved state without references cannot establish completion and is not retried automatically. A new run ID is a distinct experiment. No durable staging body or repair mechanism for partially uploaded content in this increment. Existing buffered JSON/native solver size limits unchanged; D1 indexing and multipart semantic integration remain subsequent work.

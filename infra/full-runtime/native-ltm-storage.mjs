@@ -41,5 +41,14 @@ export function nativeStorageStatus(e){
 export function commitNativeBlobManifest(sql,id,refs){
  if(nativeBlobManifest(sql,id))throw Error('NATIVE_MANIFEST_ALREADY_EXISTS');
  sql.exec('INSERT INTO native_ltm_blob_manifests(run_id,refs) VALUES (?,?)',id,JSON.stringify(refs));
+ table(sql);
  sql.exec('DELETE FROM native_ltm_parts WHERE run_id=?',id);
+}
+
+// One native solver invocation per R2-admission ID, even after an ambiguous
+// storage response. No body is kept in the attempt ledger.
+export function nativeAdmission(sql,id){
+ sql.exec("CREATE TABLE IF NOT EXISTS native_r2_attempts (run_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, model_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('reserved','prepared','committed')), refs TEXT)");
+ const row=sql.exec('SELECT revision,model_sha256,state,refs FROM native_r2_attempts WHERE run_id=?',id).toArray()[0];
+ return row?{...row,refs:row.refs===null?null:JSON.parse(row.refs)}:null;
 }

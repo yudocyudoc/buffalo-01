@@ -44,6 +44,7 @@ import {exerciseArtifactCatalog,reopenArtifactCatalog} from './test-artifact-cat
 import {exerciseMultipartStorage,reopenMultipartStorage} from './test-multipart-storage.mjs';
 import {exerciseMultipartLifecycle,reopenMultipartLifecycle} from './test-multipart-lifecycle.mjs';
 import {exerciseNativeRunR2,reopenNativeRunR2} from './test-native-run-r2.mjs';
+import {exerciseNativeDirectR2,reopenNativeDirectR2} from './test-native-direct-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
@@ -113,6 +114,8 @@ const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
 const {build}=deps('esbuild');
 // Substitute local TCP listeners for the container port and AI binding.
 const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs';
+import {projectNativeLtm} from './infra/full-runtime/native-ltm.mjs';
+import {nativeAdmission} from './infra/full-runtime/native-ltm-storage.mjs';
 import {artifactPrefix,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
 import {putMultipartArtifact,verifyMultipartArtifact} from './infra/full-runtime/artifact-multipart.mjs';
 import {executeMultipartOperation,readMultipartOperation,reconcileMultipartOperation} from './infra/full-runtime/artifact-multipart-lifecycle.mjs';
@@ -128,6 +131,10 @@ export class LocalProject extends ProjectRuntime {
   }
   fetch(r){
     const path=new URL(r.url).pathname;
+    if(path.startsWith('/fixture/native-admission/')){
+      if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
+      return this.nativeAdmissionFixture(r,path.slice('/fixture/native-admission/'.length));
+    }
     if(path==='/fixture/native-r2-probe'){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
       const sql=this.ctx.storage.sql;
@@ -153,6 +160,24 @@ export class LocalProject extends ProjectRuntime {
       return this.infer(new Request(path==='/fixture/infer-engine'?'${ENGINE_ENDPOINT}':'${ENDPOINT}',r),r.headers.get('x-buffalo-project'));
     }
     return super.fetch(r);
+  }
+  async nativeAdmissionFixture(r,id){
+    const storage=this.ctx.storage,key='fixture-native-solver:'+id,bucket=this.env.ARTIFACTS;
+    if(r.method==='GET')return Response.json({attempt:nativeAdmission(storage.sql,id),solver_calls:await storage.get(key)??0});
+    const mode=new URL(r.url).searchParams.get('fault');
+    if(r.method!=='PUT'||!['lost_ack','partial'].includes(mode))return new Response(null,{status:400});
+    let puts=0;
+    const wrapper={get:k=>bucket.get(k),async put(k,b,o){
+      puts++;
+      if(mode==='partial'&&puts===2)throw Error('fixture R2 interruption before second write');
+      const result=await bucket.put(k,b,o);
+      if(mode==='lost_ack'&&puts===3)throw Error('fixture R2 lost final acknowledgment');
+      return result;
+    }};
+    return projectNativeLtm(r,storage,id,async body=>{
+      await storage.put(key,(await storage.get(key)??0)+1);
+      return this.simulateNative('example',body);
+    },{enabled:true,bucket:wrapper,scope:this.ctx.id.toString()});
   }
   async multipartOperationFixture(r,path){
     const root='/fixture/multipart-operation',scope=this.ctx.id.toString(),storage=this.ctx.storage,bucket=this.env.ARTIFACTS;
@@ -670,6 +695,9 @@ try{
     const nativeR2=await exerciseNativeRunR2(request,other,labState,migratedArtifacts);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenNativeRunR2(request,other,nativeR2,migratedArtifacts);
+    const directNative=await exerciseNativeDirectR2(request,other,labState);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenNativeDirectR2(request,other,directNative,migratedArtifacts);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);
   }

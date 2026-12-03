@@ -23,16 +23,18 @@ async function readBundle(request,id){
 export async function exerciseNativeDirectR2(request,other,labState){
  const before=await (await request('/project/runs')).json(),identity=labState.revised;
  const normal=randomUUID(),lost=randomUUID(),partial=randomUUID();
- assert.equal((await request(root(normal)+'/ltm',put(identity))).status,201);
+ const initial=await request(root(normal)+'/ltm',put(identity));
+ assert.equal(initial.status,201,initial.status===201?'direct native R2 admission':(await initial.text()).slice(0,1200));
  const normalBodies=await readBundle(request,normal);
  assert.equal((await request(root(normal)+'/ltm',put(identity))).status,204);
+ assert.equal((await probe(request,normal)).total_solver_calls,1);
  assert.equal((await request('/fixture/native-admission/'+lost+'?fault=lost_ack',put(identity))).status,503);
  assert.equal((await request('/fixture/native-admission/'+partial+'?fault=partial',put(identity))).status,503);
  const attempts={};
  for(const id of [lost,partial]){
   for(const p of paths(id))assert.equal((await request(p)).status,404);
   attempts[id]=await probe(request,id);
-  assert.equal(attempts[id].attempt.state,'prepared');assert.equal(attempts[id].solver_calls,1);
+  assert.equal(attempts[id].attempt.state,'prepared');assert.equal(attempts[id].solver_calls,1);assert.equal(attempts[id].total_solver_calls,3);
   const client=JSON.parse(normalBodies[0]);client.simulator.source='client';
   assert.equal((await request(root(id),put(client))).status,409);
   assert.equal((await other(root(id)+'/ltm',put(identity))).status,404);
@@ -51,7 +53,7 @@ export async function reopenNativeDirectR2(request,other,s,visualizations){
  assert.equal((await request(root(s.lost)+'/ltm',put(s.identity))).status,201);
  const recovered=await readBundle(request,s.lost);
  assert.deepEqual(JSON.parse(recovered[0]),JSON.parse(s.normalBodies[0]));
- const committed=await probe(request,s.lost);assert.equal(committed.attempt.state,'committed');assert.equal(committed.solver_calls,1);
+ const committed=await probe(request,s.lost);assert.equal(committed.attempt.state,'committed');assert.equal(committed.solver_calls,1);assert.equal(committed.total_solver_calls,3);
  assert.equal((await request(root(s.lost)+'/ltm',put(s.identity))).status,204);
  assert.equal((await request(root(s.partial)+'/ltm',put(s.identity))).status,503);
  assert.deepEqual(await probe(request,s.partial),s.attempts[s.partial]);
@@ -62,6 +64,7 @@ export async function reopenNativeDirectR2(request,other,s,visualizations){
  assert.deepEqual(list.runs.slice(-2).map(x=>x.run_id),[s.normal,s.lost]);
  const info=await (await request('/fixture/native-r2-probe')).json();assert.equal(info.manifests,4);assert.equal(info.inline_parts,0);
  for(const item of visualizations.items)assert.deepEqual(await loadVisualization(request,item.record.artifact_id),item);
- console.log('BUFFALO_B1_NATIVE_DIRECT_R2_RECONCILED '+JSON.stringify({direct:s.normal,recovered:s.lost,unpublished:s.partial,recovered_solver_calls:1,partial_solver_calls:1,inline_parts:0,commercial_calls:0}));
+ assert.equal((await probe(request,s.normal)).total_solver_calls,3);
+ console.log('BUFFALO_B1_NATIVE_DIRECT_R2_RECONCILED '+JSON.stringify({direct:s.normal,recovered:s.lost,unpublished:s.partial,recovered_solver_calls:1,partial_solver_calls:1,total_solver_calls:3,inline_parts:0,commercial_calls:0}));
  return recovered;
 }

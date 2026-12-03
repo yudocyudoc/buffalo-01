@@ -163,7 +163,7 @@ export class LocalProject extends ProjectRuntime {
   }
   async nativeAdmissionFixture(r,id){
     const storage=this.ctx.storage,key='fixture-native-solver:'+id,bucket=this.env.ARTIFACTS;
-    if(r.method==='GET')return Response.json({attempt:nativeAdmission(storage.sql,id),solver_calls:await storage.get(key)??0});
+    if(r.method==='GET')return Response.json({attempt:nativeAdmission(storage.sql,id),solver_calls:await storage.get(key)??0,total_solver_calls:await storage.get('fixture-native-r2-total-solver')??0});
     const mode=new URL(r.url).searchParams.get('fault');
     if(r.method!=='PUT'||!['lost_ack','partial'].includes(mode))return new Response(null,{status:400});
     let puts=0;
@@ -261,7 +261,13 @@ export class LocalProject extends ProjectRuntime {
     if(list.truncated)throw Error('R2_PROBE_TRUNCATED');
     return Response.json({refs,large_bytes:ref.bytes,objects:list.objects.length});
   }
-  async simulateNative(project,body){return fetch('http://127.0.0.1:8081/simulate',{method:'POST',body});}
+  async simulateNative(project,body){
+    if(this.env.FULL_ARTIFACT_R2==='true'){
+      const key='fixture-native-r2-total-solver';
+      await this.ctx.storage.put(key,(await this.ctx.storage.get(key)??0)+1);
+    }
+    return fetch('http://127.0.0.1:8081/simulate',{method:'POST',body});
+  }
   async applicationPort(){return {fetch(r){const u=new URL(r.url);u.host='127.0.0.1:8080';return fetch(new Request(u,r));}};}
 }`;
 const script=(await build({stdin:{contents:testModule,resolveDir:process.cwd()},bundle:true,write:false,
@@ -695,8 +701,12 @@ try{
     const nativeR2=await exerciseNativeRunR2(request,other,labState,migratedArtifacts);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenNativeRunR2(request,other,nativeR2,migratedArtifacts);
+    // Earlier storage/reopen probes intentionally run with the application
+    // stopped. A new native simulation needs bootstrap's port 8081 service.
+    await start(true);await rest(base,key);
     const directNative=await exerciseNativeDirectR2(request,other,labState);
-    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    // Stop the solver before the recovery rehearsal: no replay can rely on it.
+    await stop();await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenNativeDirectR2(request,other,directNative,migratedArtifacts);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);

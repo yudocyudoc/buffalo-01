@@ -7,31 +7,7 @@ import {digest} from './provider-wire.mjs';
 import {session} from './test-session.mjs';
 import {createConversationJournal,recoverHistoricalMessages} from './conversation-client.mjs';
 
-// Compare actual line vertices from the un-simplified Matplotlib SVG against
-// the saved data. Shared affine plot transform inferred from the endpoints.
-export function verifyVertices(svg,source){
- const lines=[];
- for(const match of svg.matchAll(/<path\b[^>]*>/g)){
-  const p=match[0],d=/\bd="([^"]+)"/.exec(p)?.[1];
-  if(!d)continue;
-  const color=/#1f77b4\b/.test(p)?0:/#ff7f0e\b/.test(p)?1:-1;
-  if(color<0)continue;
-  const points=[...d.matchAll(/[ML]\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)].map(m=>[Number(m[1]),Number(m[2])]);
-  if(points.length===source.rows[0].samples)lines.push({color,points});
- }
- assert.equal(lines.length,2,'VIZ_EXPECTED_TWO_FULL_GRID_PATHS');lines.sort((a,b)=>a.color-b.color);
- assert.deepEqual(lines.map(l=>l.color),[0,1]);
- const a=source.series[source.rows[0].run_id],b=source.series[source.rows[1].run_id],v=source.variable;
- const n=a.time.length,x0=lines[0].points[0][0],y0=lines[0].points[0][1];
- const sx=(lines[0].points[n-1][0]-x0)/(a.time[n-1]-a.time[0]);
- const sy=(lines[1].points[n-1][1]-lines[0].points[n-1][1])/(b[v][n-1]-a[v][n-1]);
- assert(sx>0&&sy<0);
- for(const [k,data] of [a,b].entries())for(let i=0;i<n;i++){
-  const [x,y]=lines[k].points[i];
-  assert(Math.abs(x-(x0+sx*(data.time[i]-a.time[0])))<0.0002,'VIZ_X_VERTEX');
-  assert(Math.abs(y-(y0+sy*(data[v][i]-a[v][0])))<0.0002,'VIZ_Y_VERTEX');
- }
-}
+import {verifyVertices} from './comparison-geometry.mjs';
 export async function exerciseTemplateComparison(request,other,key,useProvider,state){
  const lab=await openModelLab(request),identity=lab.identity(),variable='Our Weapons';
  const source=await acquireComparison(request,state.runIds,variable);
@@ -96,7 +72,8 @@ export async function exerciseTemplateComparison(request,other,key,useProvider,s
  assert.deepEqual((await openModelLab(request)).identity(),identity);
  assert.deepEqual(await acquireComparison(request,state.runIds,variable),source);
  const history=await recoverHistoricalMessages(request,journal.conversationId);assert(history.some(m=>m.type==='agent_text'));
- const receipt={kind:'original_template_comparison_control_v1',provider:'controlled',source,svg_sha256:await digest(frame.data),frame,journal_id:journal.conversationId,commercial_calls:0};
+ const receipt={kind:'original_template_comparison_control_v1',provider:'controlled',source,svg_sha256:await digest(frame.data),frame,journal_id:journal.conversationId,turn_id:journal.turnId,commercial_calls:0};
  if(process.env.FULL_VISUALIZATION_REPORT)writeFileSync(process.env.FULL_VISUALIZATION_REPORT,JSON.stringify(receipt));
  console.log('BUFFALO_B1_ORIGINAL_COMPARISON_SVG_RECEIVED '+JSON.stringify({visualization_id:frame.visualizationId,svg_sha256:receipt.svg_sha256,series_sha256:source.series_sha256,runs:source.rows,verified_vertices:802,commercial_calls:0}));
+ return receipt;
 }

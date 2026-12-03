@@ -6,7 +6,8 @@ const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const uuid=x=>typeof x==='string'&&RUN_ID.test(x);
 const pos=x=>Number.isSafeInteger(x)&&x>0;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const families=['sensitivity'];
+const calibrationKinds={calibration_dataset:'datasets',calibration_payoff:'payoffs',calibration_evaluation:'evaluations'};
+const families=['sensitivity',...Object.keys(calibrationKinds)];
 const columns=['project_scope','family','record_id','seq','revision','model_sha256','sha256','bytes','metadata'];
 const selected=columns.join(',');
 const empty=status=>new Response(null,{status});
@@ -17,6 +18,7 @@ function init(sql){
 // Fixed family dispatch only. Never interpolate caller-supplied table names.
 function manifest(sql,family,id){
  if(family==='sensitivity')return sql.exec('SELECT s.revision,s.model_sha256,s.body,b.sha256,b.bytes FROM sensitivity_reports s JOIN sensitivity_blob_refs b ON s.analysis_id=b.analysis_id WHERE s.analysis_id=?',id).toArray()[0];
+ if(Object.hasOwn(calibrationKinds,family))return sql.exec('SELECT c.revision,c.model_sha256,c.body,b.sha256,b.bytes FROM calibration_records c JOIN calibration_blob_refs b ON c.kind=b.kind AND c.record_id=b.record_id WHERE c.kind=? AND c.record_id=?',calibrationKinds[family],id).toArray()[0];
  throw Error('EXPERIMENT_CATALOG_FAMILY');
 }
 function checkManifest(sql,m){
@@ -24,8 +26,26 @@ function checkManifest(sql,m){
  require(row&&row.body===''&&row.revision===m.revision&&row.model_sha256===m.model_sha256&&row.sha256===m.ref.sha256&&row.bytes===m.ref.bytes,'EXPERIMENT_CATALOG_MANIFEST_MISMATCH');
 }
 export function enqueueSensitivityCatalog(sql,scope,report,ref){
- init(sql);
  const m={project_scope:scope,family:'sensitivity',record_id:report.analysis_id,kind:report.kind,revision:report.base.revision,model_sha256:report.base.model_sha256,ref:{sha256:ref.sha256,bytes:ref.bytes},summary:{parameter:report.plan.variables[0].variableName,scenarios:report.runs.length,outputs:report.outputs,samples_per_scenario:report.runs[0].series.time.length,simulator:report.simulator}};
+ enqueue(sql,m);
+}
+export function enqueueCalibrationCatalog(sql,scope,record,ref){
+ let family,summary;
+ if(record.kind==='calibration_dataset_record_v1'){
+  family='calibration_dataset';
+  const {data,source_sha256}=record.dataset;
+  summary={source_kind:data.source.kind,source_sha256,variables:Object.keys(data.observations),samples:data.time.length,time_units:data.timeUnits};
+ }else if(record.kind==='calibration_payoff_record_v1'){
+  family='calibration_payoff';
+  summary={dataset_id:record.dataset_id,dataset_record_sha256:record.dataset_record_sha256,method:record.payoff.definition.method,elements:record.payoff.definition.elements};
+ }else if(record.kind==='calibration_evaluation_record_v1'){
+  family='calibration_evaluation';
+  summary={dataset_id:record.dataset_id,dataset_record_sha256:record.dataset_record_sha256,payoff_id:record.payoff_id,payoff_record_sha256:record.payoff_record_sha256,analysis_id:record.analysis_id,report_sha256:record.report_sha256,candidates:record.evaluation.evaluations.length,best_evaluated:record.evaluation.best_evaluated};
+ }else throw Error('EXPERIMENT_CATALOG_FAMILY');
+ enqueue(sql,{project_scope:scope,family,record_id:record.record_id,kind:record.kind,revision:record.base.revision,model_sha256:record.base.model_sha256,ref:{sha256:ref.sha256,bytes:ref.bytes},summary});
+}
+function enqueue(sql,m){
+ init(sql);
  checkManifest(sql,m);
  const body=JSON.stringify(m);
  const old=sql.exec('SELECT metadata FROM experiment_catalog_outbox WHERE family=? AND record_id=?',m.family,m.record_id).toArray()[0];

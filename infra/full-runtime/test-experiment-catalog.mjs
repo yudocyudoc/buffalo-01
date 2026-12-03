@@ -18,18 +18,22 @@ async function exact(request,index,saved){
 }
 export async function exerciseExperimentCatalog(request,other,state,schema){
  const ids=state.saved.map(x=>x.id),failed=await reconcile(request,503);
- assert.equal(failed.pending,3);assert.deepEqual(failed.results.map(x=>x.record_id),ids);
+ const early=state.evaluation.record_id;
+ assert.equal(failed.pending,4);assert.deepEqual(failed.results.map(x=>x.record_id),[...ids,early]);
  assert(failed.results.every(x=>x.error==='EXPERIMENT_CATALOG_INDEX_UNAVAILABLE'));
  for(const id of ids)await loadSensitivity(request,id);
  const install=await request('/fixture/catalog-schema',{method:'POST',body:schema});assert.equal(install.status,204,await install.text());
- assert.deepEqual(await read(request),{items:[],pending:3,next_after:null,source:'derived_index'});
- const delivered=await reconcile(request);assert.equal(delivered.pending,0);assert.equal(delivered.results.length,3);
- const index=await read(request);await exact(request,index,state.saved);
+ assert.deepEqual(await read(request),{items:[],pending:4,next_after:null,source:'derived_index'});
+ const delivered=await reconcile(request);assert.equal(delivered.pending,0);assert.equal(delivered.results.length,4);
+ const all=await read(request),index=await read(request,'?family=sensitivity');await exact(request,index,state.saved);
+ assert.equal(all.items.length,4);assert.equal(all.items[3].family,'calibration_evaluation');assert.equal(all.items[3].record_id,early);
+ const earlyBody=await (await request(state.evaluationPath)).text();
+ assert.deepEqual(JSON.parse(earlyBody),state.evaluation);assert.equal(all.items[3].ref.sha256,await digest(earlyBody));
  assert.deepEqual(await read(request,'?family=sensitivity'),index);
  assert.deepEqual((await read(request,'?record_id='+ids[0])).items,[index.items[0]]);
  const {revision,model_sha256,seq}=index.items[0];
- assert.deepEqual((await read(request,'?revision='+revision+'&model_sha256='+model_sha256)).items,index.items.filter(x=>x.revision===revision&&x.model_sha256===model_sha256));
- assert.deepEqual((await read(request,'?after='+seq)).items,index.items.slice(1));
+ assert.deepEqual((await read(request,'?revision='+revision+'&model_sha256='+model_sha256)).items,all.items.filter(x=>x.revision===revision&&x.model_sha256===model_sha256));
+ assert.deepEqual((await read(request,'?after='+seq)).items,all.items.slice(1));
  assert.deepEqual((await reconcile(request,200,'?after='+seq)).results,delivered.results.slice(1));
  assert.equal((await read(other)).items.length,0);assert.equal((await reconcile(other)).results.length,0);
  for(const q of ['?family=optimization','?record_id=bad','?revision=0','?model_sha256=bad','?after=-1','?project_scope='+index.items[0].project_scope,'?family=sensitivity&family=sensitivity'])assert.equal((await request(root+q)).status,400);
@@ -37,19 +41,19 @@ export async function exerciseExperimentCatalog(request,other,state,schema){
  const damage=mode=>request('/fixture/experiment-catalog-damage',{method:'POST',body:JSON.stringify({record_id:ids[2],mode})});
  assert.equal((await damage('conflict')).status,204);
  assert.equal((await request(root)).status,409);
- const conflict=await reconcile(request,503);assert.equal(conflict.pending,1);assert.equal(conflict.results.at(-1).error,'EXPERIMENT_CATALOG_INDEX_CONFLICT');
+ const conflict=await reconcile(request,503);assert.equal(conflict.pending,1);assert.equal(conflict.results.find(x=>x.record_id===ids[2]).error,'EXPERIMENT_CATALOG_INDEX_CONFLICT');
  await loadSensitivity(request,ids[2]);
  assert.equal((await damage('delete')).status,204);
- assert.equal((await read(request)).items.length,2);
- assert.deepEqual(await reconcile(request),delivered);assert.deepEqual(await read(request),index);
+ assert.equal((await read(request)).items.length,3);
+ assert.deepEqual(await reconcile(request),delivered);assert.deepEqual(await read(request,'?family=sensitivity'),index);
  assert.equal((await damage('delete')).status,204);assert.equal((await read(request)).pending,0);
  assert.deepEqual(await reconcile(request),delivered);
  assert.equal((await request('/project/sensitivity/'+ids[0],{method:'PUT',body:state.saved[0].body})).status,204);
- assert.deepEqual(await reconcile(request),delivered);assert.deepEqual(await read(request),index);
+ assert.deepEqual(await reconcile(request),delivered);assert.deepEqual(await read(request,'?family=sensitivity'),index);
  return index;
 }
 export async function reopenExperimentCatalog(request,other,index,state){
- assert.deepEqual(await read(request),index);assert.equal((await reconcile(request)).pending,0);
+ assert.deepEqual(await read(request,'?family=sensitivity'),index);assert.equal((await reconcile(request)).pending,0);
  await exact(request,index,state.saved);assert.equal((await read(other)).items.length,0);
  console.log('BUFFALO_B1_EXPERIMENT_D1_CATALOG_REOPENED '+JSON.stringify({families:['sensitivity'],reports:index.items.map(x=>({record_id:x.record_id,ref:x.ref,scenarios:x.summary.scenarios})),pending:0,unavailable_recovered:true,conflict_rejected:true,deleted_index_rebuilt:true,commercial_calls:0}));
 }

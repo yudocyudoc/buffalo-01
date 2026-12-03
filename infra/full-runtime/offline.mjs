@@ -48,6 +48,7 @@ import {exerciseNativeDirectR2,reopenNativeDirectR2} from './test-native-direct-
 import {exerciseNativeCatalog,reopenNativeCatalog} from './test-native-run-catalog.mjs';
 import {exerciseSensitivityR2,reopenSensitivityR2} from './test-sensitivity-r2.mjs';
 import {exerciseExperimentCatalog,reopenExperimentCatalog} from './test-experiment-catalog.mjs';
+import {exerciseCalibrationCatalog,reopenCalibrationCatalog} from './test-calibration-catalog.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -260,9 +261,10 @@ export class LocalProject extends ProjectRuntime {
     await verifyMultipartArtifact(bucket,scope,ref);return Response.json(ref);
   }
   async experimentCatalogDamage(r){
-    const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString(),{record_id,mode}=await r.json();
-    if(mode==='conflict')await db.prepare("UPDATE experiment_catalog SET sha256=? WHERE project_scope=? AND family='sensitivity' AND record_id=?").bind('0'.repeat(64),scope,record_id).run();
-    else if(mode==='delete')await db.prepare("DELETE FROM experiment_catalog WHERE project_scope=? AND family='sensitivity' AND record_id=?").bind(scope,record_id).run();
+    const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString(),{family='sensitivity',record_id,mode}=await r.json();
+    if(!['sensitivity','calibration_dataset','calibration_payoff','calibration_evaluation'].includes(family))return new Response(null,{status:400});
+    if(mode==='conflict')await db.prepare("UPDATE experiment_catalog SET sha256=? WHERE project_scope=? AND family=? AND record_id=?").bind('0'.repeat(64),scope,family,record_id).run();
+    else if(mode==='delete')await db.prepare("DELETE FROM experiment_catalog WHERE project_scope=? AND family=? AND record_id=?").bind(scope,family,record_id).run();
     else return new Response(null,{status:400});
     return new Response(null,{status:204});
   }
@@ -761,7 +763,9 @@ try{
     const calibrationR2=await exerciseCalibrationR2(request,other,savedOptimization,sensitivityR2.evaluation);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCalibrationR2(request,other,calibrationR2);
-    await reopenExperimentCatalog(request,other,experimentIndex,sensitivityR2);
+    const calibrationIndex=await exerciseCalibrationCatalog(request,other,calibrationR2,experimentIndex,sensitivityR2.evaluation.record_id);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);

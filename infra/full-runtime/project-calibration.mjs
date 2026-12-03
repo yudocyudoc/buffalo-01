@@ -5,6 +5,7 @@ import {modelRevision,readProjectBody} from './project.mjs';
 import {RUN_ID} from './project-runs.mjs';
 import {digest} from './provider-wire.mjs';
 import {putArtifactText,readArtifactText,byteLength} from './artifact-blob.mjs';
+import {enqueueCalibrationCatalog} from './experiment-catalog.mjs';
 import {projectSensitivity} from './project-sensitivity.mjs';
 import {loadCalibrationObservations,createCalibrationPayoff,evaluateCalibrationGrid} from './calibration-payoff.mjs';
 const KINDS=['datasets','payoffs','evaluations'];
@@ -115,7 +116,11 @@ export async function projectCalibration(request,storage,kind,recordId=null,blob
  if(before){
   let original;try{original=await exactBody(before,blobs);}catch(e){return empty(storageStatus(e));}
   if(original!==body)return empty(409);
-  if(before.sha256||!blobs?.enabled)return empty(204);
+  if(before.sha256){
+   if(blobs?.enabled)storage.transactionSync(()=>enqueueCalibrationCatalog(sql,blobs.scope,record,{sha256:before.sha256,bytes:before.bytes}));
+   return empty(204);
+  }
+  if(!blobs?.enabled)return empty(204);
  }
  if(!blobs?.enabled)return storage.transactionSync(()=>{
   const old=find();
@@ -126,11 +131,15 @@ export async function projectCalibration(request,storage,kind,recordId=null,blob
  let ref;try{ref=await putArtifactText(blobs.bucket,blobs.scope,body);}catch(e){return empty(storageStatus(e));}
  return storage.transactionSync(()=>{
   const old=find();
-  if(old?.sha256)return empty(old.sha256===ref.sha256&&old.bytes===ref.bytes?204:409);
+  if(old?.sha256){
+   if(old.sha256!==ref.sha256||old.bytes!==ref.bytes)return empty(409);
+   enqueueCalibrationCatalog(sql,blobs.scope,record,ref);return empty(204);
+  }
   if(old&&old.body!==body)return empty(409);
   if(old)sql.exec("UPDATE calibration_records SET body='' WHERE kind=? AND record_id=?",kind,recordId);
   else sql.exec('INSERT INTO calibration_records(kind,record_id,revision,model_sha256,body) VALUES (?,?,?,?,?)',kind,recordId,record.base.revision,record.base.model_sha256,'');
   sql.exec('INSERT INTO calibration_blob_refs(kind,record_id,sha256,bytes) VALUES (?,?,?,?)',kind,recordId,ref.sha256,ref.bytes);
+  enqueueCalibrationCatalog(sql,blobs.scope,record,ref);
   return empty(old?204:201);
  });
 }

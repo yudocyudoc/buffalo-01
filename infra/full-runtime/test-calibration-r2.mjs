@@ -26,7 +26,14 @@ export async function exerciseCalibrationR2(request,other,optimization){
    assert.equal((await request(path,put(cmd))).status,204);
    assert.equal(await bodyOf(request,kind,id,true),body);
    assert.equal((await request(path,put(cmd))).status,204);
-   assert.equal((await other(path)).status,404);assert.equal((await other(path,put(cmd))).status,404);
+   assert.equal((await other(path)).status,404);
+   // Dataset intake is a creation command, not a reference to another
+   // project's saved dataset. Another project may share a model revision.
+   // Test missing local model for dataset intake, missing local source for
+   // payoff/evaluation; test independent same-ID creation separately below.
+   const foreign=kind==='datasets'?{...cmd,revision:999}:cmd;
+   assert.equal((await other(path,put(foreign))).status,404);
+   assert.equal((await other(path)).status,404);
    assert.equal((await request(path,put({...cmd,unauthorized:true}))).status,422);
    assert.equal((await request(path,{method:'DELETE'})).status,405);
    saved.push({kind,id,body});
@@ -60,19 +67,40 @@ export async function exerciseCalibrationR2(request,other,optimization){
  assert.deepEqual(await loadOptimization(request,optimization.report.optimization_id),optimization);
  const items=Object.fromEntries(await Promise.all(kinds.map(async k=>[k,await list(request,k)])));
  for(const k of kinds)assert.deepEqual(items[k].slice(0,-1),before[k]);
+ // The model lab intentionally creates the same revision 1 in both projects.
+ // A legitimate dataset command using that local model must not be denied
+ // just because another project already owns the same UUID.
+ const shared=saved.find(x=>x.kind==='datasets'&&JSON.parse(x.body).base.revision===1);
+ assert(shared,'MISSING_SHARED_REVISION_CONTROL');
+ const localParent=await other('/project/model/revisions/1');assert.equal(localParent.status,200);
+ const original=JSON.parse(shared.body),sharedPath=root+'datasets/'+shared.id;
+ assert.equal(localParent.headers.get('x-buffalo-model-sha256'),original.base.model_sha256);
+ assert.equal((await other(sharedPath)).status,404);
+ const ownCommand={...command('datasets',original),raw:original.raw+'\n'};
+ assert.equal((await other(sharedPath,put(ownCommand))).status,201);
+ const independentBody=await bodyOf(other,'datasets',shared.id,true);
+ assert.notEqual(independentBody,shared.body);
+ const independent=JSON.parse(independentBody);
+ assert.equal(independent.record_id,shared.id);assert.equal(independent.raw,ownCommand.raw);
+ assert.equal(independent.dataset.source_sha256,await digest(ownCommand.raw));
+ assert.equal(await bodyOf(request,'datasets',shared.id,true),shared.body);
+ assert.equal((await other(sharedPath,put(ownCommand))).status,204);
+ assert.equal((await other(sharedPath,put(command('datasets',original)))).status,409);
+ const otherDataset={id:shared.id,body:independentBody};
  const probe=await (await request('/fixture/calibration-r2-probe')).json();
  assert.equal(probe.refs,saved.length);assert.equal(probe.inline_bytes,0);
- return {saved,items,probe,optimization};
+ return {saved,items,probe,optimization,otherDataset};
 }
 export async function reopenCalibrationR2(request,other,state){
  for(const k of kinds)assert.deepEqual(await list(request,k),state.items[k]);
  for(const {kind,id,body} of state.saved){
   assert.equal(await bodyOf(request,kind,id,true),body);
   assert.deepEqual(await readCalibrationRecord(request,kind,id),{record:JSON.parse(body),sha256:await digest(body)});
-  assert.equal((await other(root+kind+'/'+id)).status,404);
+  if(kind==='datasets'&&id===state.otherDataset.id)assert.equal(await bodyOf(other,kind,id,true),state.otherDataset.body);
+  else assert.equal((await other(root+kind+'/'+id)).status,404);
  }
  assert.deepEqual(await loadOptimization(request,state.optimization.report.optimization_id),state.optimization);
  assert.equal((await request('/project/optimization/'+state.optimization.report.optimization_id,put(state.optimization.report))).status,204);
  assert.deepEqual(await (await request('/fixture/calibration-r2-probe')).json(),state.probe);
- console.log('BUFFALO_B1_CALIBRATION_R2_REOPENED '+JSON.stringify({records:state.saved.map(x=>({kind:x.kind,record_id:x.id,bytes:Buffer.byteLength(x.body)})),inline_bytes:0,optimization_replay_from_r2:true,commercial_calls:0}));
+ console.log('BUFFALO_B1_CALIBRATION_R2_REOPENED '+JSON.stringify({records:state.saved.map(x=>({kind:x.kind,record_id:x.id,bytes:Buffer.byteLength(x.body)})),inline_bytes:0,optimization_replay_from_r2:true,independent_same_id_dataset:true,commercial_calls:0}));
 }

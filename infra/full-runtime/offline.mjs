@@ -145,23 +145,7 @@ export class LocalProject extends ProjectRuntime {
     }
     if(path==='/fixture/artifact-audit-fault'||path==='/fixture/artifact-audit-orphan'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
-      const scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
-      if(path==='/fixture/artifact-audit-orphan'){
-        const body=JSON.stringify({fixture:'unreferenced-audit-control-v1'});
-        const ref={sha256:await digest(body),bytes:new TextEncoder().encode(body).byteLength};
-        if(r.method==='POST')await putArtifactText(bucket,scope,body);
-        else if(r.method!=='GET')return new Response(null,{status:405});
-        if(await readArtifactText(bucket,scope,ref)!==body)throw Error('AUDIT_ORPHAN_FIXTURE');
-        return Response.json(ref);
-      }
-      if(r.method!=='POST')return new Response(null,{status:405});
-      const {mode,sha,body}=await r.json(),key=artifactKey(scope,sha);
-      if(mode==='delete')await bucket.delete(key);
-      else if(mode==='corrupt'||mode==='restore'){
-        if(typeof body!=='string'||(await digest(body)===sha)!==(mode==='restore'))return new Response(null,{status:400});
-        await bucket.put(key,body);
-      }else return new Response(null,{status:400});
-      return new Response(null,{status:204});
+      return this.artifactAuditFixture(r,path);
     }
     if(path==='/fixture/optimization-r2-probe'){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
@@ -211,6 +195,25 @@ export class LocalProject extends ProjectRuntime {
       return this.infer(new Request(path==='/fixture/infer-engine'?'${ENGINE_ENDPOINT}':'${ENDPOINT}',r),r.headers.get('x-buffalo-project'));
     }
     return super.fetch(r);
+  }
+  async artifactAuditFixture(r,path){
+    const scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
+    if(path==='/fixture/artifact-audit-orphan'){
+      const body=JSON.stringify({fixture:'unreferenced-audit-control-v1'});
+      const ref={sha256:await digest(body),bytes:new TextEncoder().encode(body).byteLength};
+      if(r.method==='POST')await putArtifactText(bucket,scope,body);
+      else if(r.method!=='GET')return new Response(null,{status:405});
+      if(await readArtifactText(bucket,scope,ref)!==body)throw Error('AUDIT_ORPHAN_FIXTURE');
+      return Response.json(ref);
+    }
+    if(r.method!=='POST')return new Response(null,{status:405});
+    const {mode,sha,body}=await r.json(),key=artifactKey(scope,sha);
+    if(mode==='delete')await bucket.delete(key);
+    else if(mode==='corrupt'||mode==='restore'){
+      if(typeof body!=='string'||(await digest(body)===sha)!==(mode==='restore'))return new Response(null,{status:400});
+      await bucket.put(key,body);
+    }else return new Response(null,{status:400});
+    return new Response(null,{status:204});
   }
   async nativeAdmissionFixture(r,id){
     const storage=this.ctx.storage,key='fixture-native-solver:'+id,bucket=this.env.ARTIFACTS;

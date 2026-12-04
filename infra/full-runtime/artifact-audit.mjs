@@ -1,7 +1,6 @@
 // Read-only, project-scoped JSON evidence audit. Not a deletion plan.
 // Bounded pages; observations may race writes, no global snapshot claim.
 import {artifactPrefix,artifactKey,readArtifactText} from './artifact-blob.mjs';
-import {RUN_ID} from './project-runs.mjs';
 const PAGE=4,MAX_VERIFY_BYTES=16*1024*1024;
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const pos=x=>Number.isSafeInteger(x)&&x>0;

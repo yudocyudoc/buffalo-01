@@ -1,0 +1,9 @@
+# G2 Full · V0/V1 archived scientific regression
+
+Inputs: original real run 46595032999, artifact 15460069558, plus original #107 families artifact 15275418147. Both ZIP SHA-256 pinned; no regeneration. Original V0 text retained with exact hashes, including nested Seldon response. V1 manually annotated exact spans (coder interpretation, not automatic or blind extraction), checked using existing computeLtmFacts/checkLtmClaim and narrow saved-grid changes. The checker deliberately does not equate qualitative strength with dominance, nor relative score with absolute activity. Counts cover selected spans only and must not be presented as overall accuracy. A's incorrect availability inference is separate from the tool identity defect; failed retrieval is not missing evidence. No runtime change, claim, provider call, rerun or altered historical result.
+
+V1 verifies the same prepared Full ledger and native run identities, and exact delivered E series. Tests bind expected verdicts and negative controls. Baseline's initial R1 strength phrasing is unverified, not silently strengthened to an exact R1 dominance claim; the R1 dominance control is independently refuted. Qualitative scope and omitted claims remain unresolved.
+
+Trajectory annotations check the initial value, final value and direction on the saved grid. A faster decline requires both stocks to fall over the same window and the larger loss to occur in the claimed run. V1 records separate verdicts for the supported B3+B6 coalition and the contradicted attribution of B6 to consumption. The archived B6 cycle connects Food and its regeneration rate.
+
+V1 includes per-surface evidence delivery and separately records the confirmed omissions in the original case A response. The session alias rehearsal and review packet are described in [G2 Full saved runs](G2_FULL_SAVED_RUNS.md). A live V2 requires a separately approved release and permit.

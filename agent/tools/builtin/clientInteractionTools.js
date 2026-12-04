@@ -1,6 +1,7 @@
 import { comparisonEnabled, comparisonManifest, comparisonHash, invalidateComparison, recordComparison, validatePairData } from './c1ParityComparison.js';
 import { strictCacheEnabled, cacheLease, cacheModelHash, explicitRun, invalidateCacheSlot, recordCache } from './c1ParityCache.js';
 import { z } from 'zod';
+import {invalidateTemplateComparison,recordTemplateComparison} from './templateComparisonScope.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import {
@@ -228,6 +229,7 @@ export function createGetVariableDataTool(sessionManager, sessionId, sendToClien
           throw new Error(`Session not found: ${sessionId}`);
         }
 
+        invalidateTemplateComparison(session);
         const strict = strictCacheEnabled();
         let runId, modelHash, manifestHash;
         const compare = comparisonEnabled();
@@ -266,6 +268,7 @@ export function createGetVariableDataTool(sessionManager, sessionId, sendToClien
         const filename = strict ? `variable_data_${requestId}.json` : `variable_data_${Date.now()}.json`;
         if (compare) validatePairData(variableData, comparisonManifest(sessionManager, sessionId, session, runIds));
         const { filePath, message } = sessionManager.writeDataToDisk(sessionId, filename, variableData);
+        recordTemplateComparison(session,filePath,variableData,runIds,variableNames,detailed);
         if (compare) recordComparison(sessionManager, sessionId, session, runIds, modelHash, manifestHash, filename, variableData);
         else if (strict) recordCache(sessionManager, sessionId, session, 'behavior', runId, modelHash, filename, variableData);
 

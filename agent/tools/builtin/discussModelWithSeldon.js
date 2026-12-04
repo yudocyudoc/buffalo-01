@@ -1,6 +1,7 @@
 import { strictCacheEnabled, demandEnabled, cacheLease, loadBoundCache, cacheModelHash } from './c1ParityCache.js';
 import { recoverBoundFeedback } from './c1ParityDemand.js';
 import { z } from 'zod';
+import { validateAnalysisRunAliases } from './fullSavedRunAliases.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { createFeedbackRequestMessage } from '../../utilities/MessageProtocol.js';
@@ -31,6 +32,7 @@ export function createDiscussModelWithSeldonTool(sessionManager, sessionId, send
           throw new Error(`Session not found: ${sessionId}`);
         }
 
+        validateAnalysisRunAliases(session, parameters?.runIds);
         const model = sessionManager.getClientModel(sessionId);
         if (!model) {
           return createErrorResponse('No model available in session');

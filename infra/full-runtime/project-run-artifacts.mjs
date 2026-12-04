@@ -1,9 +1,9 @@
 import {readProjectBody} from './project.mjs';
-import {RUN_ID, storedRun} from './project-runs.mjs';
+import {RUN_ID, loadStoredRun} from './project-runs.mjs';
 import {digest} from './provider-wire.mjs';
 import {assessRunFeedback, validFeedback, validFeedbackSource, validNarrative} from './run-narrative.mjs';
 
-import {readNativeText} from './native-ltm-storage.mjs';
+import {loadNativeText,nativeBlobManifest,nativeStorageStatus} from './native-ltm-storage.mjs';
 
 const empty = status => new Response(null, {status});
 export function initRunArtifacts(sql) {
@@ -20,31 +20,32 @@ function matchesAssessment(actual, expected) {
     keys.every(k => Object.hasOwn(actual, k) && matchesAssessment(actual[k], expected[k]));
 }
 
-export async function projectRunArtifact(request, storage, runId, narrativeId) {
+export async function projectRunArtifact(request, storage, runId, narrativeId, blobs=null) {
   if (!RUN_ID.test(runId) || (narrativeId !== undefined && !RUN_ID.test(narrativeId))) return empty(404);
   if (!['GET', 'PUT'].includes(request.method)) return empty(405);
   const sql = storage.sql;
-  const run = storedRun(sql, runId);
+  let run;try{run=await loadStoredRun(sql,runId,blobs);}catch(e){return empty(nativeStorageStatus(e));}
   if (!run) return empty(404);
   initRunArtifacts(sql);
-  const lookup = id => {
-    const row = sql.exec('SELECT body FROM run_artifacts WHERE run_id=? AND artifact_id=?',runId,id).toArray()[0];
-    return row?.body === '' ? {body:readNativeText(sql,runId,id)} : row;
-  };
+  const rawLookup=id=>sql.exec('SELECT body FROM run_artifacts WHERE run_id=? AND artifact_id=?',runId,id).toArray()[0];
+  const lookup=async id=>{const row=rawLookup(id);return row?.body===''?{body:await loadNativeText(sql,runId,id,blobs)}:row;};
   const id = narrativeId ?? 'feedback';
   if (request.method === 'GET') {
-    const row = lookup(id);
-    return row ? new Response(row.body, {headers: {'content-type': 'application/json', 'cache-control': 'no-store'}}) : empty(404);
+    let row;try{row=await lookup(id);}catch(e){return empty(nativeStorageStatus(e));}
+    return row ? new Response(row.body, {headers: {'content-type': 'application/json', 'cache-control': 'no-store',...(id==='feedback'&&nativeBlobManifest(sql,runId)?{'x-buffalo-artifact-storage':'r2'}:{})}}) : empty(404);
   }
   const {value, body, error} = await readProjectBody(request, 512 * 1024);
   if (error) return empty(error);
   // An identical replay of a historical immutable artifact is still an acknowledgement.
-  if (lookup(id)?.body === body) return empty(204);
+  let prior;try{prior=await lookup(id);}catch(e){return empty(nativeStorageStatus(e));}
+  if(prior?.body===body)return empty(204);
+  // A different body must still pass all source and semantic validation.
+  // Only a byte-identical replay bypasses admission, as in the legacy contract.
   if (value?.run_id !== runId || value.run_sha256 !== await digest(run.body)) return empty(409);
   if (narrativeId === undefined) {
     if (!validFeedbackSource(value.source) || !validFeedback(value.content, JSON.parse(run.body).series.time)) return empty(422);
   } else {
-    const feedback = lookup('feedback');
+    let feedback;try{feedback=await lookup('feedback');}catch(e){return empty(nativeStorageStatus(e));}
     if (!feedback) return empty(404);
     if (value.feedback_sha256 !== await digest(feedback.body)) return empty(409);
     const savedFeedback = JSON.parse(feedback.body);
@@ -52,13 +53,16 @@ export async function projectRunArtifact(request, storage, runId, narrativeId) {
     if (typeof value.prompt !== 'string' || !value.prompt.trim() || !validNarrative(value, content)) return empty(422);
     // New records must carry the exact server-derived assessment. Only the
     // byte-identical historical acknowledgement above can bypass this check.
-    const assessment = await assessRunFeedback(JSON.parse(run.body),savedFeedback,()=>readNativeText(sql,runId,'ltm'));
+    let assessment;try{assessment=await assessRunFeedback(JSON.parse(run.body),savedFeedback,()=>loadNativeText(sql,runId,'ltm',blobs));}catch(e){if(String(e?.message).startsWith('ARTIFACT_'))return empty(nativeStorageStatus(e));throw e;}
     if (assessment.dominance.status === 'contradicted' ||
         !Object.hasOwn(value, 'assessment') || !matchesAssessment(value.assessment, assessment)) return empty(422);
   }
-  // Both parent records are immutable. Only the same-ID insert needs serialization.
+  // Preserve semantic 422 before immutable conflict 409, including legacy
+  // narratives and R2-backed feedback. Both parent records are immutable.
+  if(prior)return empty(409);
+  // Only the same-ID insert needs serialization.
   return storage.transactionSync(() => {
-    const existing = lookup(id);
+    const existing = rawLookup(id);
     if (existing) return empty(existing.body === body ? 204 : 409);
     sql.exec('INSERT INTO run_artifacts(run_id,artifact_id,body) VALUES (?,?,?)', runId, id, body);
     return empty(201);

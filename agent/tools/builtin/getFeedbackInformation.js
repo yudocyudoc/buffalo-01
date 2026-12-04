@@ -1,5 +1,6 @@
 import { strictCacheEnabled, cacheLease, cacheModelHash, explicitRun, invalidateCacheSlot, recordCache } from './c1ParityCache.js';
 import { z } from 'zod';
+import {templateFeedbackEnabled,invalidateTemplateComparison,recordTemplateFeedback} from './templateComparisonScope.js';
 import { createFeedbackRequestMessage } from '../../utilities/MessageProtocol.js';
 import { generateRequestId, createSuccessResponse, createErrorResponse } from './toolHelpers.js';
 
@@ -22,6 +23,7 @@ export function createGetFeedbackInformationTool(sessionManager, sessionId, send
           throw new Error(`Session not found: ${sessionId}`);
         }
 
+        if(templateFeedbackEnabled())invalidateTemplateComparison(session);
         const strict = strictCacheEnabled();
         let runId, modelHash;
         if (strict) {
@@ -52,6 +54,7 @@ export function createGetFeedbackInformationTool(sessionManager, sessionId, send
 
         const cacheData = { feedbackContent: feedbackData.feedbackContent, runIds: feedbackData.runIds };
         const { filePath } = sessionManager.writeDataToDisk(sessionId, 'feedback.json', cacheData);
+        recordTemplateFeedback(session,filePath,cacheData,runIds);
         if (strict) recordCache(sessionManager, sessionId, session, 'feedback', runId, modelHash, 'feedback.json', cacheData);
 
         return createSuccessResponse({

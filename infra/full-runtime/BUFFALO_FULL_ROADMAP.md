@@ -46,3 +46,7 @@ Distinguish missing unitWarnings/errors from a checked empty list. Preserve orig
 5. Historical revisions and completed runs (#84) and conversation journal (#86) merged. Next: original three Seldon REST engines on recovered runs, including missing-feedback handling with controlled provider. WS comparison tools, durable discussion, actual loop-dominance evidence and calculation remain separate. Do not implement a generalized persistent laboratory prematurely.
 
 Per PR: define contract and controls, run relevant native/image and upstream suites; preserve post-hoc criteria and historical results. Per remote trial: exact source/project/model/expiry/budget, distinct authorization, measured receipt and independently verified cleanup, no automatic retry. Per scientific result: versioned model, scenario, simulator and evidence; distinguish fixture, remote provider output and actual calculation. This roadmap grants no merge, deployment or inference authorization.
+
+## Ampliación de alcance (2026-12-02)
+
+See [Buffalo Full capability recovery](BUFFALO_FULL_CAPABILITY_RECOVERY.md). A/E read-only is a scientific test surface, not the product capability ceiling. Preserve the original complete tool/engine inventory, and BRG as cumulative executable experimental memory. No new live admission granted.

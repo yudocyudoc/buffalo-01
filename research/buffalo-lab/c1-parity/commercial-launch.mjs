@@ -1,18 +1,19 @@
 // Operator-side activation configuration. No credential reads in validation/describe.
 import assert from 'node:assert/strict';
 import {constants,openSync,fstatSync,closeSync,readFileSync,writeFileSync,lstatSync,realpathSync} from 'node:fs';
-import {join,isAbsolute,resolve,dirname} from 'node:path';
+import {join,posix,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {lookup} from 'node:dns/promises';
 import {LIVE_ACTIVATION_ENABLED} from './live-activation.mjs';
-import {loadPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
+import {loadFullPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
+import {assertAliasLivePayload,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
 import {sha} from './semantic-live-plan.mjs';
 import {measureRuntime} from './measure-runtime.mjs';
 import {inspectHostMounts} from './commercial-host-mounts.mjs';
 import {claimIdentity,openLivePilot} from './quote-rehearsal-broker.mjs';
-import {runBrokerPilot} from './pilot-host-runner.mjs';
+import {runFullPilot} from './full-pilot-runner.mjs';
 import {DESTINATIONS,tlsOnly,verifyCleanEnvironment} from './commercial-host-preflight.mjs';
 import {session} from '../../../infra/full-runtime/test-session.mjs';
 import {startNativeBindingRelay} from './native-binding-relay.mjs';
@@ -20,7 +21,7 @@ const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hex=(v,n)=>typeof v==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(v);
 const keys=['contract','expectedHead','expectedRunId','signerSha256','expectedCanonicalSha256','expectedRuntimeSha256','accountId','repoRoot','tools','venv','input','out','appUid','appGid','appHome','appPath'];
-function absolute(x){return typeof x==='string'&&isAbsolute(x)&&resolve(x)===x;}
+function absolute(x){return typeof x==='string'&&posix.isAbsolute(x)&&posix.normalize(x)===x&&(!x.endsWith('/')||x==='/');}
 function within(x,y){return x===y||x.startsWith(y+'/');}
 export function validateCommercialConfig(c){
  assert(c&&Object.keys(c).sort().join(',')===[...keys].sort().join(','),'COMMERCIAL_CONFIG_FIELDS');
@@ -98,15 +99,17 @@ export async function prepareCommercialLaunch(dir){
  const mounts=inspectHostMounts([c.repoRoot,c.tools,c.venv,c.input,process.execPath,join(c.venv,'bin','python')]);
  const runtime=await measureRuntime(c.repoRoot,c.expectedHead,c.tools,c.venv);
  assert(sha(runtime)===c.expectedRuntimeSha256,'COMMERCIAL_RUNTIME_PIN_MISMATCH');
- const {ledger,templates,cases,families}=await loadPilotInputs(c.input);
  const proposal=json(protectedRead(dir,'proposal.json')),envelope=json(protectedRead(dir,'permit.json'));
+ assertAliasLivePayload(proposal.payload);
+ const expected=fullPilotLedgerForHash(proposal.payload.plan_sha256);
+ const {ledger,templates,cases}=await loadFullPilotInputs(c.input,{recovery:true,comparisonArm:expected.comparison_arm??null});
  assert(proposal.canonical_sha256===c.expectedCanonicalSha256&&proposal.signer_sha256===c.signerSha256,'COMMERCIAL_APPROVAL_PIN');
  const trust={expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:protectedRead(dir,'authorizer.pem')};
  const verified=verifySignedHandoff(proposal,envelope,trust);
  // Do not create a claim or read any commercial credential here.
  const destinations=await verifyActualEgress(c);
  writeFileSync(join(c.out,'commercial-preflight.json'),JSON.stringify({contract:'BUFFALO_ACTUAL_HOST_PREFLIGHT_V1',runtime,mounts,destinations,permit_digest:verified.digest,claim_key:claimIdentity(verified.payload),http_requests:0,live_provider_calls:0,claim_created:false},null,2)+'\n',{flag:'wx',mode:0o600});
- return {c,ledger,cases,families,envelope,trust,claimKey:claimIdentity(verified.payload),runtime,destinations};
+ return {c,ledger,cases,envelope,trust,claimKey:claimIdentity(verified.payload),runtime,destinations};
 }
 export async function executeCommercialPilot(dir,prepared,{request,key,bindProvider,out}){
  assert(LIVE_ACTIVATION_ENABLED,'LIVE_ACTIVATION_DISABLED');
@@ -122,9 +125,9 @@ export async function executeCommercialPilot(dir,prepared,{request,key,bindProvi
  let broker;
  try{
   broker=openLivePilot(out,prepared.ledger,prepared.envelope,{...prepared.trust,nativeSocket:relay.socket,r2Credentials});
-  return await runBrokerPilot({broker,ledger:prepared.ledger,cases:prepared.cases,families:prepared.families,request,key,bindProvider,session,out});
+  return await runFullPilot({broker,ledger:prepared.ledger,cases:prepared.cases,request,key,bindProvider,session,out,structuredFacts:!!prepared.ledger.comparison_arm,comparisonArm:prepared.ledger.comparison_arm??null});
  }finally{try{broker?.close();}finally{await relay.stop();}}
 }
 export function commercialEnvironment(c,dir){
- return {BUFFALO_COMMERCIAL_CONFIG:dir,C1_PARITY_REPORT:c.out,C1_PARITY_ACCUMULATE:'true',C1_PARITY_STRICT_CACHE:'true',C1_PARITY_COMPARISON:'true',C1_PARITY_COMPARATIVE_FEEDBACK:'true',C1_PARITY_GUARDED_INPUT:c.input,C1_PARITY_BROKER_HEAD:c.expectedHead,C1_PARITY_QUOTE_BROKER:'true',C1_PARITY_HOST_REHEARSAL:'true',FULL_TEST_TOOLS:c.tools,BUFFALO_SIMLIN_PYTHON:join(c.venv,'bin','python'),BUFFALO_ISOLATED_APP_UID:String(c.appUid),BUFFALO_ISOLATED_APP_GID:String(c.appGid),BUFFALO_ISOLATED_APP_HOME:c.appHome,BUFFALO_ISOLATED_APP_PATH:c.appPath};
+ return {BUFFALO_COMMERCIAL_CONFIG:dir,C1_PARITY_REPORT:c.out,C1_PARITY_GUARDED_INPUT:c.input,C1_PARITY_BROKER_HEAD:c.expectedHead,C1_PARITY_QUOTE_BROKER:'true',C1_PARITY_HOST_REHEARSAL:'true',FULL_TEST_TOOLS:c.tools,BUFFALO_SIMLIN_PYTHON:join(c.venv,'bin','python'),BUFFALO_ISOLATED_APP_UID:String(c.appUid),BUFFALO_ISOLATED_APP_GID:String(c.appGid),BUFFALO_ISOLATED_APP_HOME:c.appHome,BUFFALO_ISOLATED_APP_PATH:c.appPath};
 }

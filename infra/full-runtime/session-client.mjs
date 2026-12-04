@@ -21,7 +21,7 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
    check(!done&&Date.now()<deadline&&typeof event.data==='string'&&event.data.length<=262144,'INVALID_WS_FRAME');
    const m=JSON.parse(event.data);
    if(id)check(m.sessionId===id,'SESSION_MISMATCH');
-   if(strict&&stage==='disconnect'&&['tool_call_notification','tool_call_completed','agent_text','agent_complete'].includes(m.type))throw Error('POST_COMPLETE_FRAME');
+   if(strict&&stage==='disconnect'&&['tool_call_notification','tool_call_completed','agent_text','agent_complete','visualization'].includes(m.type))throw Error('POST_COMPLETE_FRAME');
    switch(m.type){
     case 'session_created':
      check(stage==='created'&&/^sess_[a-f0-9]{32}$/.test(m.sessionId),'EXPECTED_SESSION');
@@ -52,14 +52,26 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
      if(journal)await journal.modelAccepted(m.requestId,saved);
      model=m.modelData;updated++;
      send('tool_call_response',{callId:m.requestId,result:model,isError:false});break;
+    case 'tool_call_request':{
+     check(stage==='chat'&&scenario?.clientToolNames?.includes(m.toolName)&&typeof scenario.clientReply==='function','UNSUPPORTED_DYNAMIC_CLIENT_REQUEST');
+     const {result,isError}=await scenario.clientReply(m,structuredClone(model));
+     send('tool_call_response',{callId:m.callId,result,isError});break;
+    }
     case 'feedback_request':
     case 'run_model':
     case 'get_run_info':
     case 'get_variable_data':{
-     check(stage==='chat'&&typeof scenario?.clientRequest==='function','UNSUPPORTED_CLIENT_REQUEST');
-     const result=await scenario.clientRequest(m,structuredClone(model));
-     send('tool_call_response',{callId:m.requestId,result,isError:false});break;
+     check(stage==='chat'&&(typeof scenario?.clientRequest==='function'||typeof scenario?.clientReply==='function'),'UNSUPPORTED_CLIENT_REQUEST');
+     const current=structuredClone(model);
+     const {result,isError}=scenario.clientReply?await scenario.clientReply(m,current):{result:await scenario.clientRequest(m,current),isError:false};
+     send('tool_call_response',{callId:m.requestId,result,isError});break;
     }
+    case 'visualization':
+     if(scenario?.onVisualization){
+      check(stage==='chat'&&m.format==='svg'&&typeof m.visualizationId==='string'&&typeof m.data==='string','INVALID_VISUALIZATION_FRAME');
+      await scenario.onVisualization(structuredClone(m));
+     }
+     break;
     case 'tool_call_notification':
     case 'tool_call_completed':
      if(strict){check(stage==='chat','TOOL_OUTSIDE_CHAT');terminal=null;}

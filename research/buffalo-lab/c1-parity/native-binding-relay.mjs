@@ -12,7 +12,8 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {POLICY,checkWire} from './semantic-live-plan.mjs';
 import {quotedReserve} from './commercial-contract.mjs';
-import {loadPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
+import {loadFullPilotInputs,verifySignedHandoff} from './pilot-permit-handoff.mjs';
+import {assertAliasLivePayload,fullPilotLedgerForHash} from './full-pilot-plan.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
 export async function startNativeBindingRelay(dir,token,c){
@@ -37,13 +38,22 @@ export function nativeWire(body,requestHash){
  assert.equal(JSON.stringify({...wire,model}),body,'NATIVE_CANONICAL_PACKET');
  return wire;
 }
+// The same exact Full permit is checked in the relay before initializing
+// Wrangler; this function has no provider or claim side effect.
+export async function verifyNativeFullAdmission(c,proposal,envelope,publicKey,now=Date.now()){
+ assert.equal(c.accountId,ACCOUNT);
+ assertAliasLivePayload(proposal.payload);
+ const expected=fullPilotLedgerForHash(proposal.payload.plan_sha256);
+ const {templates}=await loadFullPilotInputs(c.input,{recovery:true,comparisonArm:expected.comparison_arm??null});
+ const permit=verifySignedHandoff(proposal,envelope,{expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:publicKey},now);
+ assert.equal(proposal.canonical_sha256,c.expectedCanonicalSha256);assert.equal(proposal.signer_sha256,c.signerSha256);
+ return permit;
+}
 async function main(){
  const dir=process.argv[2];assert(dir&&process.argv.length===3);
  const ds=lstatSync(dir);assert(ds.isDirectory()&&ds.uid===process.getuid()&&(ds.mode&0o077)===0,'NATIVE_PRIVATE_DIRECTORY');
  const read=n=>JSON.parse(readFileSync(join(dir,n),'utf8')),c=read('host.json'),proposal=read('proposal.json'),envelope=read('permit.json');
- assert.equal(c.accountId,ACCOUNT);const {templates}=await loadPilotInputs(c.input);
- const permit=verifySignedHandoff(proposal,envelope,{expectedHead:c.expectedHead,expectedRunId:c.expectedRunId,accountId:c.accountId,templates,trustedPublicKey:readFileSync(join(dir,'authorizer.pem'))});
- assert.equal(proposal.canonical_sha256,c.expectedCanonicalSha256);assert.equal(proposal.signer_sha256,c.signerSha256);
+ const permit=await verifyNativeFullAdmission(c,proposal,envelope,readFileSync(join(dir,'authorizer.pem')));
  const cfg=join(dir,'native-wrangler.json');
  writeFileSync(cfg,JSON.stringify({name:'buffalo-g2-native-binding',account_id:ACCOUNT,compatibility_date:'2026-11-19',ai:{binding:'AI',remote:true},workers_dev:false,preview_urls:false}),{mode:0o600,flag:'wx'});
  const req=createRequire(join(dir,'native-tools/package.json'));

@@ -55,3 +55,7 @@ See TERRA_DELTA.md. Quick 7 rules/73 named baseline cases/4 curated mutations; D
 ## Catalog v6 — cumulative budget property
 
 BRG-05 v4 adds two independent prefix-accounting controls and one curated sum-to-max mutant after Terra PARTIAL. Deep 101 named cases, 13 mutants; Quick unchanged (73/4); five metatests separate. See TERRA_DELTA.md. Original guard unchanged.
+
+## Catalog v7 — calculated evidence and scientific closure
+
+BRG-13 protects three named synthetic controls: partial scope and exact all-grid facts, real prior planner delivery (not merely an issued fact ID or WS event), and structured closure rejection of contradicted/extra claims. Deep adds a curated mutation that removes the exact planner-message check. Expected denominators: quick 8 rules/76 cases/4 mutants; deep 13 rules/104 cases/14 mutants, with five runner meta tests separate. The full archived failure replay remains a separate Full CI. This rule does not make optional commercial review mandatory or certify arbitrary prose.

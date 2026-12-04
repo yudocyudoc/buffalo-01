@@ -159,5 +159,19 @@
     "failure": "BRG-05 sum of settled charges gates every reachable prefix",
     "witness": "BRG_MUTATION_WITNESS_SUM_SPEND",
     "operator": "rejects"
+  },
+  {
+    "rule": "BRG-13",
+    "id": "accept-issued-fact-without-planner-delivery",
+    "source": "research/buffalo-lab/c1-parity/full-calculated-facts.mjs",
+    "probe": "research/buffalo-lab/brg/full-analysis-probes.test.mjs",
+    "profile": "deep",
+    "occurrences": 1,
+    "anchor": "if(!messages.some(m=>m.role==='tool'&&m.tool_call_id===e.callId&&m.content===text))return [];",
+    "replacement": "// Mutant: issued payload and event alone count as delivered.",
+    "failure": "BRG-13 calculated fact identity is not evidence of delivery",
+    "witness": "BRG_MUTATION_WITNESS_FACT_DELIVERY",
+    "operator": "strictEqual",
+    "witness_type": "assertion_message"
   }
 ]

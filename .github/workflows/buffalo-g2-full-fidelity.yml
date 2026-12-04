@@ -1,0 +1,51 @@
+name: Buffalo G2 Full archived fidelity (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/buffalo-lab/c1-parity/full-archived-fidelity*'
+      - 'research/buffalo-lab/c1-parity/full-review-evidence.mjs'
+      - 'research/buffalo-lab/c1-parity/full-alias-archived-regression.mjs'
+      - 'research/buffalo-lab/c1-parity/full-v3-archived-regression.mjs'
+      - 'agent/tools/builtin/fullSavedRunAliases.js'
+      - 'agent/AgentOrchestrator.js'
+      - 'infra/full-runtime/ltm-fidelity.mjs'
+      - '.github/workflows/buffalo-g2-full-fidelity.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archived-fidelity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Acquire exact archived evidence before isolation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fidelity-input" "$RUNNER_TEMP/fidelity-report"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15275418147/zip" > "$RUNNER_TEMP/fidelity-input/families.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15460069558/zip" > "$RUNNER_TEMP/fidelity-input/live.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15554450641/zip" > "$RUNNER_TEMP/fidelity-input/alias-live.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15559446148/zip" > "$RUNNER_TEMP/fidelity-input/v3-live.zip"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Evaluate archived spans without network, credentials or inference
+        run: |
+          set -euo pipefail
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp BUFFALO_V1_INPUT="$RUNNER_TEMP/fidelity-input" BUFFALO_V1_LIVE_ZIP="$RUNNER_TEMP/fidelity-input/live.zip" BUFFALO_ALIAS_LIVE_ZIP="$RUNNER_TEMP/fidelity-input/alias-live.zip" BUFFALO_V3_LIVE_ZIP="$RUNNER_TEMP/fidelity-input/v3-live.zip" node --import ./research/buffalo-lab/c1/offline-guard.mjs --test research/buffalo-lab/c1-parity/full-archived-fidelity.test.mjs
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/full-archived-fidelity.mjs "$RUNNER_TEMP/fidelity-input" "$RUNNER_TEMP/fidelity-input/live.zip" "$RUNNER_TEMP/fidelity-report/v0-v1.json"
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/full-alias-archived-regression.mjs "$RUNNER_TEMP/fidelity-input" "$RUNNER_TEMP/fidelity-input/alias-live.zip" "$RUNNER_TEMP/fidelity-report/alias-regression.json"
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" env -i PATH="$PATH" HOME=/tmp node --import ./research/buffalo-lab/c1/offline-guard.mjs research/buffalo-lab/c1-parity/full-v3-archived-regression.mjs "$RUNNER_TEMP/fidelity-input" "$RUNNER_TEMP/fidelity-input/v3-live.zip" "$RUNNER_TEMP/fidelity-report/v3-regression.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g2-full-archived-fidelity
+          path: ${{ runner.temp }}/fidelity-report
+          if-no-files-found: warn

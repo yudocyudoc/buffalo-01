@@ -140,3 +140,73 @@ test('comparison pilot grants only declared read-only tools and requires engine 
   else assert(!observed.includes('discuss_model_across_runs'));
  }
 });
+
+import {SAVED_RUN_SELDON_TOOLS,SAVED_RUN_FACT_TOOLS,SAVED_RUN_TOOLS,SAVED_RUN_ENGINE_TOOLS} from './gateway.mjs';
+test('Matched availability removes only Seldon tools and rejects an unavailable selection',async()=>{
+ const definitions=[...SAVED_RUN_TOOLS,...SAVED_RUN_FACT_TOOLS,...SAVED_RUN_ENGINE_TOOLS].map(tool);
+ const offered=[];
+ for(const seldonAvailable of [true,false]){
+  const response=await completion(new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'compare'}],tools:definitions})}),{run:async(_,wire)=>{
+   offered.push(wire.tools);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'s',type:'function',function:{name:'discuss_model_across_runs',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},{engineEnabled:true,fullSavedRuns:true,fullFactsEnabled:true,seldonAvailable});
+  assert.equal(response.status,seldonAvailable?200:422);
+ }
+ assert.deepEqual(offered[0],definitions);
+ assert.deepEqual(offered[1],offered[0].filter(t=>!SAVED_RUN_SELDON_TOOLS.includes(t.function.name)));
+});
+
+import {SENSITIVITY_CLIENT_TOOLS} from './sensitivity-tool-contract.mjs';
+test('sensitivity opt-in is scoped and cannot widen saved-run or comparison lanes',async()=>{
+ for(const options of [{},{sensitivityEnabled:true},{sensitivityEnabled:true,fullSavedRuns:true},{sensitivityEnabled:true,parityComparisonEnabled:true}]){
+  const names=[...SENSITIVITY_CLIENT_TOOLS,'client_unknown','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'grid'}],tools:names.map(tool)})});
+  const allowed=options.sensitivityEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?SENSITIVITY_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'grid',type:'function',function:{name:'client_run_sensitivity',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+import {CALIBRATION_CLIENT_TOOLS} from './calibration-tool-contract.mjs';
+test('calibration tools are opt-in, session-offered and excluded from prior comparison lanes',async()=>{
+ for(const [options,declare] of [[{},true],[{calibrationEnabled:true},true],[{calibrationEnabled:true},false],[{calibrationEnabled:true,fullSavedRuns:true},true],[{calibrationEnabled:true,parityComparisonEnabled:true},true]]){
+  const names=[...(declare?CALIBRATION_CLIENT_TOOLS:[]),'client_upload_calibration_data','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'calibrate'}],tools:names.map(tool)})});
+  const allowed=declare&&options.calibrationEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?CALIBRATION_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'calibrate',type:'function',function:{name:'client_evaluate_calibration_grid',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+import {OPTIMIZATION_CLIENT_TOOLS} from './optimization-tool-contract.mjs';
+test('optimization tools are separately opt-in, session-offered and excluded from comparison lanes',async()=>{
+ for(const [options,declare] of [[{},true],[{optimizationEnabled:true},true],[{optimizationEnabled:true},false],[{optimizationEnabled:true,fullSavedRuns:true},true],[{optimizationEnabled:true,parityComparisonEnabled:true},true],[{calibrationEnabled:true,sensitivityEnabled:true},true]]){
+  const names=[...(declare?OPTIMIZATION_CLIENT_TOOLS:[]),'client_apply_optimization','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'optimize'}],tools:names.map(tool)})});
+  const allowed=declare&&options.optimizationEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?OPTIMIZATION_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'optimize',type:'function',function:{name:'client_run_optimization',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+test('original template visualization opt-in does not expose CLD drawing, custom tools or comparison lanes',async()=>{
+ for(const options of [{},{visualizationEnabled:true},{visualizationEnabled:true,fullSavedRuns:true},{visualizationEnabled:true,parityComparisonEnabled:true}]){
+  const names=['create_visualization','draw_causal_loop_diagram','client_create_visualization','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'plot'}],tools:names.map(tool)})});
+  const allowed=options.visualizationEnabled&&!options.fullSavedRuns&&!options.parityComparisonEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?['create_visualization']:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'viz',type:'function',function:{name:'create_visualization',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});

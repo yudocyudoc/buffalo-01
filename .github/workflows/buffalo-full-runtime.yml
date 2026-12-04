@@ -38,6 +38,7 @@ jobs:
           test "$(docker inspect --format '{{.Config.User}}' full)" = node
           docker exec full node infra/full-runtime/test-rest.mjs
           docker exec full node infra/full-runtime/test-simulation-image.mjs
+          docker exec full node infra/full-runtime/test-sensitivity-grid.mjs > "$RUNNER_TEMP/sensitivity-grid.json"
           docker exec full node infra/full-runtime/test-smoke-receipt-fixture.mjs > "$RUNNER_TEMP/quantitative-fixture.json"
           chmod 644 "$RUNNER_TEMP/quantitative-fixture.json"
           docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
@@ -53,7 +54,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: quantitative-intervention-${{ github.run_id }}
-          path: ${{ runner.temp }}/quantitative-intervention.json
+          path: |
+            ${{ runner.temp }}/quantitative-intervention.json
+            ${{ runner.temp }}/sensitivity-grid.json
           retention-days: 30
           if-no-files-found: error
   native:
@@ -72,7 +75,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install -r third-party/PySD-simulator/requirements.txt
+      - run: python -m pip install -r third-party/PySD-simulator/requirements.txt matplotlib==3.10.0
       - name: Install isolated native LTM runtime
         run: |
           python -m venv "$RUNNER_TEMP/simlin"
@@ -95,7 +98,8 @@ jobs:
           set -euo pipefail
           export FULL_NODE="$(command -v node)" FULL_TEST_TOOLS="$RUNNER_TEMP/full-tools" FULL_PYTHON_PATH="$(dirname "$(command -v python3)")"
           export FULL_LTM_MATRIX_REPORT="$RUNNER_TEMP/ltm-matrix.json"
-          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,FULL_LTM_REPORT,FULL_LTM_IMAGE,BUFFALO_SIMLIN_PYTHON,FULL_LTM_MATRIX_REPORT unshare --net --mount --propagation private sh -ec '
+          export FULL_VISUALIZATION_REPORT="$RUNNER_TEMP/visualization-comparison.json"
+          sudo --preserve-env=FULL_NODE,FULL_TEST_TOOLS,FULL_PYTHON_PATH,FULL_LTM_REPORT,FULL_LTM_IMAGE,BUFFALO_SIMLIN_PYTHON,FULL_LTM_MATRIX_REPORT,FULL_VISUALIZATION_REPORT unshare --net --mount --propagation private sh -ec '
             ip link set lo up
             sysctl -qw net.ipv4.ip_unprivileged_port_start=0
             hosts=$(mktemp)
@@ -110,5 +114,15 @@ jobs:
         with:
           name: ltm-complete-matrix-${{ github.run_id }}
           path: ${{ runner.temp }}/ltm-matrix.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: buffalo-template-comparison-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/visualization-comparison.json
+            ${{ runner.temp }}/visualization-single-run.json
           retention-days: 30
           if-no-files-found: warn

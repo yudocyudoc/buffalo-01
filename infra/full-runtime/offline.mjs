@@ -56,6 +56,7 @@ import {exerciseCatalogAudit,reopenCatalogAudit} from './test-catalog-audit.mjs'
 import {exerciseMultipartAuditBefore,exerciseMultipartAuditAfter,reopenMultipartAudit} from './test-multipart-audit.mjs';
 import {exerciseLegacyChunksAudit,exerciseParentAudit,reopenParentAudit} from './test-parent-audit.mjs';
 import {exerciseIntegratedRecovery,recoverIntegratedStorage,reopenIntegratedRecovery} from './test-integrated-storage-recovery.mjs';
+import {exerciseLargeSensitivity,reopenLargeSensitivity} from './test-large-sensitivity.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -127,6 +128,7 @@ const {build}=deps('esbuild');
 // Substitute local TCP listeners for the container port and AI binding.
 const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs';
 import {projectNativeLtm} from './infra/full-runtime/native-ltm.mjs';
+import {projectSensitivity} from './infra/full-runtime/project-sensitivity.mjs';
 import {nativeAdmission} from './infra/full-runtime/native-ltm-storage.mjs';
 import {artifactPrefix,artifactKey,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
 import {putMultipartArtifact,verifyMultipartArtifact,multipartKey} from './infra/full-runtime/artifact-multipart.mjs';
@@ -182,6 +184,10 @@ export class LocalProject extends ProjectRuntime {
     if(path==='/fixture/multipart-artifact'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.multipartFixture(r);
+    }
+    if(path.startsWith('/fixture/sensitivity-legacy-limit/')){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='PUT')return new Response(null,{status:404});
+      return projectSensitivity(r,this.ctx.storage,path.slice('/fixture/sensitivity-legacy-limit/'.length),{enabled:false,bucket:this.env.ARTIFACTS,scope:this.ctx.id.toString()});
     }
     if(path==='/fixture/parent-audit-fault'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
@@ -916,6 +922,9 @@ try{
     await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
+    const largeSensitivity=await exerciseLargeSensitivity(request,other,grid);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenLargeSensitivity(request,other,largeSensitivity);
     assert.equal((await request('/project/inference/43')).status,404);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own

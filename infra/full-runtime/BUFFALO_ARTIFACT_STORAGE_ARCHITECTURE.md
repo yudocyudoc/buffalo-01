@@ -91,3 +91,7 @@ Read-only /project/artifact-catalog/audit-parents scans parent rows and native a
 ## B1.S5d.2 integrated recovery rehearsal
 
 Simultaneous loss of three derived D1 entries and one committed R2 body, observed across restart. Rebuild indexes through existing explicit reconciliations; body remains unavailable until exact pre-fault captured bytes are restored against owning DO reference using conditional immutable put. Wrong backup rejected, repeat restore idempotent; preserve incomplete native attempt and uncertain multipart state without additional solver calls. Compare enumerated pre/post observations after restart; not an atomic cross-service snapshot. Fixture-only backup restoration, not production backup/repair API or disaster-recovery guarantee. No automatic deletion or reconstruction of authority from D1. CI pending; larger semantic workload remains separate.
+
+## B1.S6a real scientific payload scale proof
+
+A real 16-scenario six-output Arms Race PySD grid, 401 samples plus time, 44,912 values; independent Euler recurrence checks every value. Exact serialized report must exceed 512 KiB with no padding, be denied by disabled R2 legacy admission and accepted by existing 4 MiB buffered R2 lane. Exact digest/bytes and catalog projection, scope isolation, no inline copies, restart and replay. No new cap or scientific grant. This is not semantic multipart, large-scale distributed simulation or remote deployment. CI pending.

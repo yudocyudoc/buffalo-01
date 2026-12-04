@@ -107,3 +107,5 @@ export async function projectExperimentCatalog(request,storage,{scope,db,enabled
   return json({items,pending:pending(sql),next_after:results.length>50?page.at(-1).seq:null,source:'derived_index'});
  }catch(e){return empty(String(e?.message).startsWith('EXPERIMENT_CATALOG_')?409:503);}
 }
+
+export {authoritative as experimentCatalogAuthority,matches as experimentCatalogMatches};

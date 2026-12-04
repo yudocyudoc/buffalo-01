@@ -1,7 +1,7 @@
 // Typed native-run projection in the existing private artifact catalog DB.
 // No R2 bodies in D1, no solver call, no publication of prepared attempts.
 import {RUN_ID} from './project-runs.mjs';
-import {initNativeCatalogOutbox,nativeBlobManifest} from './native-ltm-storage.mjs';
+import {initNativeCatalogOutbox} from './native-ltm-storage.mjs';
 import {emptyReconcileBody} from './artifact-catalog.mjs';
 const require=(ok,code)=>{if(!ok)throw Error(code);};
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -26,7 +26,8 @@ export function nativeCatalogMetadata(sql,scope,row){
  require(parent&&parent.body===''&&parent.seq===row.seq&&positive(parent.revision)&&hash(parent.model_sha256),'NATIVE_CATALOG_MANIFEST_MISMATCH');
  const feedback=sql.exec("SELECT body FROM run_artifacts WHERE run_id=? AND artifact_id='feedback'",row.run_id).toArray()[0];
  require(feedback&&feedback.body==='','NATIVE_CATALOG_MANIFEST_MISMATCH');
- const refs=canonicalRefs(nativeBlobManifest(sql,row.run_id));
+ const manifest=sql.exec('SELECT refs FROM native_ltm_blob_manifests WHERE run_id=?',row.run_id).toArray()[0];
+ const refs=canonicalRefs(manifest?JSON.parse(manifest.refs):null);
  return {project_scope:scope,run_id:row.run_id,seq:row.seq,kind:'native_run_bundle_v1',revision:parent.revision,model_sha256:parent.model_sha256,refs};
 }
 function values(m){
@@ -80,3 +81,5 @@ export async function projectNativeCatalog(request,storage,{scope,db,enabled}){
   return json({items,pending:pending(sql),next_after:results.length>50?page.at(-1).seq:null,source:'derived_index'});
  }catch(e){return empty(String(e?.message).startsWith('NATIVE_CATALOG_')?409:503);}
 }
+
+export {matches as nativeCatalogMatches};

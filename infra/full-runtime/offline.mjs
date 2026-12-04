@@ -52,6 +52,7 @@ import {exerciseCalibrationCatalog,reopenCalibrationCatalog} from './test-calibr
 import {exerciseOptimizationR2,reopenOptimizationR2} from './test-optimization-r2.mjs';
 import {exerciseOptimizationCatalog,reopenOptimizationCatalog} from './test-optimization-catalog.mjs';
 import {exerciseArtifactAudit,reopenArtifactAudit} from './test-artifact-audit.mjs';
+import {exerciseCatalogAudit,reopenCatalogAudit} from './test-catalog-audit.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -175,6 +176,10 @@ export class LocalProject extends ProjectRuntime {
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.multipartFixture(r);
     }
+    if(path==='/fixture/index-audit-fault'){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
+      return this.indexAuditFixture(r);
+    }
     if(path==='/fixture/experiment-catalog-damage'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
       return this.experimentCatalogDamage(r);
@@ -290,6 +295,33 @@ export class LocalProject extends ProjectRuntime {
     if(r.method!=='GET')return new Response(null,{status:405});
     const ref=await this.ctx.storage.get(key);if(!ref)return new Response(null,{status:404});
     await verifyMultipartArtifact(bucket,scope,ref);return Response.json(ref);
+  }
+  async indexAuditFixture(r){
+    const {family,record_id,mode,ghost_id}=await r.json(),sql=this.ctx.storage.sql,scope=this.ctx.id.toString(),db=this.env.ARTIFACT_INDEX;
+    if(family!=='optimization'||typeof record_id!=='string')return new Response(null,{status:400});
+    const key='fixture-index-audit:'+family+':'+record_id;
+    const row=()=>sql.exec('SELECT * FROM experiment_catalog_outbox WHERE family=? AND record_id=?',family,record_id).toArray()[0];
+    if(mode==='pending')sql.exec("UPDATE experiment_catalog_outbox SET state='pending' WHERE family=? AND record_id=?",family,record_id);
+    else if(mode==='remove_outbox'||mode==='alter_authority'){
+      const old=row();if(!old||await this.ctx.storage.get(key))return new Response(null,{status:409});
+      await this.ctx.storage.put(key,old);
+      if(mode==='remove_outbox')sql.exec('DELETE FROM experiment_catalog_outbox WHERE family=? AND record_id=?',family,record_id);
+      else{
+        const m=JSON.parse(old.metadata);m.ref.sha256='0'.repeat(64);
+        sql.exec('UPDATE experiment_catalog_outbox SET metadata=? WHERE family=? AND record_id=?',JSON.stringify(m),family,record_id);
+      }
+    }else if(mode==='restore_outbox'){
+      const old=await this.ctx.storage.get(key);if(!old)return new Response(null,{status:404});
+      this.ctx.storage.transactionSync(()=>{
+        sql.exec('DELETE FROM experiment_catalog_outbox WHERE family=? AND record_id=?',family,record_id);
+        sql.exec('INSERT INTO experiment_catalog_outbox(seq,family,record_id,metadata,state,last_error) VALUES (?,?,?,?,?,?)',old.seq,old.family,old.record_id,old.metadata,old.state,old.last_error);
+      });
+      await this.ctx.storage.delete(key);
+    }else if(mode==='ghost'){
+      if(typeof ghost_id!=='string'||ghost_id===record_id)return new Response(null,{status:400});
+      await db.prepare('INSERT INTO experiment_catalog(project_scope,family,record_id,seq,revision,model_sha256,sha256,bytes,metadata) SELECT project_scope,family,?,99999,revision,model_sha256,sha256,bytes,metadata FROM experiment_catalog WHERE project_scope=? AND family=? AND record_id=?').bind(ghost_id,scope,family,record_id).run();
+    }else return new Response(null,{status:400});
+    return new Response(null,{status:204});
   }
   async experimentCatalogDamage(r){
     const db=this.env.ARTIFACT_INDEX,scope=this.ctx.id.toString(),{family='sensitivity',record_id,mode}=await r.json();
@@ -807,6 +839,9 @@ try{
     const auditState=await exerciseArtifactAudit(request,other,directNative);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenArtifactAudit(request,other,auditState);
+    const indexAudit=await exerciseCatalogAudit(request,other);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenCatalogAudit(request,other,indexAudit);
     await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);

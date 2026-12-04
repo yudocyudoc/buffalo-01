@@ -116,3 +116,6 @@ export async function projectArtifactCatalog(request,storage,{scope,db,enabled})
   return json({items,pending:pending(sql),next_after:results.length>50?page.at(-1).seq:null,source:'derived_index'});
  }catch(e){return empty(String(e?.message).startsWith('CATALOG_')?409:503);}
 }
+
+// Shared read-only authority comparison for the cross-catalog auditor.
+export {authoritative as visualizationCatalogAuthority,matches as visualizationCatalogMatches};

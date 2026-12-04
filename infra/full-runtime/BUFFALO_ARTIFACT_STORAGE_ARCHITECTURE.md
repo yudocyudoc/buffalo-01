@@ -83,3 +83,7 @@ A read-only scoped /project/artifact-catalog/audit-index route scans manifests, 
 ## B1.S5c multipart audit
 
 Read-only /project/artifact-catalog/audit-multipart, modes ledger and inventory. Use durable operation state plus completed object head and streaming digest verification up to explicit 64 MiB audit processing budget. No upload IDs returned, no lifecycle transition or scientific publication asserted. Inventory covers only completed objects in owning multipart prefix, not in-progress R2 upload parts. No-ledger-reference is a candidate, possibly another valid authority such as legacy raw probe; never deletion authorization. Four-item pages and no global snapshot. Explicit existing lifecycle reconciliation is separate. Semantic multipart admission remains pending.
+
+## B1.S5d.1 reverse parent audit
+
+Read-only /project/artifact-catalog/audit-parents scans parent rows and native admission attempts, distinguishes legacy inline and structurally complete legacy chunks from missing refs and conflicts. No DDL or recovery writes; no independent body verification in this route. Committed native admission/outbox forbids fallback when manifest absent; missing expected native chunks fail closed. Existing explicit replay/reconcile is separate. Four-row pages, no snapshot, no inferred reconstruction from D1. CI pending.

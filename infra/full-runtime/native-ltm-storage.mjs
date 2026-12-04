@@ -31,7 +31,15 @@ export function nativeBlobManifest(sql,id){
 }
 export async function loadNativeText(sql,id,kind,blobs){
  const refs=nativeBlobManifest(sql,id);
- if(!refs)return readNativeText(sql,id,kind);
+ if(!refs){
+  const exists=name=>sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name=?",name).toArray().length===1;
+  const committed=exists('native_r2_attempts')&&sql.exec("SELECT 1 FROM native_r2_attempts WHERE run_id=? AND state='committed'",id).toArray().length;
+  const indexed=exists('native_catalog_outbox')&&sql.exec('SELECT 1 FROM native_catalog_outbox WHERE run_id=?',id).toArray().length;
+  if(committed||indexed)throw Error('ARTIFACT_REF_MISSING');
+  const body=readNativeText(sql,id,kind);
+  if(body===undefined&&['run','ltm','feedback'].includes(kind)&&exists('simulation_runs')&&sql.exec("SELECT 1 FROM simulation_runs WHERE run_id=? AND body=''",id).toArray().length)throw Error('ARTIFACT_REF_MISSING');
+  return body;
+ }
  if(!Object.hasOwn(refs,kind))throw Error('ARTIFACT_REF_MISSING');
  return readArtifactText(blobs?.bucket,blobs?.scope,refs[kind]);
 }

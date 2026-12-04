@@ -54,6 +54,7 @@ import {exerciseOptimizationCatalog,reopenOptimizationCatalog} from './test-opti
 import {exerciseArtifactAudit,reopenArtifactAudit} from './test-artifact-audit.mjs';
 import {exerciseCatalogAudit,reopenCatalogAudit} from './test-catalog-audit.mjs';
 import {exerciseMultipartAuditBefore,exerciseMultipartAuditAfter,reopenMultipartAudit} from './test-multipart-audit.mjs';
+import {exerciseParentAudit,reopenParentAudit} from './test-parent-audit.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -180,6 +181,10 @@ export class LocalProject extends ProjectRuntime {
     if(path==='/fixture/multipart-artifact'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.multipartFixture(r);
+    }
+    if(path==='/fixture/parent-audit-fault'){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
+      return this.parentAuditFixture(r);
     }
     if(path==='/fixture/index-audit-fault'){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
@@ -314,6 +319,33 @@ export class LocalProject extends ProjectRuntime {
     if(r.method!=='GET')return new Response(null,{status:405});
     const ref=await this.ctx.storage.get(key);if(!ref)return new Response(null,{status:404});
     await verifyMultipartArtifact(bucket,scope,ref);return Response.json(ref);
+  }
+  async parentAuditFixture(r){
+    const {mode,id,action}=await r.json(),storage=this.ctx.storage,sql=storage.sql;
+    if(!['native','optimization'].includes(mode)||typeof id!=='string')return new Response(null,{status:400});
+    const table=mode==='native'?'native_ltm_blob_manifests':'optimization_blob_refs',column=mode==='native'?'run_id':'optimization_id',key='fixture-parent-audit:'+mode+':'+id;
+    if(action==='remove_ref'){
+      const old=sql.exec('SELECT * FROM '+table+' WHERE '+column+'=?',id).toArray()[0];
+      if(!old||await storage.get(key))return new Response(null,{status:409});
+      await storage.put(key,old);
+      sql.exec('DELETE FROM '+table+' WHERE '+column+'=?',id);
+    }else if(action==='restore_ref'){
+      const old=await storage.get(key);if(!old)return new Response(null,{status:404});
+      if(mode==='native')sql.exec('INSERT INTO native_ltm_blob_manifests(run_id,refs) VALUES (?,?)',old.run_id,old.refs);
+      else sql.exec('INSERT INTO optimization_blob_refs(optimization_id,sha256,bytes) VALUES (?,?,?)',old.optimization_id,old.sha256,old.bytes);
+      await storage.delete(key);
+    }else if(mode==='native'&&action==='alter_attempt'){
+      const old=sql.exec('SELECT refs FROM native_r2_attempts WHERE run_id=?',id).toArray()[0];
+      if(!old||await storage.get(key))return new Response(null,{status:409});
+      await storage.put(key,old);
+      const refs=JSON.parse(old.refs);refs.ltm.sha256='0'.repeat(64);
+      sql.exec('UPDATE native_r2_attempts SET refs=? WHERE run_id=?',JSON.stringify(refs),id);
+    }else if(mode==='native'&&action==='restore_attempt'){
+      const old=await storage.get(key);if(!old)return new Response(null,{status:404});
+      sql.exec('UPDATE native_r2_attempts SET refs=? WHERE run_id=?',old.refs,id);
+      await storage.delete(key);
+    }else return new Response(null,{status:400});
+    return new Response(null,{status:204});
   }
   async indexAuditFixture(r){
     const {family,record_id,mode,ghost_id}=await r.json(),sql=this.ctx.storage.sql,scope=this.ctx.id.toString(),db=this.env.ARTIFACT_INDEX;
@@ -863,6 +895,9 @@ try{
     const indexAudit=await exerciseCatalogAudit(request,other);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCatalogAudit(request,other,indexAudit);
+    const parentAudit=await exerciseParentAudit(request,other,directNative);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenParentAudit(request,other,parentAudit);
     await reopenMultipartAudit(request,other,multipartAudit);
     await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);

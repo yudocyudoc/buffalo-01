@@ -14,6 +14,7 @@ import {projectNativeCatalog} from './native-run-catalog.mjs';
 import {projectExperimentCatalog} from './experiment-catalog.mjs';
 import {projectArtifactAudit} from './artifact-audit.mjs';
 import {projectCatalogAudit} from './catalog-audit.mjs';
+import {projectMultipartAudit} from './multipart-audit.mjs';
 import {projectNativeLtm} from './native-ltm.mjs';
 import {migrateNativeRun} from './native-run-migration.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
@@ -139,6 +140,7 @@ export class ProjectRuntime extends DurableObject {
       if(['/project/artifact-catalog/experiments','/project/artifact-catalog/experiments/reconcile'].includes(url.pathname))return projectExperimentCatalog(request,this.ctx.storage,index);
       if(url.pathname==='/project/artifact-catalog/audit')return projectArtifactAudit(request,this.ctx.storage,{...blobs,enabled:index.enabled});
       if(url.pathname==='/project/artifact-catalog/audit-index')return projectCatalogAudit(request,this.ctx.storage,index);
+      if(url.pathname==='/project/artifact-catalog/audit-multipart')return projectMultipartAudit(request,this.ctx.storage,{...blobs,enabled:index.enabled});
       if(!['/project/artifact-catalog','/project/artifact-catalog/reconcile'].includes(url.pathname))return deny();
       return projectArtifactCatalog(request,this.ctx.storage,index);
     }

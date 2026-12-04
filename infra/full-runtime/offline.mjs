@@ -53,6 +53,7 @@ import {exerciseOptimizationR2,reopenOptimizationR2} from './test-optimization-r
 import {exerciseOptimizationCatalog,reopenOptimizationCatalog} from './test-optimization-catalog.mjs';
 import {exerciseArtifactAudit,reopenArtifactAudit} from './test-artifact-audit.mjs';
 import {exerciseCatalogAudit,reopenCatalogAudit} from './test-catalog-audit.mjs';
+import {exerciseMultipartAuditBefore,exerciseMultipartAuditAfter,reopenMultipartAudit} from './test-multipart-audit.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -126,7 +127,7 @@ const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs'
 import {projectNativeLtm} from './infra/full-runtime/native-ltm.mjs';
 import {nativeAdmission} from './infra/full-runtime/native-ltm-storage.mjs';
 import {artifactPrefix,artifactKey,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
-import {putMultipartArtifact,verifyMultipartArtifact} from './infra/full-runtime/artifact-multipart.mjs';
+import {putMultipartArtifact,verifyMultipartArtifact,multipartKey} from './infra/full-runtime/artifact-multipart.mjs';
 import {executeMultipartOperation,readMultipartOperation,reconcileMultipartOperation} from './infra/full-runtime/artifact-multipart-lifecycle.mjs';
 import {digest} from './infra/full-runtime/provider-wire.mjs';
 export {FullApplication,default} from './infra/full-runtime/worker.mjs';
@@ -167,6 +168,10 @@ export class LocalProject extends ProjectRuntime {
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
       const sql=this.ctx.storage.sql;
       return Response.json({manifests:sql.exec('SELECT COUNT(*) AS n FROM native_ltm_blob_manifests').toArray()[0].n,inline_parts:sql.exec('SELECT COUNT(*) AS n FROM native_ltm_parts').toArray()[0].n});
+    }
+    if(path==='/fixture/multipart-audit-fault'){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='POST')return new Response(null,{status:404});
+      return this.multipartAuditFault(r);
     }
     if(path==='/fixture/multipart-operation'||path.startsWith('/fixture/multipart-operation/')){
       if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
@@ -237,6 +242,20 @@ export class LocalProject extends ProjectRuntime {
       await storage.put(key,(await storage.get(key)??0)+1);
       return this.simulateNative('example',body);
     },{enabled:true,bucket:wrapper,scope:this.ctx.id.toString()});
+  }
+  async multipartAuditFault(r){
+    const {operation_id,mode}=await r.json(),scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
+    const operation=readMultipartOperation(this.ctx.storage,scope,operation_id);
+    if(!operation||operation.state!=='verified'||operation.ref.bytes!==5*1024*1024+37)return new Response(null,{status:400});
+    const key=multipartKey(scope,operation.ref);
+    if(mode==='delete')await bucket.delete(key);
+    else if(mode==='corrupt'||mode==='restore'){
+      const body=new Uint8Array(operation.ref.bytes);for(let i=0;i<body.length;i++)body[i]=i%251;
+      if(mode==='corrupt')body[0]^=1;
+      await bucket.put(key,body);
+      if(mode==='restore')await verifyMultipartArtifact(bucket,scope,operation.ref);
+    }else return new Response(null,{status:400});
+    return new Response(null,{status:204});
   }
   async multipartOperationFixture(r,path){
     const root='/fixture/multipart-operation',scope=this.ctx.id.toString(),storage=this.ctx.storage,bucket=this.env.ARTIFACTS;
@@ -802,7 +821,9 @@ try{
     await reopenMultipartStorage(request,other,multipartRef);
     const uploadOperations=await exerciseMultipartLifecycle(request,other);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    const multipartBefore=await exerciseMultipartAuditBefore(request,other,uploadOperations,multipartRef);
     await reopenMultipartLifecycle(request,other,uploadOperations);
+    const multipartAudit=await exerciseMultipartAuditAfter(request,other,uploadOperations,multipartRef,multipartBefore);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     const nativeR2=await exerciseNativeRunR2(request,other,labState,migratedArtifacts);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
@@ -842,6 +863,7 @@ try{
     const indexAudit=await exerciseCatalogAudit(request,other);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCatalogAudit(request,other,indexAudit);
+    await reopenMultipartAudit(request,other,multipartAudit);
     await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);

@@ -79,3 +79,7 @@ Read-only scoped audit route, four-record pages, actual digest verification of e
 ## B1.S5b cross-catalog metadata audit
 
 A read-only scoped /project/artifact-catalog/audit-index route scans manifests, outboxes and D1 rows independently (four records per page), reuses exact existing catalog authority checks, and classifies missing enqueue, pending, lost delivered index, inconsistent authority, index conflict and index without outbox. No repair or schema creation in audit. Separate R2 digest audit remains necessary; summary values are not independently re-derived from R2 by this route. No global snapshot; a concurrent admission can change a later observation. Missing parent-to-ref reverse scan and multipart coverage remain future work. D1 existing reconciliation remains explicit, never overwrites conflicts.
+
+## B1.S5c multipart audit
+
+Read-only /project/artifact-catalog/audit-multipart, modes ledger and inventory. Use durable operation state plus completed object head and streaming digest verification up to explicit 64 MiB audit processing budget. No upload IDs returned, no lifecycle transition or scientific publication asserted. Inventory covers only completed objects in owning multipart prefix, not in-progress R2 upload parts. No-ledger-reference is a candidate, possibly another valid authority such as legacy raw probe; never deletion authorization. Four-item pages and no global snapshot. Explicit existing lifecycle reconciliation is separate. Semantic multipart admission remains pending.

@@ -57,6 +57,7 @@ import {exerciseMultipartAuditBefore,exerciseMultipartAuditAfter,reopenMultipart
 import {exerciseLegacyChunksAudit,exerciseParentAudit,reopenParentAudit} from './test-parent-audit.mjs';
 import {exerciseIntegratedRecovery,recoverIntegratedStorage,reopenIntegratedRecovery} from './test-integrated-storage-recovery.mjs';
 import {exerciseLargeSensitivity,reopenLargeSensitivity} from './test-large-sensitivity.mjs';
+import {exerciseFeedbackDominance} from './test-feedback-dominance.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -457,11 +458,11 @@ const key=randomUUID(),base='http://127.0.0.1:8793';
 const model={variables:[{name:'Demand',type:'variable',equation:'3'}],relationships:[]};
 const doc=(options={})=>mf.dispatchFetch('http://localhost/project/model',{...options,
   headers:{'x-buffalo-project':'example',...options.headers}});
-function start(edit,visualization=false){
+function start(edit,visualization=false,feedbackVisualization=false){
   const env={
       PATH:process.env.PATH,HOME:process.env.HOME,PORT:'8080',WEBSOCKET_PORT:'8080',AUTHENTICATION_KEY:key,BUFFALO_NATIVE_LTM:'true',
       BUFFALO_SIMLIN_PYTHON:process.env.BUFFALO_SIMLIN_PYTHON,
-      ...(visualization?{BUFFALO_TEMPLATE_COMPARISON:'true'}:{}),
+      ...(visualization?{BUFFALO_TEMPLATE_COMPARISON:'true',...(feedbackVisualization?{BUFFALO_TEMPLATE_FEEDBACK:'true'}:{})}:{}),
       ...(parityStrict?{C1_PARITY_STRICT_CACHE:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true',...(parityPairFeedback?{C1_PARITY_COMPARATIVE_FEEDBACK:'true'}:{})}:{}),...(parityDemand?{C1_PARITY_FEEDBACK_DEMAND:'true'}:{})}:{}),
       ALLOW_UNSANDBOXED_FALLBACK:'false',...(edit?{BUFFALO_PRIVATE_MERLIN_MODEL:GEMMA,BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{})};
   if(isolatedHost)return startIsolatedApp({...env,PATH:process.env.BUFFALO_ISOLATED_APP_PATH},parityOnly).then(r=>{child=r.child;exited=r.exited;});
@@ -926,6 +927,14 @@ try{
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenLargeSensitivity(request,other,largeSensitivity);
     assert.equal((await request('/project/inference/43')).status,404);
+    // New controlled chart lane, after all existing fixed-cardinality storage controls.
+    await mf.dispose();
+    const feedbackVizOptions={...fixtureOptions(48,600000,false,false,false,true,true,true),resourcePersistencePath:join(disk,'model-lab')};
+    mf=new Miniflare(feedbackVizOptions);await mf.ready;
+    await start(true,true,true);await rest(base,key);
+    await exerciseFeedbackDominance(request,other,key,provider=>{engineFixture=provider;},labState);
+    assert.equal((await request('/project/inference/48')).status,200);
+    assert.equal((await request('/project/inference/49')).status,404);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.

@@ -840,6 +840,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
+${process.env.BUFFALO_TEMPLATE_FEEDBACK==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterFlat()}
 fig, ax = plt.subplots(figsize=tuple(params['figsize']))

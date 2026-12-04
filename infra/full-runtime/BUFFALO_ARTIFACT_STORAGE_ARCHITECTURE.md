@@ -1,6 +1,6 @@
 # Buffalo: artifact storage architecture (B1.S)
 
-Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a verified in local CI; B1.S4d.2b verified in local CI; B1.S4d.3a verified in local CI; B1.S4d.3b implementation pending CI. No live resource created, deployed or migrated.
+Status: B1.S1/S2/S3a/S3b verified in local CI; B1.S4a verified in local CI; B1.S4b verified in local CI; B1.S4c verified in local CI; B1.S4d.1a verified in local CI; B1.S4d.1b verified in local CI; B1.S4d.2a verified in local CI; B1.S4d.2b verified in local CI; B1.S4d.3a verified in local CI; B1.S4d.3b verified in local CI; B1.S5a implementation pending CI. No live resource created, deployed or migrated.
 
 ## Responsibility split
 
@@ -71,3 +71,7 @@ optimization_blob_refs is authoritative together with immutable optimization_rep
 ## B1.S4d.3b optimization catalog
 
 Existing experiment_catalog gains fixed optimization adapter and shared sequence. Atomic outbox enqueue with R2 manifest; exact verified replay backfill. Metadata retains exact source links, search bounds/budget/tolerance, engine provenance, termination and best evaluated (not global optimum). R2 contains complete candidate trajectories and search trace. Expected combined 17 records across five experiment families in the main project plus independent dataset in other project. D1 reads verify DO authority but do not independently verify all R2 bytes or completeness. Explicit reconciliation and failure controls unchanged. Next: integral reconciliation of manifests, outbox and blob inventory, before semantic multipart scale expansion.
+
+## B1.S5a JSON audit
+
+Read-only scoped audit route, four-record pages, actual digest verification of each committed or prepared JSON ref up to 16 MiB per object, inventory of the project sha256 prefix. Reference counts include shared native digests and noncommitted attempt refs. Unreferenced_candidate is never a deletion authorization; no snapshot or completeness claim. Audit has no repair or GC, does not scan raw multipart keys, reverse parent gaps or D1 outboxes yet. SQL reverse lookups may scan existing manifest tables; paging bounds result count not total SQLite work. Subsequent increments must address scale and index/ledger consistency. No new schema or remote activation.

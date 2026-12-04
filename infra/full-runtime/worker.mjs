@@ -12,6 +12,7 @@ import {projectVisualization} from './project-visualization.mjs';
 import {projectArtifactCatalog} from './artifact-catalog.mjs';
 import {projectNativeCatalog} from './native-run-catalog.mjs';
 import {projectExperimentCatalog} from './experiment-catalog.mjs';
+import {projectArtifactAudit} from './artifact-audit.mjs';
 import {projectNativeLtm} from './native-ltm.mjs';
 import {migrateNativeRun} from './native-run-migration.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
@@ -135,6 +136,7 @@ export class ProjectRuntime extends DurableObject {
       const index={scope:this.ctx.id.toString(),db:this.env.ARTIFACT_INDEX,enabled:this.env.FULL_ARTIFACT_R2==='true'&&this.env.FULL_ARTIFACT_CATALOG==='true'};
       if(['/project/artifact-catalog/native-runs','/project/artifact-catalog/native-runs/reconcile'].includes(url.pathname))return projectNativeCatalog(request,this.ctx.storage,index);
       if(['/project/artifact-catalog/experiments','/project/artifact-catalog/experiments/reconcile'].includes(url.pathname))return projectExperimentCatalog(request,this.ctx.storage,index);
+      if(url.pathname==='/project/artifact-catalog/audit')return projectArtifactAudit(request,this.ctx.storage,{...blobs,enabled:index.enabled});
       if(!['/project/artifact-catalog','/project/artifact-catalog/reconcile'].includes(url.pathname))return deny();
       return projectArtifactCatalog(request,this.ctx.storage,index);
     }

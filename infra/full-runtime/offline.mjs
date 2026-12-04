@@ -51,6 +51,7 @@ import {exerciseExperimentCatalog,reopenExperimentCatalog} from './test-experime
 import {exerciseCalibrationCatalog,reopenCalibrationCatalog} from './test-calibration-catalog.mjs';
 import {exerciseOptimizationR2,reopenOptimizationR2} from './test-optimization-r2.mjs';
 import {exerciseOptimizationCatalog,reopenOptimizationCatalog} from './test-optimization-catalog.mjs';
+import {exerciseArtifactAudit,reopenArtifactAudit} from './test-artifact-audit.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -123,7 +124,7 @@ const {build}=deps('esbuild');
 const testModule=`import {ProjectRuntime} from './infra/full-runtime/worker.mjs';
 import {projectNativeLtm} from './infra/full-runtime/native-ltm.mjs';
 import {nativeAdmission} from './infra/full-runtime/native-ltm-storage.mjs';
-import {artifactPrefix,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
+import {artifactPrefix,artifactKey,putArtifactText,readArtifactText} from './infra/full-runtime/artifact-blob.mjs';
 import {putMultipartArtifact,verifyMultipartArtifact} from './infra/full-runtime/artifact-multipart.mjs';
 import {executeMultipartOperation,readMultipartOperation,reconcileMultipartOperation} from './infra/full-runtime/artifact-multipart-lifecycle.mjs';
 import {digest} from './infra/full-runtime/provider-wire.mjs';
@@ -141,6 +142,26 @@ export class LocalProject extends ProjectRuntime {
     if(path.startsWith('/fixture/native-admission/')){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
       return this.nativeAdmissionFixture(r,path.slice('/fixture/native-admission/'.length));
+    }
+    if(path==='/fixture/artifact-audit-fault'||path==='/fixture/artifact-audit-orphan'){
+      if(this.env.FULL_ARTIFACT_CATALOG!=='true'||r.headers.get('x-buffalo-project')!=='example')return new Response(null,{status:404});
+      const scope=this.ctx.id.toString(),bucket=this.env.ARTIFACTS;
+      if(path==='/fixture/artifact-audit-orphan'){
+        const body=JSON.stringify({fixture:'unreferenced-audit-control-v1'});
+        const ref={sha256:await digest(body),bytes:new TextEncoder().encode(body).byteLength};
+        if(r.method==='POST')await putArtifactText(bucket,scope,body);
+        else if(r.method!=='GET')return new Response(null,{status:405});
+        if(await readArtifactText(bucket,scope,ref)!==body)throw Error('AUDIT_ORPHAN_FIXTURE');
+        return Response.json(ref);
+      }
+      if(r.method!=='POST')return new Response(null,{status:405});
+      const {mode,sha,body}=await r.json(),key=artifactKey(scope,sha);
+      if(mode==='delete')await bucket.delete(key);
+      else if(mode==='corrupt'||mode==='restore'){
+        if(typeof body!=='string'||(await digest(body)===sha)!==(mode==='restore'))return new Response(null,{status:400});
+        await bucket.put(key,body);
+      }else return new Response(null,{status:400});
+      return new Response(null,{status:204});
     }
     if(path==='/fixture/optimization-r2-probe'){
       if(this.env.FULL_ARTIFACT_R2!=='true'||r.headers.get('x-buffalo-project')!=='example'||r.method!=='GET')return new Response(null,{status:404});
@@ -780,6 +801,10 @@ try{
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenCalibrationCatalog(request,other,calibrationIndex,calibrationR2,{additionalOptimization:2});
+    const auditState=await exerciseArtifactAudit(request,other,directNative);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenArtifactAudit(request,other,auditState);
+    await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
     assert.equal((await request('/project/inference/43')).status,404);

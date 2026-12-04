@@ -54,7 +54,7 @@ import {exerciseOptimizationCatalog,reopenOptimizationCatalog} from './test-opti
 import {exerciseArtifactAudit,reopenArtifactAudit} from './test-artifact-audit.mjs';
 import {exerciseCatalogAudit,reopenCatalogAudit} from './test-catalog-audit.mjs';
 import {exerciseMultipartAuditBefore,exerciseMultipartAuditAfter,reopenMultipartAudit} from './test-multipart-audit.mjs';
-import {exerciseParentAudit,reopenParentAudit} from './test-parent-audit.mjs';
+import {exerciseLegacyChunksAudit,exerciseParentAudit,reopenParentAudit} from './test-parent-audit.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -857,6 +857,7 @@ try{
     await reopenMultipartLifecycle(request,other,uploadOperations);
     const multipartAudit=await exerciseMultipartAuditAfter(request,other,uploadOperations,multipartRef,multipartBefore);
     await reopenArtifactCatalog(request,other,indexed,migratedArtifacts);
+    const legacyChunks=await exerciseLegacyChunksAudit(request,labState);
     const nativeR2=await exerciseNativeRunR2(request,other,labState,migratedArtifacts);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenNativeRunR2(request,other,nativeR2,migratedArtifacts);
@@ -895,7 +896,7 @@ try{
     const indexAudit=await exerciseCatalogAudit(request,other);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenCatalogAudit(request,other,indexAudit);
-    const parentAudit=await exerciseParentAudit(request,other,directNative);
+    const parentAudit=await exerciseParentAudit(request,other,directNative,grid,legacyChunks);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenParentAudit(request,other,parentAudit);
     await reopenMultipartAudit(request,other,multipartAudit);

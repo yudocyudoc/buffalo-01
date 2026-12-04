@@ -87,3 +87,7 @@ Read-only /project/artifact-catalog/audit-multipart, modes ledger and inventory.
 ## B1.S5d.1 reverse parent audit
 
 Read-only /project/artifact-catalog/audit-parents scans parent rows and native admission attempts, distinguishes legacy inline and structurally complete legacy chunks from missing refs and conflicts. No DDL or recovery writes; no independent body verification in this route. Committed native admission/outbox forbids fallback when manifest absent; missing expected native chunks fail closed. Existing explicit replay/reconcile is separate. Four-row pages, no snapshot, no inferred reconstruction from D1. CI pending.
+
+## B1.S5d.2 integrated recovery rehearsal
+
+Simultaneous loss of three derived D1 entries and one committed R2 body, observed across restart. Rebuild indexes through existing explicit reconciliations; body remains unavailable until exact pre-fault captured bytes are restored against owning DO reference using conditional immutable put. Wrong backup rejected, repeat restore idempotent; preserve incomplete native attempt and uncertain multipart state without additional solver calls. Compare enumerated pre/post observations after restart; not an atomic cross-service snapshot. Fixture-only backup restoration, not production backup/repair API or disaster-recovery guarantee. No automatic deletion or reconstruction of authority from D1. CI pending; larger semantic workload remains separate.

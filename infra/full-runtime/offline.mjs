@@ -55,6 +55,7 @@ import {exerciseArtifactAudit,reopenArtifactAudit} from './test-artifact-audit.m
 import {exerciseCatalogAudit,reopenCatalogAudit} from './test-catalog-audit.mjs';
 import {exerciseMultipartAuditBefore,exerciseMultipartAuditAfter,reopenMultipartAudit} from './test-multipart-audit.mjs';
 import {exerciseLegacyChunksAudit,exerciseParentAudit,reopenParentAudit} from './test-parent-audit.mjs';
+import {exerciseIntegratedRecovery,recoverIntegratedStorage,reopenIntegratedRecovery} from './test-integrated-storage-recovery.mjs';
 import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.mjs';
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
@@ -222,8 +223,15 @@ export class LocalProject extends ProjectRuntime {
       return Response.json(ref);
     }
     if(r.method!=='POST')return new Response(null,{status:405});
-    const {mode,sha,body}=await r.json(),key=artifactKey(scope,sha);
-    if(mode==='delete')await bucket.delete(key);
+    const {mode,sha,body,record_id}=await r.json(),key=artifactKey(scope,sha);
+    if(mode==='restore_missing_optimization'){
+      const sql=this.ctx.storage.sql;
+      const ref=sql.exec("SELECT b.sha256,b.bytes FROM optimization_blob_refs b JOIN optimization_reports p ON p.optimization_id=b.optimization_id WHERE b.optimization_id=? AND p.body=''",record_id).toArray()[0];
+      if(!ref||ref.sha256!==sha||typeof body!=='string'||new TextEncoder().encode(body).byteLength!==ref.bytes||await digest(body)!==sha)return new Response(null,{status:409});
+      // Fixture-only recovery using the same immutable conditional adapter.
+      // Existing corrupt content is not overwritten.
+      try{await putArtifactText(bucket,scope,body);}catch{return new Response(null,{status:503});}
+    }else if(mode==='delete')await bucket.delete(key);
     else if(mode==='corrupt'||mode==='restore'){
       if(typeof body!=='string'||(await digest(body)===sha)!==(mode==='restore'))return new Response(null,{status:400});
       await bucket.put(key,body);
@@ -899,6 +907,11 @@ try{
     const parentAudit=await exerciseParentAudit(request,other,directNative,grid,legacyChunks);
     await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
     await reopenParentAudit(request,other,parentAudit);
+    const integratedRecovery=await exerciseIntegratedRecovery(request,other,directNative);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await recoverIntegratedStorage(request,other,integratedRecovery);
+    await mf.dispose();mf=new Miniflare(catalogOptions);await mf.ready;
+    await reopenIntegratedRecovery(request,other,integratedRecovery);
     await reopenMultipartAudit(request,other,multipartAudit);
     await reopenOptimizationCatalog(request,other,optimizationIndex,optimizationR2,calibrationIndex);
     await reopenNativeCatalog(request,other,nativeIndex,directNative);

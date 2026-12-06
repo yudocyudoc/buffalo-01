@@ -62,66 +62,6 @@ import {exerciseCalibrationR2,reopenCalibrationR2} from './test-calibration-r2.m
 import {readFileSync} from 'node:fs';
 import {seedLtmMatrix,reopenLtmMatrix,matrixReport} from './test-native-ltm-matrix.mjs';
 
-import {exerciseGuardedWs} from '../../research/buffalo-lab/c1-parity/dispatch-ws.mjs';
-import {startIsolatedApp} from '../../research/buffalo-lab/c1-parity/isolated-app-launch.mjs';
-import {exerciseHostRehearsal} from '../../research/buffalo-lab/c1-parity/host-runner-fixture.mjs';
-import {exerciseSemanticCapture} from '../../research/buffalo-lab/c1-parity/semantic-capture-ws.mjs';
-import {exerciseInterventionFamilies} from '../../research/buffalo-lab/c1-parity/intervention-families-run.mjs';
-import {exerciseComparisonSession} from '../../research/buffalo-lab/c1-parity/comparison-ws.mjs';
-import {exerciseParitySession} from '../../research/buffalo-lab/c1-parity/websocket.mjs';
-import {FULL_PILOT_MAX_CALLS} from '../../research/buffalo-lab/c1-parity/full-pilot-plan.mjs';
-import {exerciseFullPilotFixture} from '../../research/buffalo-lab/c1-parity/full-pilot-fixture.mjs';
-const commercialDir=process.env.BUFFALO_COMMERCIAL_CONFIG??null;
-const commercial= commercialDir ? await import('../../research/buffalo-lab/c1-parity/commercial-launch.mjs') : null;
-const prepared= commercial ? await commercial.prepareCommercialLaunch(commercialDir) : null;
-const parityOnly=process.env.C1_PARITY_REPORT??null;
-const fullRehearsal=process.env.BUFFALO_FULL_SAVED_RUNS_REHEARSAL??null;
-const fullSavedRuns=!!(prepared||fullRehearsal);
-const structuredFacts=process.env.BUFFALO_FULL_FACTS_REHEARSAL==='true';
-const comparisonArm=process.env.BUFFALO_FULL_SELDON_COMPARATOR??null;
-const analysisLab=process.env.BUFFALO_FULL_ANALYSIS_LAB==='true';
-if(analysisLab&&(!fullRehearsal||prepared||!structuredFacts||comparisonArm))throw Error('ANALYSIS_LAB_OFFLINE_ONLY');
-if(comparisonArm!==null&&(!structuredFacts||!fullRehearsal||prepared||!['full','direct'].includes(comparisonArm)))throw Error('SELDON_COMPARATOR_OFFLINE_ONLY');
-if(structuredFacts&&(!fullRehearsal||prepared))throw Error('FACTS_OFFLINE_EXCLUSIVE');
-const parityAccumulate=process.env.C1_PARITY_ACCUMULATE==='true';
-const parityStrict=process.env.C1_PARITY_STRICT_CACHE==='true';
-const parityCompare=process.env.C1_PARITY_COMPARISON==='true';
-const parityPairFeedback=process.env.C1_PARITY_COMPARATIVE_FEEDBACK==='true';
-const parityInterventionReference=process.env.C1_PARITY_INTERVENTION_REFERENCE==='true';
-const parityFamilies=process.env.C1_PARITY_INTERVENTION_FAMILIES==='true';
-const semanticCase=process.env.C1_PARITY_SEMANTIC_CASE??null;
-const guardedInput=process.env.C1_PARITY_GUARDED_INPUT??null;
- const guardedVariant=process.env.C1_PARITY_GUARDED_VARIANT??null;
- if(guardedVariant&&(!guardedInput||!['no-demand','resolved','unresolved'].includes(guardedVariant)))throw Error('GUARDED_VARIANT_REQUIRES_FIXTURE');
- const guardedBindingLimit=guardedVariant==='no-demand'?10:12;
- const guardedDynamic=process.env.C1_PARITY_GUARDED_DYNAMIC==='true';
- const guardedFault=process.env.C1_PARITY_GUARDED_FAULT||null;
- const guardedTransport=process.env.C1_PARITY_GUARDED_TRANSPORT==='true';
- const guardedBrokerHead=process.env.C1_PARITY_BROKER_HEAD||null;
- const guardedQuote=process.env.C1_PARITY_QUOTE_BROKER==='true';
- const hostRehearsal=process.env.C1_PARITY_HOST_REHEARSAL==='true';
- const solFault=process.env.C1_PARITY_SOL_FAULT||null;
- const isolatedHost=process.env.BUFFALO_ISOLATED_APP_UID!==undefined;
- if(fullRehearsal&&(prepared||!parityOnly||guardedInput||parityStrict||parityAccumulate||parityCompare||semanticCase||parityFamilies))throw Error('FULL_REHEARSAL_EXCLUSIVE');
- if(isolatedHost&&(!hostRehearsal||!guardedQuote||!parityOnly))throw Error('ISOLATED_APP_REHEARSAL_ONLY');
- if(prepared&&(!isolatedHost||!hostRehearsal||!guardedInput||!guardedQuote||parityStrict||parityCompare||parityPairFeedback||guardedVariant||guardedFault||solFault||guardedBrokerHead!==prepared.c.expectedHead||guardedInput!==prepared.c.input||parityOnly!==prepared.c.out))throw Error('COMMERCIAL_RUNTIME_SCOPE');
- if(hostRehearsal&&(!guardedQuote||guardedFault))throw Error('HOST_REHEARSAL_SCOPE');
- if(guardedQuote&&!guardedBrokerHead)throw Error('QUOTE_REQUIRES_BROKER');
- if(guardedBrokerHead&&!guardedInput)throw Error('BROKER_REQUIRES_GUARD');
- if((guardedDynamic||guardedFault)&&!guardedInput)throw Error('G1_BOUNDARY_REQUIRES_GUARD');
-if(guardedInput&&(!parityOnly||(!prepared&&!parityPairFeedback)||semanticCase||parityFamilies||parityInterventionReference))throw Error('GUARDED_WS_REQUIRES_EXCLUSIVE_PAIR');
-if(semanticCase&&(!parityPairFeedback||parityFamilies||parityInterventionReference||!process.env.C1_PARITY_ACCEPTED_SOURCE||!['A','B','C','D','E','F'].includes(semanticCase)))throw Error('PARITY_SEMANTIC_CAPTURE_REQUIRES_PAIR');
-if(parityFamilies&&(!parityOnly||parityAccumulate||parityStrict||parityCompare||parityPairFeedback||parityInterventionReference||process.env.C1_PARITY_FEEDBACK_DEMAND==='true'||process.env.C1_PARITY_LTM_DEMAND==='true'))throw Error('PARITY_FAMILIES_EXCLUSIVE');
-if(parityInterventionReference&&!parityPairFeedback)throw Error('PARITY_REFERENCE_REQUIRES_PAIR_FEEDBACK');
-if(parityPairFeedback&&!parityCompare)throw Error('PARITY_PAIR_FEEDBACK_REQUIRES_COMPARE');
-if(parityCompare&&(!parityStrict||process.env.C1_PARITY_FEEDBACK_DEMAND==='true'))throw Error('PARITY_COMPARE_REQUIRES_STRICT_ONLY');
-const parityDemand=process.env.C1_PARITY_FEEDBACK_DEMAND==='true';
-const parityLtmDemand=process.env.C1_PARITY_LTM_DEMAND==='true';
-if(parityLtmDemand&&!parityDemand)throw Error('PARITY_LTM_DEMAND_REQUIRES_DEMAND');
-if(parityDemand&&!parityStrict)throw Error('PARITY_DEMAND_REQUIRES_STRICT');
-if(parityStrict&&(!parityOnly||!parityAccumulate))throw Error('PARITY_STRICT_REQUIRES_ACCUMULATE');
-if(parityAccumulate&&!parityOnly)throw Error('PARITY_ACCUMULATE_REQUIRES_REPORT');
-if(parityOnly&&(process.env.FULL_LTM_LIVE_SOCKET||process.env.FULL_LTM_MATRIX_REPORT))throw Error('PARITY_EXCLUSIVE_OFFLINE_MODE');
 
 const deps=createRequire(join(process.env.FULL_TEST_TOOLS,'entry.cjs'));
 const {Miniflare,convertV4MiniflareOptions}=deps('miniflare');
@@ -450,7 +390,7 @@ const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,op
     script:"export default {fetch(r,e){const q=new Request(r);q.headers.set('x-buffalo-project',q.headers.get('x-fixture-project')==='other'?'other':'example');q.headers.delete('x-fixture-project');return e.FULL.fetch(q)}}"},
   {name:'full',modules:true,compatibilityDate:'2026-11-19',script,
     bindings:{RUNTIME_ENABLED:'true',APP_AUTH_KEY:'fixture',AI_PROJECT:'example',AI_MAX_CALLS:String(limit),ENGINE_INFERENCE_ENABLED:'true',
-      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(artifactCatalog?{FULL_ARTIFACT_CATALOG:'true'}:{}),...(fullSavedRuns?{FULL_SAVED_RUNS:'true',...(analysisLab?{FULL_ANALYSIS_LAB:'true'}:{}),...((structuredFacts||prepared?.ledger?.comparison_arm)?{FULL_FACTS_REHEARSAL:'true',...((comparisonArm||prepared?.ledger?.comparison_arm)?{FULL_SELDON_COMPARATOR:comparisonArm||prepared.ledger.comparison_arm}:{})}:{})}:parityOnly?{C1_PARITY_SELDON_ENABLED:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true'}:{})}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{}),...(artifactCatalog?{d1Databases:{ARTIFACT_INDEX:'buffalo-offline-artifact-index'}}:{})}
+      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(artifactCatalog?{FULL_ARTIFACT_CATALOG:'true'}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{}),...(artifactCatalog?{d1Databases:{ARTIFACT_INDEX:'buffalo-offline-artifact-index'}}:{})}
 ]}),resourcePersistencePath:disk});
 const options=fixtureOptions();
 let mf,child,exited,calls=0,engineCalls=0,scenarioOffset=0,generationOffset=null,lastEngineRequest=null,failNextEngine=false,invalidNextEngine=null;
@@ -463,9 +403,7 @@ function start(edit,visualization=false,feedbackVisualization=false){
       PATH:process.env.PATH,HOME:process.env.HOME,PORT:'8080',WEBSOCKET_PORT:'8080',AUTHENTICATION_KEY:key,BUFFALO_NATIVE_LTM:'true',
       BUFFALO_SIMLIN_PYTHON:process.env.BUFFALO_SIMLIN_PYTHON,
       ...(visualization?{BUFFALO_TEMPLATE_COMPARISON:'true',...(feedbackVisualization?{BUFFALO_TEMPLATE_FEEDBACK:'true'}:{})}:{}),
-      ...(parityStrict?{C1_PARITY_STRICT_CACHE:'true',...(parityCompare?{C1_PARITY_COMPARISON:'true',...(parityPairFeedback?{C1_PARITY_COMPARATIVE_FEEDBACK:'true'}:{})}:{}),...(parityDemand?{C1_PARITY_FEEDBACK_DEMAND:'true'}:{})}:{}),
       ALLOW_UNSANDBOXED_FALLBACK:'false',...(edit?{BUFFALO_PRIVATE_MERLIN_MODEL:GEMMA,BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{})};
-  if(isolatedHost)return startIsolatedApp({...env,PATH:process.env.BUFFALO_ISOLATED_APP_PATH},parityOnly).then(r=>{child=r.child;exited=r.exited;});
   child=spawn('/usr/bin/setpriv',['--inh-caps=-all','--ambient-caps=-all','--no-new-privs','--',process.execPath,
     '--import','./infra/full-runtime/bootstrap.mjs','app.js'],{stdio:'inherit',env});
   exited=once(child,'exit');
@@ -488,10 +426,8 @@ const simulationSteps=[
  ['read_file',null]
 ];
 let qualitative=false,seldon=null,bass=null;
-let guardedBindingRequests=0;
-let engineFixture=guardedInput||fullRehearsal?()=>{throw Error('UNBOUND_FIXTURE_DISPATCH')}:undefined;
+let engineFixture;
 function fixture(model,wire){
-  if(guardedInput||fullRehearsal)guardedBindingRequests++;
   if(engineFixture)return engineFixture(model,wire);
   if(bass)return bass.reply(model,wire);
   if(seldon)return seldon.reply(model,wire);
@@ -556,25 +492,6 @@ const proxy=createServer(async(req,res)=>{
   }
 });
 try{
-  if(parityOnly){
-    mf=new Miniflare(fixtureOptions(fullSavedRuns?FULL_PILOT_MAX_CALLS:guardedInput?guardedBindingLimit:semanticCase?6:parityFamilies?1:parityPairFeedback?7:parityCompare?6:parityLtmDemand?6:parityDemand?7:parityStrict?9:parityAccumulate?7:6));await mf.ready;
-    proxy.listen(80,'127.0.0.1');await once(proxy,'listening');
-    await start(true);await rest(base,key);
-    const request=(path,init={})=>mf.dispatchFetch('http://localhost'+path,init);
-    if(fullSavedRuns){
-      const host={request,key,bindProvider:provider=>{engineFixture=provider;},out:parityOnly};
-      const r=prepared?await commercial.executeCommercialPilot(commercialDir,prepared,host)
-        :await exerciseFullPilotFixture(fullRehearsal,parityOnly,{...host,session,structuredFacts,comparisonArm,analysisLab});
-      assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');
-      assert.equal(guardedBindingRequests,r.sessions.reduce((n,s)=>n+s.gateway_receipts.length,0),'FULL_BINDING_COUNT');
-      console.log('BUFFALO_SD_AI_FULL_SAVED_RUNS '+JSON.stringify({origin:r.origin,sessions:r.sessions.length,provider_calls:r.live_provider_calls}));
-    }
-    else if(guardedInput){engineFixture=()=>{throw Error('UNBOUND_FIXTURE_DISPATCH');};if(hostRehearsal)await exerciseHostRehearsal(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,guardedBrokerHead,guardedVariant,solFault);else await exerciseGuardedWs(request,key,provider=>{engineFixture=provider;},guardedInput,parityOnly,{feedbackVariant:guardedVariant??'resolved',variantExperiment:guardedVariant!==null,dynamicPlannerIds:guardedDynamic,fault:guardedFault,transportExperiment:guardedTransport,brokerHead:guardedBrokerHead,quoteBroker:guardedQuote});assert.equal(calls+engineCalls,0,'DEFAULT_FIXTURE_BYPASS');if(solFault){assert.equal(guardedBindingRequests,6,'SOL_NEGATIVE_BINDING_COUNT');}else if(guardedFault){assert(guardedBindingRequests>0&&guardedBindingRequests<=guardedBindingLimit,'BOUNDARY_BINDING_COUNT');}else assert.equal(guardedBindingRequests,guardedBindingLimit,'BINDING_REQUEST_COUNT');console.log('C1_GUARDED_BOUNDARY_PASS '+JSON.stringify({binding_requests:guardedBindingRequests,default_fixture_calls:calls+engineCalls,external_transport:'not_configured_isolated_loopback'}));}
-    else if(semanticCase)await exerciseSemanticCapture(request,key,provider=>{engineFixture=provider;},parityOnly,process.env.C1_PARITY_ACCEPTED_SOURCE,semanticCase);
-    else if(parityFamilies){engineFixture=()=>{throw Error('FAMILIES_INFERENCE_FORBIDDEN');};await exerciseInterventionFamilies(request,parityOnly);}
-    else if(parityCompare)await exerciseComparisonSession(request,key,provider=>{engineFixture=provider;},parityOnly,{pairFeedback:parityPairFeedback,interventionReference:parityInterventionReference});
-    else await exerciseParitySession(request,key,provider=>{engineFixture=provider;},parityOnly,{accumulate:parityAccumulate,strictCache:parityStrict,demand:parityDemand,ltmDemand:parityLtmDemand});
-  }else{
   mf=new Miniflare(options);await mf.ready;
   const created=await doc({method:'PUT',headers:{'if-none-match':'*'},body:JSON.stringify(model)});
   assert.equal(created.status,201);
@@ -953,6 +870,5 @@ try{
     await stop();await mf.dispose();mf=new Miniflare(matrixOptions);await mf.ready;
     start(true);await rest(base,key);
     await reopenLtmMatrix(request,other,key,report,save,provider=>{engineFixture=provider;},{socket});
-  }
   }
 }finally{await stop();proxy.close();await mf?.dispose();await rm(disk,{recursive:true,force:true});}

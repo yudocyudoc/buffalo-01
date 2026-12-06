@@ -11,7 +11,7 @@ import {CASES,TEST_NAMES,LIMIT,PREFIX,probeId,projectId,validGrant} from './remo
 import {MODEL_RETURNED,NO_MODEL,validReceipt} from './remote-structure-operator.mjs';
 import {groups,evaluate} from '../../evals/categories/structureConformance.js';
 const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
-export const APP='buffalo-full-structure-private',OP='buffalo-full-structure-operator';
+export const APP='buffalo-full-structure-v2-private',OP='buffalo-full-structure-v2-operator';
 const folder='infra/full-runtime/',out=process.env.RUNNER_TEMP+'/buffalo-full-structure';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const save=(name,x)=>{mkdirSync(out,{recursive:true});writeFileSync(out+'/'+name+'.json',JSON.stringify(x,null,2)+'\n')};

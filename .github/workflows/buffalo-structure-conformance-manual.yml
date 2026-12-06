@@ -48,8 +48,8 @@ jobs:
           BASE="$(docker image inspect --format '{{index .RepoDigests 0}}' node:22-bookworm-slim)"
           docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
             --build-arg "NODE_BASE=$BASE" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --metadata-file "$RUNNER_TEMP/full-build.json" -t "buffalo-full-structure-private:$GITHUB_SHA" -f infra/full-runtime/Dockerfile .
-          docker run -d --name full --network none --read-only --tmpfs /tmp:rw,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges -e AUTHENTICATION_KEY=ci-only "buffalo-full-structure-private:$GITHUB_SHA"
+            --metadata-file "$RUNNER_TEMP/full-build.json" -t "buffalo-full-structure-v2-private:$GITHUB_SHA" -f infra/full-runtime/Dockerfile .
+          docker run -d --name full --network none --read-only --tmpfs /tmp:rw,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges -e AUTHENTICATION_KEY=ci-only "buffalo-full-structure-v2-private:$GITHUB_SHA"
           trap 'docker logs --tail 30 full; docker rm -f full' EXIT
           docker exec full node infra/full-runtime/test-rest.mjs
           docker exec full node infra/full-runtime/test-simulation-image.mjs
@@ -60,7 +60,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.BUFFALO_CF_CONTAINERS_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="buffalo-full-structure-private:$GITHUB_SHA"
+          TAG="buffalo-full-structure-v2-private:$GITHUB_SHA"
           LOCAL="$(docker image inspect --format '{{.Id}}' "$TAG")"
           npx --yes wrangler@4.166.0 containers push "$TAG"
           REF="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$TAG"
@@ -75,7 +75,7 @@ jobs:
           const build=JSON.parse(readFileSync(t+'/full-build.json'));
           const digest=build['containerimage.digest']??build['containerimage.descriptor']?.digest;
           assert.match(digest,/^sha256:[a-f0-9]{64}$/);
-          const ref='registry.cloudflare.com/'+e.CLOUDFLARE_ACCOUNT_ID+'/buffalo-full-structure-private@'+digest;
+          const ref='registry.cloudflare.com/'+e.CLOUDFLARE_ACCOUNT_ID+'/buffalo-full-structure-v2-private@'+digest;
           const image=JSON.parse(execFileSync('docker',['image','inspect',e.REF],{encoding:'utf8'}))[0];
           assert(image.RepoDigests.includes(ref));assert.equal(image.Id,e.LOCAL);assert.equal(image.Config.User,'node');assert.equal(image.Config.Labels['org.opencontainers.image.revision'],e.GITHUB_SHA);
           mkdirSync(t+'/buffalo-full-structure',{recursive:true});

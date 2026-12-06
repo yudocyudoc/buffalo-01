@@ -64,6 +64,23 @@ export async function storePersistentRuns(request,other){
  assert.equal(rev2,rev1+1);
  await assertStatus(request('/project/model',{method:'PUT',headers:{'if-match':'"'+rev1+'"'},body:JSON.stringify(original)}),412);
  await assertStatus(request('/project/model/revisions/'+rev1,{method:'PUT',body:'{}'}),405);
+ // Deterministic structure analysis is computed server-side from each stored revision.
+ const structures=[];
+ for(const input of [input1,input2]){
+  const r=await assertStatus(request('/project/model/revisions/'+input.revision+'/structure'),200);
+  const text=await r.text(),record=JSON.parse(text);
+  assert.equal(record.schema,'BUFFALO_STRUCTURE_ANALYSIS_V1');
+  assert.equal(record.revision,input.revision);
+  assert.equal(record.model_sha256,input.model_sha256);
+  assert.equal(r.headers.get('x-buffalo-analysis-sha256'),sha(text));
+  assert.equal(record.stocks.find(x=>x.name==='Inventory').net_law.class,'pure_accumulation');
+  assert.equal(await (await request('/project/model/revisions/'+input.revision+'/structure')).text(),text);
+  structures.push(text);
+ }
+ await assertStatus(request('/project/model/revisions/'+rev1+'/structure',{method:'POST',body:'{}'}),405);
+ await assertStatus(request('/project/model/revisions/'+(rev2+1)+'/structure'),404);
+ await assertStatus(other('/project/model/revisions/'+rev1+'/structure'),404);
+ console.log('FULL_STRUCTURE_ANALYSIS_BOUND_TO_REVISIONS '+JSON.stringify(structures.map(t=>JSON.parse(t).summary)));
  const second=await run(input2);
  assert.deepEqual(second.series.Inventory,[10,16,22,28,34]);
  const duplicates=await Promise.all([write(request,id2,second),write(request,id2,second)]);
@@ -94,11 +111,12 @@ export async function storePersistentRuns(request,other){
  assert.deepEqual((await parse(await request('/project/runs?after='+list.runs[0].seq))).runs.map(r=>r.run_id),[id1]);
  assert.equal(list.next_after,null);
  console.log('FULL_PERSISTENT_RUNS_WRITTEN_OUT_OF_ORDER_AND_DUPLICATE_SAFE');
- return {id1,id2,rev1,rev2,firstRun,second,input1,input2};
+ return {id1,id2,rev1,rev2,firstRun,second,input1,input2,structures};
 }
 export async function recoverPersistentRuns(request,other,state){
- const {id1,id2,rev1,rev2,firstRun,second,input1,input2}=state;
+ const {id1,id2,rev1,rev2,firstRun,second,input1,input2,structures}=state;
  assert.deepEqual(await historical(request,rev1),input1);
+ for(const [i,rev] of [rev1,rev2].entries())assert.equal(await (await request('/project/model/revisions/'+rev+'/structure')).text(),structures[i]);
  assert.deepEqual(await historical(request,rev2),input2);
  const restored1=await parse(await request('/project/runs/'+id1));
  const restored2=await parse(await request('/project/runs/'+id2));

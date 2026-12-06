@@ -4,6 +4,7 @@ import {completion} from './gateway.mjs';
 import {engineCompletion} from './engine-gateway.mjs';
 import {ENGINE_ENDPOINT} from './engine-protocol.mjs';
 import {projectModel} from './project.mjs';
+import {projectStructure} from './project-structure.mjs';
 import {projectRuns} from './project-runs.mjs';
 import {projectSensitivity} from './project-sensitivity.mjs';
 import {projectCalibration} from './project-calibration.mjs';
@@ -125,6 +126,8 @@ export class ProjectRuntime extends DurableObject {
     if(url.pathname==='/project/model')return projectModel(request,this.ctx.storage);
     const revision=/^\/project\/model\/revisions\/([1-9]\d{0,15})$/.exec(url.pathname);
     if(revision&&Number.isSafeInteger(Number(revision[1])))return projectModel(request,this.ctx.storage,Number(revision[1]));
+    const structure=/^\/project\/model\/revisions\/([1-9]\d{0,15})\/structure$/.exec(url.pathname);
+    if(structure&&Number.isSafeInteger(Number(structure[1])))return projectStructure(request,this.ctx.storage,Number(structure[1]));
     if(url.pathname.startsWith('/project/model/revisions'))return deny();
     if(url.pathname==='/project/conversations'||url.pathname.startsWith('/project/conversations/'))return projectConversations(request,this.ctx.storage);
     const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);

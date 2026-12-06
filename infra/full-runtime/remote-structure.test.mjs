@@ -26,6 +26,7 @@ test('eight private projects with one call each cover exactly the structureConfo
   assert.deepEqual(actual,g);assert.equal(disabled.runtime.name,APP);assert.equal(disabled.operator.name,OP);
   assert.equal(disabled.operator.main,'remote-structure-operator.mjs');
   assert(!disabled.runtime.ai);assert.equal(disabled.runtime.vars.RUNTIME_ENABLED,'false');assert.equal(disabled.operator.vars.FULL_STRUCTURE_GRANT,'null');
+  assert.equal(disabled.runtime.vars.ENGINE_REJECTED_CAPTURE,undefined);assert.equal(armed.runtime.vars.ENGINE_REJECTED_CAPTURE,'private-experiment');
   assert.deepEqual(disabled.operator.triggers.crons,[]);assert.equal(armed.runtime.vars.AI_MAX_CALLS,'1');assert.equal(armed.runtime.vars.AI_PROJECT,g.project);
   assert.deepEqual(armed.runtime.ai,{binding:'AI'});assert.equal(armed.operator.services[0].service,APP);
   for(const c of [...Object.values(disabled),...Object.values(armed)]){assert.equal(c.workers_dev,false);assert.equal(c.preview_urls,false);assert(!c.routes)}
@@ -41,15 +42,17 @@ function ledger(){
  }}}}}};
 }
 const receipt={channel:'original-engine',status:'OK',response_model:GEMMA,finish_reason:'stop',usage:{prompt_tokens:900,completion_tokens:400},neurons:20};
-function runtime({generate,receipts}){
+function runtime({generate,receipts,captures={}}){
  const calls=[];let stops=0;
  return {calls,get stops(){return stops},FULL:{
   async fetch(request){
    const path=new URL(request.url).pathname;calls.push([request.method,path,request.headers.get('x-buffalo-project')]);
+   const c=/^\/project\/inference\/(\d+)\/rejected$/.exec(path);
+   if(c)return captures[c[1]]?Response.json(captures[c[1]]):new Response(null,{status:404});
    const m=/^\/project\/inference\/(\d+)$/.exec(path);
    if(m)return receipts.length>=Number(m[1])?Response.json(receipts[Number(m[1])-1]):new Response(null,{status:404});
    if(path==='/status')return new Response('ok');
-   if(path==='/api/v1/engines/quantitative/generate'){const body=JSON.parse(await request.text());receipts.push(receipt);return generate(body);}
+   if(path==='/api/v1/engines/quantitative/generate'){const body=JSON.parse(await request.text());return generate(body,receipts);}
    return new Response(null,{status:404});
   },
   async stop(){stops++;return{container_stopped:true};}}};
@@ -67,7 +70,7 @@ test('one generation is posted with the grant request, recorded with its receipt
  const g=grant('drain');const db=ledger();const receipts=[];
  const model={variables:[{name:'frimbulator',type:'stock',equation:'120',inflows:[],outflows:['out']},{name:'out',type:'flow',equation:'frimbulator/8'}],relationships:[]};
  let posted;
- const rt=runtime({receipts,generate:body=>{posted=body;return Response.json({success:true,model});}});
+ const rt=runtime({receipts,generate:(body,r)=>{posted=body;r.push(receipt);return Response.json({success:true,model});}});
  await runStructure({APP_AUTH_KEY:'fixture',FULL_STRUCTURE_GRANT:JSON.stringify(g),DB:db,FULL:rt.FULL});
  assert.deepEqual(posted,g.request);
  assert.equal(db.row.status,MODEL_RETURNED);assert.deepEqual(db.row.receipt.model,model);
@@ -79,12 +82,24 @@ test('one generation is posted with the grant request, recorded with its receipt
  assert.equal(report.infrastructure_complete,false);
 });
 
-test('an engine rejection is a measured result, not retried',async()=>{
+test('an engine rejection is a measured result, not retried, and its private capture reaches the ledger',async()=>{
  const g=grant('goal-seek');const db=ledger();const receipts=[];
- const rt=runtime({receipts,generate:()=>Response.json({success:false,err:'schema validation failed'},{status:500})});
+ const capture={finish_reason:'length',fields:{content:{length:5,sha256:'c'.repeat(64),text:'{"var',truncated:false}}};
+ const rt=runtime({receipts,captures:{1:capture},generate:(body,r)=>{r.push({...receipt,status:'REJECTED',finish_reason:'length'});return Response.json({success:false,err:'schema validation failed'},{status:500});}});
  await runStructure({APP_AUTH_KEY:'fixture',FULL_STRUCTURE_GRANT:JSON.stringify(g),DB:db,FULL:rt.FULL});
  assert.equal(db.row.status,NO_MODEL);assert.match(db.row.receipt.engine_error,/schema validation/);
+ assert.deepEqual(db.row.receipt.rejected_captures,[{attempt:1,...capture}]);
+ const graded=grade({'goal-seek':db.row.receipt}).cases.find(c=>c.name==='goal-seek');
+ assert.deepEqual(graded.rejected,[{attempt:1,finish_reason:'length',unavailable:undefined,fields:{content:{length:5,sha256:'c'.repeat(64),head:'{"var',tail:'{"var'}}}]);
  assert.equal(rt.calls.filter(([,p])=>p==='/api/v1/engines/quantitative/generate').length,1);assert.equal(rt.stops,1);
+});
+
+test('a capture that is unavailable is recorded, never fatal',async()=>{
+ const g=grant('growth');const db=ledger();const receipts=[];
+ const rt=runtime({receipts,generate:(body,r)=>{r.push({...receipt,status:'REJECTED',finish_reason:'length'});return Response.json({success:false,err:'length'},{status:500});}});
+ await runStructure({APP_AUTH_KEY:'fixture',FULL_STRUCTURE_GRANT:JSON.stringify(g),DB:db,FULL:rt.FULL});
+ assert.equal(db.row.status,NO_MODEL);assert.deepEqual(db.row.receipt.rejected_captures,[{attempt:1,unavailable:404}]);
+ assert.equal(rt.stops,1);
 });
 
 test('grading separates measured failures from incomplete infrastructure',()=>{

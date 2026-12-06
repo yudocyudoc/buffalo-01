@@ -8,9 +8,10 @@ export const TEST_NAMES=Object.freeze(['Proportional drain with no inflow','Prop
  'Constant inflow with a proportional drain','Goal seeking adjustment','Two stage aging chain',
  'Third order material delay with the builtin','First order information smoothing']);
 export const LIMIT=1;
-export const PREFIX='one-shot-buffalo-structure-conformance-v1-';
+// v2 adds the private capture of rejected engine responses; v1 rows stay as recorded.
+export const PREFIX='one-shot-buffalo-structure-conformance-v2-';
 export const probeId=name=>PREFIX+name;
-export const projectId=name=>'buffalo-structure-v1-'+name;
+export const projectId=name=>'buffalo-structure-v2-'+name;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function validRequest(r){
  return r!==null&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).sort().join()==='backgroundKnowledge,problemStatement,prompt'&&

@@ -20,7 +20,7 @@
 import {parseEquation} from '../../evals/utilities/units/equationParser.js';
 import {lintFormulations} from '../../evals/utilities/formulationLint.js';
 
-export const STRUCTURE_ANALYZER_VERSION = 'buffalo-structure-analysis/2';
+export const STRUCTURE_ANALYZER_VERSION = 'buffalo-structure-analysis/3';
 export const STRUCTURE_ANALYSIS_SCHEMA = 'BUFFALO_STRUCTURE_ANALYSIS_V1';
 
 // Argument positions follow the XMILE builtin signatures.
@@ -51,7 +51,9 @@ export const fold = name => String(name ?? '').replace(/\\n/g, ' ').replace(/"/g
 const ZERO = {type: 'number', value: 0};
 const isZero = n => n.type === 'number' && n.value === 0;
 const num = value => ({type: 'number', value});
-const neg = n => n.type === 'number' ? num(-n.value) : n.type === 'unary' && n.op === '-' ? n.arg : {type: 'unary', op: '-', arg: n};
+const neg = n => n.type === 'number' ? num(-n.value) : n.type === 'unary' && n.op === '-' ? n.arg
+  : n.type === 'binary' && (n.op === '/' || n.op === '*') && n.left.type === 'number' ? {...n, left: num(-n.left.value)}
+  : {type: 'unary', op: '-', arg: n};
 const add = (x, y) => isZero(x) ? y : isZero(y) ? x
   : x.type === 'number' && y.type === 'number' ? num(x.value + y.value)
   : y.type === 'unary' && y.op === '-' ? {type: 'binary', op: '-', left: x, right: y.arg}
@@ -396,10 +398,14 @@ export function analyzeStructure(model) {
           : {class: 'indeterminate', reason: 'coefficient_not_nominally_evaluable', coefficient: render(neg(a))};
         else {
           const k = -nominal(a);
-          const forced = !isZero(b);
+          // A forcing that is a run constant equal to zero (for example a
+          // declared inflow whose equation is 0) does not change the law.
+          const zeroConstantForcing = !isZero(b) && !varies(b) && nominal(b) === 0;
+          if (zeroConstantForcing) assumptions.add(`forcing ${render(b)} is a constant equal to zero at nominal values`);
+          const forced = !isZero(b) && !zeroConstantForcing;
           entry.net_law = k > 0
             ? {class: forced ? 'first_order_adjustment' : 'proportional_drain', k_nominal: k, time_constant_nominal: 1 / k}
-            : k < 0 ? {class: forced ? 'linear_unstable' : 'proportional_growth', k_nominal: k, doubling_rate_nominal: -k}
+            : k < 0 ? {class: forced ? 'linear_unstable' : 'proportional_growth', k_nominal: k, growth_rate_nominal: -k}
             : {class: 'pure_accumulation', stock_coefficient_nominal: 0, note: 'stock terms cancel at nominal values'};
           entry.net_law.k = render(neg(a));
           if (forced) {

@@ -179,3 +179,19 @@ test('formulation linter findings travel with the analysis; the agent view omits
   assert.deepEqual(view.formulation_findings, record.formulation_findings);
   assert.equal(view.truncated, false);
 });
+
+test('a declared inflow that is a constant zero does not turn a drain into an adjustment', () => {
+  // Shape returned by Gemma in the first structureConformance baseline (drain case).
+  const gemma = model([stock(['S inflow'], ['S outflow']), flow('S inflow', '0'), flow('S outflow', 'S // average_residence_time'),
+    aux('average residence time', 'residence_time_constant'), aux('residence time constant', '8')]);
+  const s = analyzeStructure(gemma).stocks[0];
+  assert.equal(s.net_law.class, 'proportional_drain');
+  assert(Math.abs(s.net_law.time_constant_nominal - 8) < 1e-12);
+  assert.match(s.assumptions.join(), /constant equal to zero/);
+  assert.equal(law(model([stock(['g'], []), flow('g', 'S*r'), aux('r', '0.05'), flow('zero', '0')])).class, 'proportional_growth');
+  assert.equal(law(model([stock(['g', 'z'], []), flow('g', 'S*r'), aux('r', '0.05'), flow('z', 'zero_level'), aux('zero level', '0')])).class, 'proportional_growth');
+  // Nonzero constants and zero values that vary in time remain forcing.
+  assert.equal(law(model([stock(['in'], ['out']), flow('in', '3'), flow('out', 'S/8')])).class, 'first_order_adjustment');
+  assert.equal(law(model([stock(['in'], ['out']), flow('in', 'STEP(5, 10)'), flow('out', 'S/8')])).class, 'first_order_adjustment');
+  assert.equal(analyzeStructure(model([stock(['in'], ['out']), flow('in', '5'), flow('out', 'S/T'), aux('T', '10')])).stocks[0].net_law.k, '1 / T');
+});

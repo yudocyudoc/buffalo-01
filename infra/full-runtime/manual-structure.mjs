@@ -39,7 +39,7 @@ export function configs(runtime,operator,ref,source,name,run_id,expires){
  const armed=structuredClone(disabled);
  const g={case_name:name,test_name:caseTest(name).name,project:projectId(name),max_calls:LIMIT,request:requestFor(name),
   source_commit:source,image_digest:ref.split('@')[1],run_id,expires};
- Object.assign(armed.runtime.vars,{RUNTIME_ENABLED:'true',ENGINE_INFERENCE_ENABLED:'true',AI_PROJECT:g.project,AI_MAX_CALLS:String(LIMIT),AI_EXPIRES_AT:new Date(expires).toISOString()});
+ Object.assign(armed.runtime.vars,{RUNTIME_ENABLED:'true',ENGINE_INFERENCE_ENABLED:'true',AI_PROJECT:g.project,AI_MAX_CALLS:String(LIMIT),AI_EXPIRES_AT:new Date(expires).toISOString(),ENGINE_REJECTED_CAPTURE:'private-experiment'});
  armed.runtime.ai={binding:'AI'};armed.operator.vars.FULL_STRUCTURE_GRANT=JSON.stringify(g);armed.operator.triggers.crons=['* * * * *'];
  return{disabled,armed,g};
 }
@@ -66,8 +66,8 @@ async function privateCheck(name,armed,hasSecret=armed){
  if(name===APP){
   assert.equal(value('RUNTIME_ENABLED'),String(armed));assert.equal(value('ENGINE_INFERENCE_ENABLED'),String(armed));
   assert.equal(bindings.some(b=>b.name==='AI'),armed);
-  if(armed){const g=load('grant');assert.equal(value('AI_PROJECT'),g.project);assert.equal(value('AI_MAX_CALLS'),String(LIMIT));assert.equal(value('AI_EXPIRES_AT'),new Date(g.expires).toISOString())}
-  else for(const k of ['AI_PROJECT','AI_MAX_CALLS','AI_EXPIRES_AT'])assert(!bindings.some(b=>b.name===k));
+  if(armed){const g=load('grant');assert.equal(value('AI_PROJECT'),g.project);assert.equal(value('AI_MAX_CALLS'),String(LIMIT));assert.equal(value('AI_EXPIRES_AT'),new Date(g.expires).toISOString());assert.equal(value('ENGINE_REJECTED_CAPTURE'),'private-experiment')}
+  else for(const k of ['AI_PROJECT','AI_MAX_CALLS','AI_EXPIRES_AT','ENGINE_REJECTED_CAPTURE'])assert(!bindings.some(b=>b.name===k));
  }else assert.equal(value('FULL_STRUCTURE_GRANT'),armed?JSON.stringify(load('grant')):'null');
  assert.equal(secrets.length,hasSecret?1:0);if(hasSecret)assert.equal(secrets[0].name,'APP_AUTH_KEY');
  assert.equal(schedules.schedules.length,armed&&name===OP?1:0);
@@ -88,7 +88,10 @@ export function grade(receipts){
   const failures=x.status===MODEL_RETURNED?evaluate({model:x.model},test.expectations):null;
   return {name,test:test.name,status:x.status,failure_stage:x.failure_stage,failure_code:x.failure_code,engine_error:x.engine_error,
    calls:x.inferences?.length??0,finish_reasons:(x.inferences??[]).map(r=>r.finish_reason),receipts_valid:(x.inferences??[]).every(validReceipt),
-   container_stopped:x.container_stopped,passed:failures!==null&&failures.length===0,failures};
+   container_stopped:x.container_stopped,passed:failures!==null&&failures.length===0,failures,
+   // Short excerpts for diagnosis; the full bounded text stays in the private D1 ledger.
+   rejected:(x.rejected_captures??[]).map(c=>({attempt:c.attempt,finish_reason:c.finish_reason,unavailable:c.unavailable,
+    fields:Object.fromEntries(Object.entries(c.fields??{}).map(([k,f])=>[k,{length:f.length,sha256:f.sha256,head:f.text.slice(0,600),tail:f.text.slice(-600)}]))}))};
  });
  const infrastructure=cases.every(c=>[MODEL_RETURNED,NO_MODEL].includes(c.status)&&c.container_stopped&&c.receipts_valid&&c.calls<=LIMIT);
  return {mode:'native_workers_ai_binding',engine:'quantitative',category:'structureConformance',cases,

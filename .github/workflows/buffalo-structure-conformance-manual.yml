@@ -1,4 +1,4 @@
-name: Buffalo structureConformance baseline (private binding, manual, up to sixteen calls)
+name: Buffalo structureConformance baseline (private binding, manual, up to forty-eight calls)
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       approval:
-        description: Enter RUN_STRUCTURE_CONFORMANCE_MAX_16
+        description: Enter RUN_STRUCTURE_CONFORMANCE_MAX_48
         required: true
         type: string
 permissions:
@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   structure:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.source_commit == github.sha && inputs.approval == 'RUN_STRUCTURE_CONFORMANCE_MAX_16' && github.run_attempt == 1 }}
+    if: ${{ github.ref == 'refs/heads/main' && inputs.source_commit == github.sha && inputs.approval == 'RUN_STRUCTURE_CONFORMANCE_MAX_48' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 340
     env:
       CLOUDFLARE_ACCOUNT_ID: e0cb52526a69c0f48f001901a5b9a640
       CLOUDFLARE_SEND_METRICS: 'false'
@@ -48,8 +48,8 @@ jobs:
           BASE="$(docker image inspect --format '{{index .RepoDigests 0}}' node:22-bookworm-slim)"
           docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
             --build-arg "NODE_BASE=$BASE" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --metadata-file "$RUNNER_TEMP/full-build.json" -t "buffalo-full-structure-v3-private:$GITHUB_SHA" -f infra/full-runtime/Dockerfile .
-          docker run -d --name full --network none --read-only --tmpfs /tmp:rw,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges -e AUTHENTICATION_KEY=ci-only "buffalo-full-structure-v3-private:$GITHUB_SHA"
+            --metadata-file "$RUNNER_TEMP/full-build.json" -t "buffalo-full-structure-v4-private:$GITHUB_SHA" -f infra/full-runtime/Dockerfile .
+          docker run -d --name full --network none --read-only --tmpfs /tmp:rw,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges -e AUTHENTICATION_KEY=ci-only "buffalo-full-structure-v4-private:$GITHUB_SHA"
           trap 'docker logs --tail 30 full; docker rm -f full' EXIT
           docker exec full node infra/full-runtime/test-rest.mjs
           docker exec full node infra/full-runtime/test-simulation-image.mjs
@@ -60,7 +60,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.BUFFALO_CF_CONTAINERS_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="buffalo-full-structure-v3-private:$GITHUB_SHA"
+          TAG="buffalo-full-structure-v4-private:$GITHUB_SHA"
           LOCAL="$(docker image inspect --format '{{.Id}}' "$TAG")"
           npx --yes wrangler@4.166.0 containers push "$TAG"
           REF="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$TAG"
@@ -75,7 +75,7 @@ jobs:
           const build=JSON.parse(readFileSync(t+'/full-build.json'));
           const digest=build['containerimage.digest']??build['containerimage.descriptor']?.digest;
           assert.match(digest,/^sha256:[a-f0-9]{64}$/);
-          const ref='registry.cloudflare.com/'+e.CLOUDFLARE_ACCOUNT_ID+'/buffalo-full-structure-v3-private@'+digest;
+          const ref='registry.cloudflare.com/'+e.CLOUDFLARE_ACCOUNT_ID+'/buffalo-full-structure-v4-private@'+digest;
           const image=JSON.parse(execFileSync('docker',['image','inspect',e.REF],{encoding:'utf8'}))[0];
           assert(image.RepoDigests.includes(ref));assert.equal(image.Id,e.LOCAL);assert.equal(image.Config.User,'node');assert.equal(image.Config.Labels['org.opencontainers.image.revision'],e.GITHUB_SHA);
           mkdirSync(t+'/buffalo-full-structure',{recursive:true});
@@ -115,8 +115,8 @@ jobs:
           for kind in runtime operator; do
             printf '%s' "$KEY" | npx --yes wrangler@4.166.0 secret put APP_AUTH_KEY --config "infra/full-runtime/wrangler.structure-$kind-disabled.json"
           done
-      - name: Execute eight two-call projects, disable between cases
-        timeout-minutes: 130
+      - name: Execute the one-shot projects, disable between cases
+        timeout-minutes: 270
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.BUFFALO_CF_WORKERS_DEPLOY_TOKEN }}
         run: |

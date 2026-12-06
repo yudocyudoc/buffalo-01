@@ -1,18 +1,22 @@
-// One private project per structureConformance test: a hard two-call ceiling
-// per case (the model, then its explanation and title) and sixteen calls for
-// the whole run. The request itself travels in the
-// grant, prepared by the manual script from the eval category, so the operator
-// Worker stays free of the eval code.
-export const CASES=Object.freeze(['drain','growth','net-growth','inflow-drain','goal-seek','aging-chain','delay3','smth1']);
-// Exact structureConformance test names, in the same order.
-export const TEST_NAMES=Object.freeze(['Proportional drain with no inflow','Proportional growth with no outflow','Net growth from births and deaths',
- 'Constant inflow with a proportional drain','Goal seeking adjustment','Two stage aging chain',
- 'Third order material delay with the builtin','First order information smoothing']);
-export const LIMIT=2;
+// One private project per case: a hard two-call ceiling per case (the model,
+// then its explanation and title). A run measures one structureConformance
+// group, each test repeated in independent projects. The request itself
+// travels in the grant, prepared by the manual script from the eval category,
+// so the operator Worker stays free of the eval code.
 // One version names every ledger row, project and private resource of a run.
-// v2 added the private capture of rejected responses; v3 defers the narrative
-// to a second call. Earlier rows and resources stay as recorded.
-export const RUN='v3';
+// v2 captured rejected responses, v3 deferred the narrative, v4 measures the
+// harder group with replicates. Earlier rows and resources stay as recorded.
+export const RUN='v4';
+export const GROUP='harderStructures';
+export const REPLICATES=3;
+export const LIMIT=2;
+// Short case slugs and the exact test names of the group, in the same order.
+export const SLUGS=Object.freeze(['chain3','parallel-drains','derived-goal','percent-drain','unit-conversion','equalization','smth3-outflow','harvest-growth']);
+export const TEST_NAMES=Object.freeze(['Three stage aging chain','Constant inflow with two parallel drains','Adjustment toward a derived goal',
+ 'Drain stated as a percentage','Residence time stated in another time unit','Equalization between two stocks',
+ 'Outflow equal to a third order smooth of the inflow','Net growth with a constant harvest']);
+export const CASES=Object.freeze(SLUGS.flatMap(slug=>Array.from({length:REPLICATES},(_,i)=>slug+'-r'+(i+1))));
+export const testNameFor=name=>{const slug=String(name).replace(/-r\d+$/,'');return TEST_NAMES[SLUGS.indexOf(slug)];};
 export const PREFIX='one-shot-buffalo-structure-conformance-'+RUN+'-';
 export const probeId=name=>PREFIX+name;
 export const projectId=name=>'buffalo-structure-'+RUN+'-'+name;
@@ -22,7 +26,7 @@ export function validRequest(r){
   ['prompt','problemStatement','backgroundKnowledge'].every(k=>typeof r[k]==='string'&&r[k].length>0&&r[k].length<=4000);
 }
 export function validGrant(g,now=Date.now()){
- return CASES.includes(g?.case_name)&&g.test_name===TEST_NAMES[CASES.indexOf(g.case_name)]&&g.project===projectId(g.case_name)&&
+ return CASES.includes(g?.case_name)&&g.test_name===testNameFor(g.case_name)&&g.project===projectId(g.case_name)&&
   g.max_calls===LIMIT&&validRequest(g.request)&&/^[a-f0-9]{40}$/.test(g.source_commit)&&/^sha256:[a-f0-9]{64}$/.test(g.image_digest)&&
   uuid.test(g.run_id)&&Number.isSafeInteger(g.expires)&&g.expires>now&&g.expires-now<=22*60000;
 }

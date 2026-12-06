@@ -4,7 +4,21 @@ import {completion} from './gateway.mjs';
 import {engineCompletion} from './engine-gateway.mjs';
 import {ENGINE_ENDPOINT} from './engine-protocol.mjs';
 import {projectModel} from './project.mjs';
+import {projectStructure} from './project-structure.mjs';
 import {projectRuns} from './project-runs.mjs';
+import {projectSensitivity} from './project-sensitivity.mjs';
+import {projectCalibration} from './project-calibration.mjs';
+import {projectOptimization} from './project-optimization.mjs';
+import {projectVisualization} from './project-visualization.mjs';
+import {projectArtifactCatalog} from './artifact-catalog.mjs';
+import {projectNativeCatalog} from './native-run-catalog.mjs';
+import {projectExperimentCatalog} from './experiment-catalog.mjs';
+import {projectArtifactAudit} from './artifact-audit.mjs';
+import {projectCatalogAudit} from './catalog-audit.mjs';
+import {projectMultipartAudit} from './multipart-audit.mjs';
+import {projectParentAudit} from './parent-audit.mjs';
+import {projectNativeLtm} from './native-ltm.mjs';
+import {migrateNativeRun} from './native-run-migration.mjs';
 import {projectRunArtifact} from './project-run-artifacts.mjs';
 import {projectConversations} from './project-conversations.mjs';
 
@@ -54,7 +68,7 @@ export class ProjectRuntime extends DurableObject {
       await tx.put({bindingCalls:attempt,['inference:'+attempt]:receipt,...(replayKey?{[replayKey]:attempt}:{})});
       return attempt;
     }),(attempt,receipt)=>storage.put('inference:'+attempt,receipt),
-      {engineEnabled:this.env.ENGINE_INFERENCE_ENABLED==='true'});
+      {engineEnabled:this.env.ENGINE_INFERENCE_ENABLED==='true',sensitivityEnabled:this.env.FULL_SENSITIVITY_TOOLS==='true',structureEnabled:this.env.FULL_STRUCTURE_TOOLS==='true',calibrationEnabled:this.env.FULL_CALIBRATION_TOOLS==='true',optimizationEnabled:this.env.FULL_OPTIMIZATION_TOOLS==='true',visualizationEnabled:this.env.FULL_VISUALIZATION_TOOLS==='true'});
   }
   async stop(project){
     if(this.env.RUNTIME_ENABLED!=='true'||project!==this.env.AI_PROJECT||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))throw Error('STOP_NOT_AUTHORIZED');
@@ -72,7 +86,7 @@ export class ProjectRuntime extends DurableObject {
         await c.interceptOutboundHttps('*',intercept);
       }
       c.start({image:c.images.base,instance:'basic',enableInternet:false,env:{
-        AUTHENTICATION_KEY:this.env.APP_AUTH_KEY,PORT:'8080',WEBSOCKET_PORT:'8080',
+        AUTHENTICATION_KEY:this.env.APP_AUTH_KEY,PORT:'8080',WEBSOCKET_PORT:'8080',BUFFALO_NATIVE_LTM:'true',
         ...(ai?{BUFFALO_PRIVATE_MERLIN_MODEL:GEMMA}:{ }),
         ...(ai&&this.env.ENGINE_INFERENCE_ENABLED==='true'?{BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{})}});
     }
@@ -93,17 +107,66 @@ export class ProjectRuntime extends DurableObject {
     this.ready=true;
     return port;
   }
+  async simulateNative(project,body){
+    if(!this.env.APP_AUTH_KEY)return new Response(null,{status:503});
+    try{
+      await this.applicationPort(project);
+      return await this.ctx.container.getTcpPort(8081).fetch(new Request('http://container/simulate',{method:'POST',body}));
+    }catch{return new Response(null,{status:503});}
+  }
   async fetch(request){
     const url=new URL(request.url);
+    const project=request.headers.get('x-buffalo-project');
+    const blobs={enabled:this.env.FULL_ARTIFACT_R2==='true',bucket:this.env.ARTIFACTS,scope:this.ctx.id.toString()};
+    if(url.pathname.startsWith('/project/runs')&&(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project))))return deny();
+    const migration=/^\/project\/runs\/([^/]+)\/storage$/.exec(url.pathname);
+    if(migration)return migrateNativeRun(request,this.ctx.storage,migration[1],blobs);
+    const native=/^\/project\/runs\/([^/]+)\/ltm$/.exec(url.pathname);
+    if(native)return projectNativeLtm(request,this.ctx.storage,native[1],body=>this.simulateNative(request.headers.get('x-buffalo-project'),body),blobs);
     if(url.pathname==='/project/model')return projectModel(request,this.ctx.storage);
     const revision=/^\/project\/model\/revisions\/([1-9]\d{0,15})$/.exec(url.pathname);
     if(revision&&Number.isSafeInteger(Number(revision[1])))return projectModel(request,this.ctx.storage,Number(revision[1]));
+    const structure=/^\/project\/model\/revisions\/([1-9]\d{0,15})\/structure$/.exec(url.pathname);
+    if(structure&&Number.isSafeInteger(Number(structure[1])))return projectStructure(request,this.ctx.storage,Number(structure[1]));
     if(url.pathname.startsWith('/project/model/revisions'))return deny();
     if(url.pathname==='/project/conversations'||url.pathname.startsWith('/project/conversations/'))return projectConversations(request,this.ctx.storage);
-    if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage);
+    const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);
+    if(calibration){
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      return projectCalibration(request,this.ctx.storage,calibration[1],calibration[2]??null,blobs);
+    }
+    if(url.pathname.startsWith('/project/calibration'))return deny();
+    if(url.pathname==='/project/artifact-catalog'||url.pathname.startsWith('/project/artifact-catalog/')){
+      const project=request.headers.get('x-buffalo-project');
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      const index={scope:this.ctx.id.toString(),db:this.env.ARTIFACT_INDEX,enabled:this.env.FULL_ARTIFACT_R2==='true'&&this.env.FULL_ARTIFACT_CATALOG==='true'};
+      if(['/project/artifact-catalog/native-runs','/project/artifact-catalog/native-runs/reconcile'].includes(url.pathname))return projectNativeCatalog(request,this.ctx.storage,index);
+      if(['/project/artifact-catalog/experiments','/project/artifact-catalog/experiments/reconcile'].includes(url.pathname))return projectExperimentCatalog(request,this.ctx.storage,index);
+      if(url.pathname==='/project/artifact-catalog/audit')return projectArtifactAudit(request,this.ctx.storage,{...blobs,enabled:index.enabled});
+      if(url.pathname==='/project/artifact-catalog/audit-index')return projectCatalogAudit(request,this.ctx.storage,index);
+      if(url.pathname==='/project/artifact-catalog/audit-multipart')return projectMultipartAudit(request,this.ctx.storage,{...blobs,enabled:index.enabled});
+      if(url.pathname==='/project/artifact-catalog/audit-parents')return projectParentAudit(request,this.ctx.storage,index);
+      if(!['/project/artifact-catalog','/project/artifact-catalog/reconcile'].includes(url.pathname))return deny();
+      return projectArtifactCatalog(request,this.ctx.storage,index);
+    }
+    if(url.pathname==='/project/visualizations'||url.pathname.startsWith('/project/visualizations/')){
+      const project=request.headers.get('x-buffalo-project');
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      const id=url.pathname==='/project/visualizations'?null:url.pathname.slice('/project/visualizations/'.length);
+      return projectVisualization(request,this.ctx.storage,id,{enabled:this.env.FULL_ARTIFACT_R2==='true',bucket:this.env.ARTIFACTS,scope:this.ctx.id.toString()});
+    }
+    if(url.pathname==='/project/optimization'||url.pathname.startsWith('/project/optimization/')){
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      return projectOptimization(request,this.ctx.storage,url.pathname==='/project/optimization'?null:url.pathname.slice('/project/optimization/'.length),blobs);
+    }
+    if(url.pathname==='/project/sensitivity'||url.pathname.startsWith('/project/sensitivity/')){
+      if(!project||!idPattern.test(project)||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))return deny();
+      return projectSensitivity(request,this.ctx.storage,url.pathname==='/project/sensitivity'?null:url.pathname.slice('/project/sensitivity/'.length),blobs);
+    }
+    if(url.pathname==='/project/runs')return projectRuns(request,this.ctx.storage,null,blobs);
     const artifact=/^\/project\/runs\/([^/]+)\/(?:feedback|narratives\/([^/]+))$/.exec(url.pathname);
-    if(artifact)return projectRunArtifact(request,this.ctx.storage,artifact[1],artifact[2]);
-    if(url.pathname.startsWith('/project/runs/'))return projectRuns(request,this.ctx.storage,url.pathname.slice('/project/runs/'.length));
+    if(artifact)return projectRunArtifact(request,this.ctx.storage,artifact[1],artifact[2],blobs);
+    if(url.pathname.startsWith('/project/runs/'))return projectRuns(request,this.ctx.storage,url.pathname.slice('/project/runs/'.length),blobs);
     const attempt=/^\/project\/inference\/([1-9]\d{0,15})$/.exec(url.pathname);
     if(attempt){
       if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});

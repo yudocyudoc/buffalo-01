@@ -1,3 +1,4 @@
+import {hostedVisualizationPython} from './utilities/hostedVisualizationPython.js';
 import { spawn, fork } from 'child_process';
 import { existsSync, readdirSync, readFileSync, statSync, unlink, unlinkSync, mkdirSync } from 'fs';
 import { randomBytes } from 'crypto';
@@ -358,6 +359,7 @@ export class WorkerSpawner {
   static #bwrapStaticSuffix = null;
 
   static #buildBwrapStaticArgs() {
+    const visualizationPython=hostedVisualizationPython();
     const nodeBin = process.execPath;
     const nodeBinDir = dirname(nodeBin);
     const claudeBin = WorkerSpawner.#findBinary('claude');
@@ -402,7 +404,8 @@ export class WorkerSpawner {
     for (const dir of (process.env.PATH || '').split(':')) {
       if (!dir || dir.startsWith('/usr') || !existsSync(dir)) continue;
       const parent = dirname(dir);
-      const mountTarget = existsSync(join(parent, 'pyvenv.cfg')) ? parent : dir;
+      const mountTarget = visualizationPython && dir === dirname(visualizationPython.executable)
+        ? visualizationPython.root : existsSync(join(parent, 'pyvenv.cfg')) ? parent : dir;
       if (alreadyMounted.has(mountTarget)) continue;
       alreadyMounted.add(mountTarget);
       const parts = mountTarget.split('/').filter(Boolean);
@@ -505,7 +508,8 @@ export class WorkerSpawner {
               BUFFALO_PRIVATE_MERLIN_MODEL: process.env.BUFFALO_PRIVATE_MERLIN_MODEL,
               NODE_OPTIONS: '--import=/app/infra/private-merlin/provider.mjs'+
                  (process.env.BUFFALO_FULL_ENGINE_PROVIDER==='true'?' --import=/app/infra/full-runtime/engine-provider.mjs':''),
-               ...(process.env.BUFFALO_FULL_ENGINE_PROVIDER==='true'?{BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{})
+               ...(process.env.BUFFALO_FULL_ENGINE_PROVIDER==='true'?{BUFFALO_FULL_ENGINE_PROVIDER:'true'}:{}),
+               ...(process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?{BUFFALO_TEMPLATE_COMPARISON:'true',...(process.env.BUFFALO_TEMPLATE_FEEDBACK==='true'?{BUFFALO_TEMPLATE_FEEDBACK:'true'}:{})}:{}),
             } : {}),
             TOKEN_REPORTER_URL: process.env.TOKEN_REPORTER_URL,
             SESSION_ID: sessionId,

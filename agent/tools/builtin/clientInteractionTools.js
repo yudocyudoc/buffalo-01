@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {invalidateTemplateComparison,recordTemplateComparison} from './templateComparisonScope.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import {
@@ -225,6 +226,7 @@ export function createGetVariableDataTool(sessionManager, sessionId, sendToClien
           throw new Error(`Session not found: ${sessionId}`);
         }
 
+        invalidateTemplateComparison(session);
         const requestId = generateRequestId('vardata');
 
         // Send request to client for variable data
@@ -246,6 +248,7 @@ export function createGetVariableDataTool(sessionManager, sessionId, sendToClien
 
         const filename = `variable_data_${Date.now()}.json`;
         const { filePath, message } = sessionManager.writeDataToDisk(sessionId, filename, variableData);
+        recordTemplateComparison(session,filePath,variableData,runIds,variableNames,detailed);
 
         return createSuccessResponse({ message, filePath });
       } catch (error) {

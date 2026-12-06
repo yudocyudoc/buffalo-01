@@ -1,10 +1,14 @@
 ﻿import {ENDPOINT} from '../private-merlin/protocol.mjs';
 import {GEMMA,acceptedGemmaModel} from '../private-merlin/gemma-response.mjs';
 import {boundedJSON} from './provider-wire.mjs';
+import {SENSITIVITY_CLIENT_TOOLS} from './sensitivity-tool-contract.mjs';
+import {STRUCTURE_CLIENT_TOOLS} from './structure-tool-contract.mjs';
+import {CALIBRATION_CLIENT_TOOLS} from './calibration-tool-contract.mjs';
+import {OPTIMIZATION_CLIENT_TOOLS} from './optimization-tool-contract.mjs';
 
 // Original tool availability still comes from the agent and session; this is the transport capability ceiling.
-export const MODEL_TOOLS=new Set(['get_current_model','read_model_section','edit_variables','edit_relationships','edit_specs','edit_modules','update_model','run_model','get_run_info','get_variable_data','read_file']);
-const generationTools=new Set(['generate_quantitative_model','generate_qualitative_model']);
+export const MODEL_TOOLS=new Set(['get_current_model','read_model_section','edit_variables','edit_relationships','edit_specs','edit_modules','update_model','run_model','get_run_info','get_variable_data','read_file','get_feedback_information']);
+const engineTools=new Set(['generate_quantitative_model','generate_qualitative_model','generate_ltm_narrative']);
 const finishReasons=new Set(['stop','tool_calls','length','content_filter','function_call']);
 const maxTokens=2048;
 const reject=status=>new Response(null,{status});
@@ -18,7 +22,7 @@ function objectArguments(call){
   }catch{return false;}
 }
 
-function responseDiagnostic(result,offered){
+export function responseDiagnostic(result,offered){
   const choice=result?.choices?.[0], message=choice?.message, usage=result?.usage;
   const calls=message?.tool_calls??[];
   const toolFinish=choice?.finish_reason==='tool_calls';
@@ -49,14 +53,14 @@ function responseDiagnostic(result,offered){
     predicates,failed_predicates:failed};
 }
 
-export async function completion(request,ai,reserve,record,{engineEnabled=false}={}){
+export async function completion(request,ai,reserve,record,{engineEnabled=false,sensitivityEnabled=false,calibrationEnabled=false,optimizationEnabled=false,visualizationEnabled=false,structureEnabled=false}={}){
   if(request.url!==ENDPOINT || request.method!=='POST' || !ai?.run)return reject(403);
   let body;
   try{body=await boundedJSON(request.body,512*1024);}catch{return reject(400);}
   if(body?.model!==GEMMA || body.stream || !Array.isArray(body.messages) || !body.messages.length ||
     !body.messages.every(m=>['system','assistant','tool','user'].includes(m?.role)) ||
     !Array.isArray(body.tools))return reject(400);
-  const tools=body.tools.filter(t=>t?.type==='function' && (MODEL_TOOLS.has(t.function?.name)||(engineEnabled&&generationTools.has(t.function?.name))));
+  const tools=body.tools.filter(t=>t?.type==='function' && (MODEL_TOOLS.has(t.function?.name)||(structureEnabled===true&&STRUCTURE_CLIENT_TOOLS.includes(t.function?.name))||(sensitivityEnabled===true&&SENSITIVITY_CLIENT_TOOLS.includes(t.function?.name))||(calibrationEnabled===true&&CALIBRATION_CLIENT_TOOLS.includes(t.function?.name))||(optimizationEnabled===true&&OPTIMIZATION_CLIENT_TOOLS.includes(t.function?.name))||(visualizationEnabled===true&&t.function?.name==='create_visualization')||(engineEnabled&&engineTools.has(t.function?.name))));
   const offered=new Set(tools.map(t=>t.function.name));
   const wire={messages:body.messages,...(tools.length?{tools}:{}),max_completion_tokens:maxTokens,
     stream:false,chat_template_kwargs:{enable_thinking:false}};

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {templateFeedbackEnabled,invalidateTemplateComparison,recordTemplateFeedback} from './templateComparisonScope.js';
 import { createFeedbackRequestMessage } from '../../utilities/MessageProtocol.js';
 import { generateRequestId, createSuccessResponse, createErrorResponse } from './toolHelpers.js';
 
@@ -20,6 +21,7 @@ export function createGetFeedbackInformationTool(sessionManager, sessionId, send
           throw new Error(`Session not found: ${sessionId}`);
         }
 
+        if(templateFeedbackEnabled())invalidateTemplateComparison(session);
         const requestId = generateRequestId('feedback');
 
         // Send request to client for feedback data
@@ -40,10 +42,9 @@ export function createGetFeedbackInformationTool(sessionManager, sessionId, send
 
         const feedbackData = await resultPromise;
 
-        const { filePath } = sessionManager.writeDataToDisk(sessionId, 'feedback.json', {
-          feedbackContent: feedbackData.feedbackContent,
-          runIds: feedbackData.runIds
-        });
+        const cacheData = { feedbackContent: feedbackData.feedbackContent, runIds: feedbackData.runIds };
+        const { filePath } = sessionManager.writeDataToDisk(sessionId, 'feedback.json', cacheData);
+        recordTemplateFeedback(session,filePath,cacheData,runIds);
 
         return createSuccessResponse({
           message: 'Feedback information cached. Other tools will load it automatically — you do not need to read this file.',

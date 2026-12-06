@@ -8,22 +8,25 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
  if(edit&&!scenario)assertDemand(model,'3');
  if(scenario)check(edit&&typeof scenario.message==='string'&&typeof scenario.verify==='function','INVALID_SCENARIO');
  return new Promise((resolve,reject)=>{
-  let id,stage='created',queue=Promise.resolve(),done=false,updated=0,output=null;
+  const strict=scenario?.requireTerminal===true;
+  let id,stage='created',queue=Promise.resolve(),done=false,updated=0,output=null,rawOutput=null,fidelity=null,terminal=null,verifiedTrace=null;
   const finish=error=>{
    if(done)return;done=true;clearTimeout(timer);
    for(const [type,listener] of [['message',message],['error',fail],['close',closed]])ws.removeEventListener(type,listener);
    if(error){try{ws.close(1008,'SESSION_FAILED')}catch{}reject(error)}
-   else resolve({session_id:id,updated,output,tools});
+   else resolve({session_id:id,updated,output,tools:strict?structuredClone(verifiedTrace):tools,...(strict?{terminal_verified:true}:{}),...(scenario?.finalizeOutput?{rawOutput,fidelity}:{})});
   };
   const send=(type,body={})=>ws.send(JSON.stringify({type,sessionId:id,...body}));
   const dispatch=async event=>{
    check(!done&&Date.now()<deadline&&typeof event.data==='string'&&event.data.length<=262144,'INVALID_WS_FRAME');
    const m=JSON.parse(event.data);
    if(id)check(m.sessionId===id,'SESSION_MISMATCH');
+   if(strict&&stage==='disconnect'&&['tool_call_notification','tool_call_completed','agent_text','agent_complete','visualization'].includes(m.type))throw Error('POST_COMPLETE_FRAME');
    switch(m.type){
     case 'session_created':
      check(stage==='created'&&/^sess_[a-f0-9]{32}$/.test(m.sessionId),'EXPECTED_SESSION');
      id=m.sessionId;stage='initializing';
+     if(scenario?.onSessionCreated)await scenario.onSessionCreated(id);
      send('initialize_session',{authenticationKey:key,clientProduct:'SD-AI integration',clientVersion:'1.0',clientId:'full-runtime-test',mode,model,tools:[],...(scenario?.capabilities??{}),...(historicalMessages?{historicalMessages}:{})});break;
     case 'session_ready':{
      check(stage==='initializing','EXPECTED_READY');
@@ -44,36 +47,65 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
      check(stage==='chat','UNEXPECTED_MODEL_REQUEST');
      send('tool_call_response',{callId:m.requestId,result:model,isError:false});break;
     case 'update_model':
-     check(stage==='chat'&&typeof save==='function','UNEXPECTED_UPDATE');
+     check(stage==='chat'&&!scenario?.readOnly&&typeof save==='function','UNEXPECTED_UPDATE');
      const saved=await save(m.modelData);
      if(journal)await journal.modelAccepted(m.requestId,saved);
      model=m.modelData;updated++;
      send('tool_call_response',{callId:m.requestId,result:model,isError:false});break;
+    case 'tool_call_request':{
+     check(stage==='chat'&&scenario?.clientToolNames?.includes(m.toolName)&&typeof scenario.clientReply==='function','UNSUPPORTED_DYNAMIC_CLIENT_REQUEST');
+     const {result,isError}=await scenario.clientReply(m,structuredClone(model));
+     send('tool_call_response',{callId:m.callId,result,isError});break;
+    }
+    case 'feedback_request':
     case 'run_model':
     case 'get_run_info':
     case 'get_variable_data':{
-     check(stage==='chat'&&typeof scenario?.clientRequest==='function','UNSUPPORTED_CLIENT_REQUEST');
-     const result=await scenario.clientRequest(m,structuredClone(model));
-     send('tool_call_response',{callId:m.requestId,result,isError:false});break;
+     check(stage==='chat'&&(typeof scenario?.clientRequest==='function'||typeof scenario?.clientReply==='function'),'UNSUPPORTED_CLIENT_REQUEST');
+     const current=structuredClone(model);
+     const {result,isError}=scenario.clientReply?await scenario.clientReply(m,current):{result:await scenario.clientRequest(m,current),isError:false};
+     send('tool_call_response',{callId:m.requestId,result,isError});break;
     }
+    case 'visualization':
+     if(scenario?.onVisualization){
+      check(stage==='chat'&&m.format==='svg'&&typeof m.visualizationId==='string'&&typeof m.data==='string','INVALID_VISUALIZATION_FRAME');
+      await scenario.onVisualization(structuredClone(m));
+     }
+     break;
     case 'tool_call_notification':
     case 'tool_call_completed':
+     if(strict){check(stage==='chat','TOOL_OUTSIDE_CHAT');terminal=null;}
      check(tools.length<256,'TOOL_TRACE_LIMIT');
      tools.push({event:m.type,callId:m.callId,name:m.toolName,isError:m.isError});
+     if (m.type==='tool_call_completed' && scenario?.onToolCompleted) await scenario.onToolCompleted(m);
      if(journal)await journal.event(m.type==='tool_call_notification'?
        {type:'tool_started',call_id:m.callId,tool_name:m.toolName,...(m.arguments===undefined?{}:{arguments:m.arguments})}:
        {type:'tool_completed',call_id:m.callId,tool_name:m.toolName,is_error:m.isError,...(m.result===undefined?{}:{result:m.result})});
      break;
     case 'agent_text':
+     if(strict&&stage==='chat'&&!m.isThinking&&!m.isProgress){check(typeof m.content==='string'&&m.content.trim().length>0&&m.content.length<=24000,'INVALID_TERMINAL_OUTPUT');terminal=m.content;}
      if(stage==='chat'&&!m.isThinking&&typeof m.content==='string'){
-      output=m.content.slice(0,24000);
-      if(journal&&!m.isProgress&&m.content.length)await journal.event({type:'assistant_text',content:m.content});
+      if(scenario?.finalizeOutput){
+       // The factual client does not stream or journal unvalidated model text.
+       // Only the final non-progress frame is eligible for reference selection.
+       if(!m.isProgress)rawOutput=m.content.length<=24000?m.content:null;
+      }else{
+       if(!strict||!m.isProgress)output=m.content.slice(0,24000);
+       if(journal&&!m.isProgress&&m.content.length)await journal.event({type:'assistant_text',content:m.content});
+      }
      }
      break;
     case 'agent_complete':
      check(stage==='chat'&&m.status==='success','AGENT_NOT_SUCCESS');
-     if(scenario)await scenario.verify(model,tools);else assertDemand(model,'5');
-     check(updated>0,'MODEL_NOT_UPDATED');
+     if(strict){check(terminal!==null,'TERMINAL_OUTPUT_REQUIRED');verifiedTrace=structuredClone(tools);}
+     if(scenario)await scenario.verify(model,strict?structuredClone(verifiedTrace):tools);else assertDemand(model,'5');
+     if (!scenario?.readOnly) check(updated>0,'MODEL_NOT_UPDATED');
+     if(scenario?.finalizeOutput){
+      fidelity=await scenario.finalizeOutput(rawOutput);
+      check(typeof fidelity?.output==='string'&&fidelity.output.length>0,'INVALID_FINALIZED_OUTPUT');
+      output=fidelity.output;
+      if(journal)await journal.event({type:'assistant_text',content:output});
+     }
      if(journal)await journal.complete();
      stage='disconnect';send('disconnect');break;
     case 'error':throw Error('ORIGINAL_AGENT_ERROR');
@@ -81,7 +113,7 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
   };
   const message=event=>{queue=queue.then(()=>dispatch(event)).catch(finish)};
   const fail=()=>finish(Error('WS_ERROR'));
-  const closed=event=>{queue.then(()=>finish(event.code===1000&&stage==='disconnect'?null:Error('WS_INCOMPLETE')),finish)};
+  const closed=event=>{queue.then(()=>finish(event.code===1000&&stage==='disconnect'&&(!strict||(verifiedTrace!==null&&terminal!==null))?null:Error('WS_INCOMPLETE')),finish)};
   const timer=setTimeout(()=>finish(Error('WS_TIMEOUT')),Math.max(0,deadline-Date.now()));
   ws.addEventListener('message',message);ws.addEventListener('error',fail);ws.addEventListener('close',closed);ws.accept?.();
  });

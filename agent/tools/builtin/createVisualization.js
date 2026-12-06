@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { createSuccessResponse, createErrorResponse, selectEngineModel } from './toolHelpers.js';
 import { APP_ROOT, isWithin } from '../pathConfinement.js';
+import {templateComparisonEnabled,requireTemplateComparison,consumeTemplateComparison} from './templateComparisonScope.js';
 
 // Detect run-keyed format: { runId: { time: [...], varName: [...], ... } }
 export function isRunKeyedFormat(data) {
@@ -81,7 +82,9 @@ Use useAICustom=true to have AI generate custom matplotlib code for complex visu
         // CLI's session state under HOME, anything else bwrap mounts. A non-JSON
         // target leaks too — JSON.parse puts a snippet of the input in its message,
         // and that message is returned to the model verbatim below.
-        const roots = [sessionManager.getSessionTempDir(sessionId), APP_ROOT].filter(Boolean);
+        const scoped=templateComparisonEnabled();
+        const grant=scoped?requireTemplateComparison(sessionManager.getSession(sessionId),{type,filePath,variables,title,description,usePython,useAICustom,difficulty,dataDescription,visualizationGoal,options}):null;
+        const roots = [sessionManager.getSessionTempDir(sessionId), ...(scoped?[]:[APP_ROOT])].filter(Boolean);
         if (!roots.some(root => isWithin(filePath, root))) {
           return createErrorResponse(
             `Reading outside the session directory is not allowed: ${filePath}. `
@@ -90,6 +93,7 @@ Use useAICustom=true to have AI generate custom matplotlib code for complex visu
 
         const fileContent = readFileSync(filePath, 'utf8');
         const rawData = JSON.parse(fileContent);
+        if(grant)consumeTemplateComparison(grant,rawData);
 
         let data, resolvedVariables, extraOptions;
         let resolvedType = type;

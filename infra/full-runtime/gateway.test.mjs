@@ -80,8 +80,8 @@ test('accepted text and correlated tool responses pass through after recording',
   }
 });
 
-test('all seven editing and four simulation/data tools preserve original offered schemas; no other tools added',async()=>{
- const names=['get_current_model','read_model_section','edit_variables','edit_relationships','edit_specs','edit_modules','update_model','run_model','get_run_info','get_variable_data','read_file'];
+test('editing, simulation and feedback tools preserve the original offered schemas',async()=>{
+ const names=['get_current_model','read_model_section','edit_variables','edit_relationships','edit_specs','edit_modules','update_model','run_model','get_run_info','get_variable_data','read_file','get_feedback_information'];
  assert.deepEqual([...MODEL_TOOLS],names);
  const definitions=names.map(name=>({type:'function',function:{name,description:'original '+name,parameters:{type:'object',properties:{value:{type:'number'}}}}}));
  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'test'}],tools:[...definitions,tool('write_file'),tool('generate_quantitative_model')]})});
@@ -102,7 +102,9 @@ test('generation requires engine permission and the specific original tool offer
    ['generate_qualitative_model','generate_qualitative_model',true,200],
    ['generate_qualitative_model','generate_qualitative_model',false,422],
    ['generate_quantitative_model','generate_quantitative_model',false,422],
-   ['generate_quantitative_model','generate_qualitative_model',true,422]
+   ['generate_quantitative_model','generate_qualitative_model',true,422],
+   ['generate_ltm_narrative','generate_ltm_narrative',true,200],
+   ['generate_ltm_narrative','generate_ltm_narrative',false,422]
  ]){
    const generation=tool(offered);
    const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'test'}],tools:[generation,tool('write_file')]})});
@@ -111,5 +113,75 @@ test('generation requires engine permission and the specific original tool offer
      return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{type:'function',id:'g',function:{name:chosen,arguments:'{}'}}]}}]};
    }},()=>1,()=>{},{engineEnabled:enabled});
    assert.equal(response.status,status);
+ }
+});
+
+
+import {SENSITIVITY_CLIENT_TOOLS} from './sensitivity-tool-contract.mjs';
+test('sensitivity opt-in is scoped and is scoped to its own opt-in',async()=>{
+ for(const options of [{},{sensitivityEnabled:true}]){
+  const names=[...SENSITIVITY_CLIENT_TOOLS,'client_unknown','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'grid'}],tools:names.map(tool)})});
+  const allowed=options.sensitivityEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?SENSITIVITY_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'grid',type:'function',function:{name:'client_run_sensitivity',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+import {CALIBRATION_CLIENT_TOOLS} from './calibration-tool-contract.mjs';
+test('calibration tools are opt-in, session-offered',async()=>{
+ for(const [options,declare] of [[{},true],[{calibrationEnabled:true},true],[{calibrationEnabled:true},false]]){
+  const names=[...(declare?CALIBRATION_CLIENT_TOOLS:[]),'client_upload_calibration_data','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'calibrate'}],tools:names.map(tool)})});
+  const allowed=declare&&options.calibrationEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?CALIBRATION_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'calibrate',type:'function',function:{name:'client_evaluate_calibration_grid',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+import {OPTIMIZATION_CLIENT_TOOLS} from './optimization-tool-contract.mjs';
+test('optimization tools are separately opt-in, session-offered',async()=>{
+ for(const [options,declare] of [[{},true],[{optimizationEnabled:true},true],[{optimizationEnabled:true},false],[{calibrationEnabled:true,sensitivityEnabled:true},true]]){
+  const names=[...(declare?OPTIMIZATION_CLIENT_TOOLS:[]),'client_apply_optimization','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'optimize'}],tools:names.map(tool)})});
+  const allowed=declare&&options.optimizationEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?OPTIMIZATION_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'optimize',type:'function',function:{name:'client_run_optimization',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+test('original template visualization opt-in does not expose CLD drawing or custom tools',async()=>{
+ for(const options of [{},{visualizationEnabled:true}]){
+  const names=['create_visualization','draw_causal_loop_diagram','client_create_visualization','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'plot'}],tools:names.map(tool)})});
+  const allowed=options.visualizationEnabled;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?['create_visualization']:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'viz',type:'function',function:{name:'create_visualization',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});
+
+import {STRUCTURE_CLIENT_TOOLS} from './structure-tool-contract.mjs';
+test('structure analysis tool is offered only when explicitly enabled',async()=>{
+ for(const options of [{},{structureEnabled:true},{sensitivityEnabled:true}]){
+  const names=[...STRUCTURE_CLIENT_TOOLS,'client_unknown','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'structure'}],tools:names.map(tool)})});
+  const allowed=options.structureEnabled===true;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?STRUCTURE_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'structure',type:'function',function:{name:'client_get_structure_analysis',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
  }
 });

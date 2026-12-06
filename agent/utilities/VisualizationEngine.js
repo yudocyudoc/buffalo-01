@@ -1,3 +1,4 @@
+import {hostedVisualizationPython} from './hostedVisualizationPython.js';
 import { randomBytes } from 'crypto';
 import { join, resolve, normalize, dirname } from 'path';
 import { writeFileSync, readFileSync, existsSync, unlinkSync } from 'fs';
@@ -722,6 +723,7 @@ with open('${paramsPath}', 'r') as f:
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 import matplotlib.patches as mpatches
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterFlat()}
@@ -778,6 +780,7 @@ print('Visualization saved')
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 import numpy as np
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterFlat()}
@@ -801,6 +804,7 @@ ax.grid(True, alpha=0.3)
 
 cbar = plt.colorbar(scatter, ax=ax)
 cbar.set_label(params['timeLabel'], fontsize=10)
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"cbar.solids.set_rasterized(False)":''}
 
 plt.tight_layout()
 plt.savefig('${outputPath}', format='svg', bbox_inches='tight')
@@ -836,6 +840,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
+${process.env.BUFFALO_TEMPLATE_FEEDBACK==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterFlat()}
 fig, ax = plt.subplots(figsize=tuple(params['figsize']))
@@ -916,7 +921,7 @@ print('Visualization saved')
       figsize: [(options.width || 800) / 100, (options.height || 600) / 100],
       timeRange: options.timeRange ?? null,
       variableKey: variable,
-      xLabel: 'Time',
+      xLabel: options.timeUnits ? `Time (${options.timeUnits})` : 'Time',
       yLabel: options.seriesUnits?.[variable] ? `${variable} (${options.seriesUnits[variable]})` : variable,
       title: options.title || `Comparison: ${variable}`
     };
@@ -925,6 +930,7 @@ print('Visualization saved')
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+${process.env.BUFFALO_TEMPLATE_COMPARISON==='true'?"matplotlib.rcParams['path.simplify'] = False":''}
 ${this.#scriptPreamble(dataPath, paramsPath)}
 ${this.#timeRangeFilterRunKeyed()}
 fig, ax = plt.subplots(figsize=tuple(params['figsize']))
@@ -1094,14 +1100,16 @@ print('Visualization saved')
    */
   async executePythonScript(scriptPath) {
     const validatedPath = this.validatePath(scriptPath);
+    const hosted=hostedVisualizationPython();
 
     return new Promise((resolve, reject) => {
-      const pythonProcess = spawn('python3', [validatedPath], {
+      const pythonProcess = spawn(hosted?.executable ?? 'python3', hosted ? ['-I',validatedPath] : [validatedPath], {
         cwd: this.resolvedTempDir,
         env: {
           PATH: process.env.PATH,
           HOME: this.resolvedTempDir,
           TMPDIR: this.resolvedTempDir,
+          ...(hosted?{LD_LIBRARY_PATH:hosted.libraryPath}:{}),
         },
         timeout: 70000,
       });

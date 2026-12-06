@@ -7,8 +7,12 @@ export const MODEL_RETURNED='FULL_REMOTE_STRUCTURE_MODEL_RETURNED';
 export const NO_MODEL='FULL_REMOTE_STRUCTURE_NO_MODEL';
 const table='buffalo_stage3b8r1_receipts';
 const check=(ok,reason)=>{if(!ok)throw Error(reason)};
+// A completed receipt: either an observed provider response, or a binding
+// exception (a measured outcome without usage). An unclosed RESERVED step is not.
 export function validReceipt(r){
- return r?.channel==='original-engine'&&acceptedGemmaModel(r.response_model)&&Number.isSafeInteger(r.usage?.prompt_tokens)&&
+ if(r?.channel!=='original-engine')return false;
+ if(r.status==='FAILED')return r.stage==='BINDING_INVOKE'&&r.usage===null;
+ return acceptedGemmaModel(r.response_model)&&Number.isSafeInteger(r.usage?.prompt_tokens)&&
   Number.isFinite(r.neurons)&&r.neurons>=0&&typeof r.status==='string';
 }
 export async function runStructure(env){
@@ -54,7 +58,13 @@ export async function runStructure(env){
    const c=await req('/project/inference/'+r.attempt+'/rejected');
    e.rejected_captures.push(c.ok?{attempt:r.attempt,...await c.json()}:{attempt:r.attempt,unavailable:c.status});
   }
-  if(e.rest_success&&Array.isArray(result.model?.variables)){e.model=result.model;e.status=MODEL_RETURNED;}
+  if(e.rest_success&&Array.isArray(result.model?.variables)){
+   e.model=result.model;e.status=MODEL_RETURNED;
+   // Whether the deferred narrative reached the original API response.
+   const info=result.supportingInfo;
+   e.explanation_present=typeof info?.explanation==='string'&&info.explanation.trim().length>0;
+   e.title_present=typeof info?.title==='string'&&info.title.trim().length>0;
+  }
   else e.status=NO_MODEL;
  }catch(error){
   e.failure_stage=stage;e.failure_code=/^[A-Z_]{1,80}$/.test(error?.message??'')?error.message:'REMOTE_EXECUTION_FAILURE';

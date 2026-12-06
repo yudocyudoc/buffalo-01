@@ -7,11 +7,11 @@ import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {api,query} from '../private-merlin/manual-r.mjs';
 import {CLEANUP_WAIT_MS} from '../buffalo-r1/timing.mjs';
-import {CASES,TEST_NAMES,LIMIT,PREFIX,probeId,projectId,validGrant} from './remote-structure-cases.mjs';
+import {CASES,TEST_NAMES,LIMIT,RUN,PREFIX,probeId,projectId,validGrant} from './remote-structure-cases.mjs';
 import {MODEL_RETURNED,NO_MODEL,validReceipt} from './remote-structure-operator.mjs';
 import {groups,evaluate} from '../../evals/categories/structureConformance.js';
 const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
-export const APP='buffalo-full-structure-v2-private',OP='buffalo-full-structure-v2-operator';
+export const APP='buffalo-full-structure-'+RUN+'-private',OP='buffalo-full-structure-'+RUN+'-operator';
 const folder='infra/full-runtime/',out=process.env.RUNNER_TEMP+'/buffalo-full-structure';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const save=(name,x)=>{mkdirSync(out,{recursive:true});writeFileSync(out+'/'+name+'.json',JSON.stringify(x,null,2)+'\n')};
@@ -39,7 +39,7 @@ export function configs(runtime,operator,ref,source,name,run_id,expires){
  const armed=structuredClone(disabled);
  const g={case_name:name,test_name:caseTest(name).name,project:projectId(name),max_calls:LIMIT,request:requestFor(name),
   source_commit:source,image_digest:ref.split('@')[1],run_id,expires};
- Object.assign(armed.runtime.vars,{RUNTIME_ENABLED:'true',ENGINE_INFERENCE_ENABLED:'true',AI_PROJECT:g.project,AI_MAX_CALLS:String(LIMIT),AI_EXPIRES_AT:new Date(expires).toISOString(),ENGINE_REJECTED_CAPTURE:'private-experiment'});
+ Object.assign(armed.runtime.vars,{RUNTIME_ENABLED:'true',ENGINE_INFERENCE_ENABLED:'true',AI_PROJECT:g.project,AI_MAX_CALLS:String(LIMIT),AI_EXPIRES_AT:new Date(expires).toISOString(),ENGINE_REJECTED_CAPTURE:'private-experiment',ENGINE_DEFERRED_NARRATIVE:'true'});
  armed.runtime.ai={binding:'AI'};armed.operator.vars.FULL_STRUCTURE_GRANT=JSON.stringify(g);armed.operator.triggers.crons=['* * * * *'];
  return{disabled,armed,g};
 }
@@ -66,8 +66,8 @@ async function privateCheck(name,armed,hasSecret=armed){
  if(name===APP){
   assert.equal(value('RUNTIME_ENABLED'),String(armed));assert.equal(value('ENGINE_INFERENCE_ENABLED'),String(armed));
   assert.equal(bindings.some(b=>b.name==='AI'),armed);
-  if(armed){const g=load('grant');assert.equal(value('AI_PROJECT'),g.project);assert.equal(value('AI_MAX_CALLS'),String(LIMIT));assert.equal(value('AI_EXPIRES_AT'),new Date(g.expires).toISOString());assert.equal(value('ENGINE_REJECTED_CAPTURE'),'private-experiment')}
-  else for(const k of ['AI_PROJECT','AI_MAX_CALLS','AI_EXPIRES_AT','ENGINE_REJECTED_CAPTURE'])assert(!bindings.some(b=>b.name===k));
+  if(armed){const g=load('grant');assert.equal(value('AI_PROJECT'),g.project);assert.equal(value('AI_MAX_CALLS'),String(LIMIT));assert.equal(value('AI_EXPIRES_AT'),new Date(g.expires).toISOString());assert.equal(value('ENGINE_REJECTED_CAPTURE'),'private-experiment');assert.equal(value('ENGINE_DEFERRED_NARRATIVE'),'true')}
+  else for(const k of ['AI_PROJECT','AI_MAX_CALLS','AI_EXPIRES_AT','ENGINE_REJECTED_CAPTURE','ENGINE_DEFERRED_NARRATIVE'])assert(!bindings.some(b=>b.name===k));
  }else assert.equal(value('FULL_STRUCTURE_GRANT'),armed?JSON.stringify(load('grant')):'null');
  assert.equal(secrets.length,hasSecret?1:0);if(hasSecret)assert.equal(secrets[0].name,'APP_AUTH_KEY');
  assert.equal(schedules.schedules.length,armed&&name===OP?1:0);
@@ -81,6 +81,13 @@ async function waitClean(hasSecret,ms){
  for(;;){try{await cleanCheck(hasSecret);return}catch(e){if(Date.now()>=deadline)throw e;await sleep(5000)}}
 }
 // Offline grading of the archived receipts; no Cloudflare access needed.
+// OK when the narrative step succeeded, MISSING when the model came back
+// without it, NOT_REACHED when the model step itself did not succeed.
+export function narrativeOutcome(x){
+ const steps=x.inferences??[],model=steps.find(r=>r.step==='model'),narrative=steps.find(r=>r.step==='narrative');
+ if(!model||model.status!=='OK')return 'NOT_REACHED';
+ return narrative?.status==='OK'?'OK':'MISSING';
+}
 export function grade(receipts){
  const cases=CASES.map((name,i)=>{
   const x=receipts[name]??{case_name:name,status:'NOT_OBSERVED'};
@@ -89,6 +96,8 @@ export function grade(receipts){
   return {name,test:test.name,status:x.status,failure_stage:x.failure_stage,failure_code:x.failure_code,engine_error:x.engine_error,
    calls:x.inferences?.length??0,finish_reasons:(x.inferences??[]).map(r=>r.finish_reason),receipts_valid:(x.inferences??[]).every(validReceipt),
    container_stopped:x.container_stopped,passed:failures!==null&&failures.length===0,failures,
+   steps:(x.inferences??[]).map(r=>({step:r.step??null,status:r.status,finish_reason:r.finish_reason??null,completion_tokens:r.usage?.completion_tokens??null})),
+   narrative:narrativeOutcome(x),explanation_present:x.explanation_present,title_present:x.title_present,
    // Short excerpts for diagnosis; the full bounded text stays in the private D1 ledger.
    rejected:(x.rejected_captures??[]).map(c=>({attempt:c.attempt,finish_reason:c.finish_reason,unavailable:c.unavailable,
     fields:Object.fromEntries(Object.entries(c.fields??{}).map(([k,f])=>[k,{length:f.length,sha256:f.sha256,head:f.text.slice(0,600),tail:f.text.slice(-600)}]))}))};
@@ -96,7 +105,7 @@ export function grade(receipts){
  const infrastructure=cases.every(c=>[MODEL_RETURNED,NO_MODEL].includes(c.status)&&c.container_stopped&&c.receipts_valid&&c.calls<=LIMIT);
  return {mode:'native_workers_ai_binding',engine:'quantitative',category:'structureConformance',cases,
   models_returned:cases.filter(c=>c.status===MODEL_RETURNED).length,passed:cases.filter(c=>c.passed).length,total:cases.length,
-  total_calls:cases.reduce((s,c)=>s+c.calls,0),infrastructure_complete:infrastructure};
+  total_calls:cases.reduce((s,c)=>s+c.calls,0),narratives:cases.filter(c=>c.narrative==='OK').length,infrastructure_complete:infrastructure};
 }
 async function main(){
  const [phase,name]=process.argv.slice(2);

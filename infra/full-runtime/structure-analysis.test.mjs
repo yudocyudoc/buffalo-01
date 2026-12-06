@@ -33,6 +33,7 @@ test('equivalent rewrites of S\' = 5 - S/10 give the same first-order law', () =
     assert.equal(l.class, 'first_order_adjustment', name);
     assert(Math.abs(l.k_nominal - 0.1) < 1e-12, name);
     assert(Math.abs(l.time_constant_nominal - 10) < 1e-9, name);
+    assert(Math.abs(l.goal_nominal - 50) < 1e-9, name);
   }
 });
 
@@ -193,5 +194,8 @@ test('a declared inflow that is a constant zero does not turn a drain into an ad
   // Nonzero constants and zero values that vary in time remain forcing.
   assert.equal(law(model([stock(['in'], ['out']), flow('in', '3'), flow('out', 'S/8')])).class, 'first_order_adjustment');
   assert.equal(law(model([stock(['in'], ['out']), flow('in', 'STEP(5, 10)'), flow('out', 'S/8')])).class, 'first_order_adjustment');
+  // A goal exists only for a stable adjustment toward a nominally constant forcing.
+  assert.equal(law(model([stock(['in'], ['out']), flow('in', '3'), flow('out', 'S/8')])).goal_nominal, 24);
+  assert.equal(law(model([stock(['in'], []), flow('in', '3 + S*0.1')])).goal_nominal, undefined);
   assert.equal(analyzeStructure(model([stock(['in'], ['out']), flow('in', '5'), flow('out', 'S/T'), aux('T', '10')])).stocks[0].net_law.k, '1 / T');
 });

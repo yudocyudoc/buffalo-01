@@ -20,7 +20,7 @@
 import {parseEquation} from '../../evals/utilities/units/equationParser.js';
 import {lintFormulations} from '../../evals/utilities/formulationLint.js';
 
-export const STRUCTURE_ANALYZER_VERSION = 'buffalo-structure-analysis/3';
+export const STRUCTURE_ANALYZER_VERSION = 'buffalo-structure-analysis/4';
 export const STRUCTURE_ANALYSIS_SCHEMA = 'BUFFALO_STRUCTURE_ANALYSIS_V1';
 
 // Argument positions follow the XMILE builtin signatures.
@@ -411,7 +411,11 @@ export function analyzeStructure(model) {
           if (forced) {
             entry.net_law.forcing = render(b);
             const bn = nominal(b);
-            if (finite(bn)) entry.net_law.forcing_nominal = bn;
+            if (finite(bn)) {
+              entry.net_law.forcing_nominal = bn;
+              // The level a first-order adjustment converges to: b / k.
+              if (entry.net_law.class === 'first_order_adjustment') entry.net_law.goal_nominal = bn / k;
+            }
           }
         }
       } catch (error) {

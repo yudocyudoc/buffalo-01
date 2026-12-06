@@ -8,6 +8,9 @@
 //   - outflows built from a native delay of the stock's own inflows;
 //   - the class of the instantaneous net law dS/dt = b - k*S, or an explicit
 //     reason why it cannot be classified.
+// It also carries the findings of the existing formulation linter
+// (evals/utilities/formulationLint.js): embedded constants, unguarded
+// divisions by stocks, hard-coded time switches and overloaded equations.
 //
 // Every claim is structural or nominal. Units, initial values, array
 // subscripts and dynamic equivalence are not verified. Native delays are
@@ -15,8 +18,9 @@
 // expanded or treated as an algebraic function of its input.
 
 import {parseEquation} from '../../evals/utilities/units/equationParser.js';
+import {lintFormulations} from '../../evals/utilities/formulationLint.js';
 
-export const STRUCTURE_ANALYZER_VERSION = 'buffalo-structure-analysis/1';
+export const STRUCTURE_ANALYZER_VERSION = 'buffalo-structure-analysis/2';
 export const STRUCTURE_ANALYSIS_SCHEMA = 'BUFFALO_STRUCTURE_ANALYSIS_V1';
 
 // Argument positions follow the XMILE builtin signatures.
@@ -429,13 +433,18 @@ export function analyzeStructure(model) {
 
   const counts = {};
   for (const s of stocks) counts[s.net_law.class] = (counts[s.net_law.class] || 0) + 1;
+  // Formulation best-practice findings from the existing deterministic linter.
+  let formulation;
+  try { formulation = lintFormulations(model); } catch (error) { formulation = null; }
   return {
     schema: STRUCTURE_ANALYSIS_SCHEMA,
     analyzer_version: STRUCTURE_ANALYZER_VERSION,
     stocks,
     native_delays: nativeCalls,
+    formulation_findings: formulation ?? [],
     summary: {stocks: stocks.length, net_law_classes: counts, native_delays: nativeCalls.length,
-      equations_not_parsed: [...parseErrors.keys()].length},
+      equations_not_parsed: [...parseErrors.keys()].length,
+      formulation_findings: formulation === null ? null : formulation.length},
     limits: ['units_not_verified', 'initial_values_not_checked', 'arrays_and_modules_not_expanded',
       'nominal_parameter_values_only', 'no_dynamic_equivalence_claim'],
   };

@@ -163,3 +163,19 @@ test('analysis route binds the record to the exact stored revision and stores it
   assert.equal((await projectStructure(request(), store, 3)).status, 404);
   assert.equal((await projectStructure(request('PUT', '{}'), store, 1)).status, 405);
 });
+
+import {structureSummary} from './structure-tools.mjs';
+test('formulation linter findings travel with the analysis; the agent view omits feedback through delays', () => {
+  const m = model([stock(['inflow'], ['out']), flow('out', 'S*0.1'), flow('inflow', 'IF TIME > 5 THEN 5 ELSE 0')]);
+  const r = analyzeStructure(m);
+  assert.deepEqual(r.formulation_findings.map(f => [f.variable, f.rule]).sort(),
+    [['inflow', 'embedded constant'], ['inflow', 'hard-coded time switch'], ['out', 'embedded constant']]);
+  assert.equal(r.summary.formulation_findings, 3);
+  const covid = JSON.parse(readFileSync(new URL('../../evals/categories/quantitativeErrorFixingData/covid_correct.json', import.meta.url), 'utf8'));
+  const record = {revision: 1, model_sha256: 'a'.repeat(64), ...analyzeStructure(covid.model ?? covid)};
+  assert(record.stocks.some(s => s.feedback_through_native_delay));
+  const view = structureSummary({record, analysis_sha256: 'b'.repeat(64)});
+  assert(view.stocks.every(s => !('feedback_through_native_delay' in s)));
+  assert.deepEqual(view.formulation_findings, record.formulation_findings);
+  assert.equal(view.truncated, false);
+});

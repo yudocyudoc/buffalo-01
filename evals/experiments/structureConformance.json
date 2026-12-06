@@ -1,0 +1,19 @@
+{
+    "sequential": false,
+    "verbose": false,
+    "engineConfigs": {
+        "quantitative-gemini-2.5-flash": {
+            "engine": "quantitative",
+            "additionalParameters": {
+                "underlyingModel": "gemini-2.5-flash"
+            },
+            "limits": {
+                "tokensPerMinute": 90000,
+                "requestsPerMinute": 10
+            }
+        }
+    },
+    "categories": {
+        "structureConformance": true
+    }
+}

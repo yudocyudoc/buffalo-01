@@ -2,7 +2,11 @@ import {MODEL,validCommit,validRun} from '../buffalo-r2/receipt.mjs';
 
 export {MODEL};
 export const DENIED = 'buffalo_stage3_provider_denied';
-export const CONFIG_HASH = '3a7e3a6eb20c192e7aa1d4a44cf8ebf000df225738872d3475fb1c7869068d16';
+// SHA-256 of agent/config/merlin.md that the private Merlin lab runs with.
+// Receipts of earlier private experiments carry the previous configuration,
+// 3a7e3a6eb20c192e7aa1d4a44cf8ebf000df225738872d3475fb1c7869068d16, and stay
+// valid as records of it; VALIDATE 4b gained the conditional structure check.
+export const CONFIG_HASH = 'e433c30dd58f649b4ec45767f635d31e35828c735a3a3bc8bf5ba6e041bca57f';
 export const MODEL_IDS = ['@cf/thinkingmachines/inkling-2-small','@cf/google/gemma-4-26b-a4b-it'];
 export const ENDPOINT = 'http://merlin-provider.internal/v1/chat/completions';
 export const PROJECT = 'arena-igc';

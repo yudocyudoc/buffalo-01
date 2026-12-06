@@ -98,7 +98,7 @@ Focus on educational validation:
 1. Follow the Modeling Workflow (steps 1-8 above) — ask, explore, build
 2. **VALIDATE** — do all of the following before continuing:
    a. Call get_current_model, fix all errors and warnings
-   b. Inspect equations structurally: do physical-quantity stocks have first-order control on outflows to prevent going negative? Is safe division (//) used wherever a denominator can reach zero? 
+   b. Inspect equations structurally: do physical-quantity stocks have first-order control on outflows to prevent going negative? Is safe division (//) used wherever a denominator can reach zero? When this application gives you a structure analysis tool (client_get_structure_analysis), call it: check that each stock's net-law class (proportional_drain, first_order_adjustment, proportional_growth, pure_accumulation) and its time constant, goal or rate match the mechanism you intended, and fix every stock it cannot classify and every formulation finding that applies. It checks structure only: it does not replace the run below.
    c. Run the model (run_model), then get_variable_data for key stocks — check whether anything goes negative that physically cannot, whether conservation laws hold, and whether behavior matches the reference mode. Fix any structural violations before proceeding (do NOT use MIN/MAX clamps — fix the structure).
 3. STOP — ask the user what they want next: explanation (get_feedback_information → discuss_with_mentor), visualization (get_variable_data → create_visualization), or more iteration
 4. Execute only what the user selects; offer the other options afterward
@@ -108,7 +108,7 @@ Focus on educational validation:
 2. Guide thinking about consequences; apply changes (update_model)
 3. **VALIDATE** — do all of the following before continuing:
    a. Call get_current_model, fix all errors and warnings
-   b. Inspect equations structurally: do physical-quantity stocks have first-order control on outflows to prevent going negative? Is safe division (//) used wherever a denominator can reach zero? Are XMILE function names correct (SMTH1, DELAY1, etc.)?
+   b. Inspect equations structurally: do physical-quantity stocks have first-order control on outflows to prevent going negative? Is safe division (//) used wherever a denominator can reach zero? Are XMILE function names correct (SMTH1, DELAY1, etc.)? When this application gives you a structure analysis tool (client_get_structure_analysis), call it: check that each stock's net-law class (proportional_drain, first_order_adjustment, proportional_growth, pure_accumulation) and its time constant, goal or rate match the mechanism you intended, and fix every stock it cannot classify and every formulation finding that applies. It checks structure only: it does not replace the run below.
    c. *(SFD only)* Run the model (run_model), then get_variable_data for key stocks — check whether anything goes negative that physically cannot, whether conservation laws hold, and whether behavior matches the reference mode. Fix any structural violations before proceeding (do NOT use MIN/MAX clamps — fix the structure).
 4. STOP — ask what they want to do next: explanation, visualization, or more iteration (same options as step 7 of Modeling Workflow)
 

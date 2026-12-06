@@ -1,7 +1,4 @@
-import { strictCacheEnabled, demandEnabled, cacheLease, loadBoundCache, cacheModelHash } from './c1ParityCache.js';
-import { recoverBoundFeedback } from './c1ParityDemand.js';
 import { z } from 'zod';
-import { validateAnalysisRunAliases } from './fullSavedRunAliases.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { createFeedbackRequestMessage } from '../../utilities/MessageProtocol.js';
@@ -25,14 +22,12 @@ export function createDiscussModelWithSeldonTool(sessionManager, sessionId, send
       }).optional()
     }),
     handler: async ({ prompt, difficulty, parameters }) => {
-      let release;
       try {
         const session = sessionManager.getSession(sessionId);
         if (!session) {
           throw new Error(`Session not found: ${sessionId}`);
         }
 
-        validateAnalysisRunAliases(session, parameters?.runIds);
         const model = sessionManager.getClientModel(sessionId);
         if (!model) {
           return createErrorResponse('No model available in session');
@@ -42,33 +37,17 @@ export function createDiscussModelWithSeldonTool(sessionManager, sessionId, send
         const baseParameters = { ...parameters, clientId: session.clientId, source: session.agentName, underlyingModel };
         const sessionTempDir = sessionManager.getSessionTempDir(sessionId);
         const feedbackPath = join(sessionTempDir, 'feedback.json');
-        const strict = strictCacheEnabled();
-        let bound, boundModel;
-        if (strict) {
-          release = cacheLease(session);
-          boundModel = cacheModelHash(sessionManager, sessionId);
-          bound = loadBoundCache(sessionManager, sessionId, session, parameters?.runIds, { allowMissingFeedback: demandEnabled() });
-        }
-        const feedbackContent = strict ? bound.feedbackContent : (existsSync(feedbackPath)
+        const feedbackContent = existsSync(feedbackPath)
           ? JSON.parse(readFileSync(feedbackPath, 'utf-8')).feedbackContent
-          : undefined);
+          : undefined;
 
-        const behaviorContent = strict ? bound.behaviorContent : loadBehaviorContent(sessionTempDir, parameters?.runIds);
+        const behaviorContent = loadBehaviorContent(sessionTempDir, parameters?.runIds);
         const enrichedParameters = behaviorContent ? { ...baseParameters, behaviorContent } : baseParameters;
 
         const result = await callSeldonEngine(prompt, model, feedbackContent, enrichedParameters);
-        if (strict && cacheModelHash(sessionManager, sessionId) !== boundModel) throw Error('C1_CACHE_MODEL_CHANGED');
 
         if (!result.success) {
           return createErrorResponse(result.error);
-        }
-
-        if (strict && demandEnabled() && result.output.feedbackInformationRequired && !feedbackContent) {
-          const recovered = await recoverBoundFeedback(sessionManager, sessionId, session, parameters?.runIds, boundModel, sendToClient);
-          const retry = await callSeldonEngine(prompt, model, recovered.feedbackContent, { ...baseParameters, behaviorContent: recovered.behaviorContent });
-          if (cacheModelHash(sessionManager, sessionId) !== boundModel) throw Error('C1_CACHE_MODEL_CHANGED');
-          if (!retry.success) return createErrorResponse(retry.error);
-          return createSuccessResponse(retry.output);
         }
 
         // Check if feedback information is required but not provided
@@ -111,7 +90,7 @@ export function createDiscussModelWithSeldonTool(sessionManager, sessionId, send
         return createSuccessResponse(result.output);
       } catch (error) {
         return createErrorResponse(error.message);
-      } finally { release?.(); }
+      }
     }
   };
 }

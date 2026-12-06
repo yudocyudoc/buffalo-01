@@ -1,13 +1,13 @@
-// Manual orchestration of the structureConformance baseline on the private
-// runtime: one project and one grant per case (one call each, eight in total),
-// disabled between cases, graded offline after cleanup.
+// Manual orchestration of a structureConformance baseline on the private
+// runtime: one project and one grant per case (LIMIT calls each), disabled
+// between cases, graded offline after cleanup, per case and per test.
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {api,query} from '../private-merlin/manual-r.mjs';
 import {CLEANUP_WAIT_MS} from '../buffalo-r1/timing.mjs';
-import {CASES,TEST_NAMES,LIMIT,RUN,PREFIX,probeId,projectId,validGrant} from './remote-structure-cases.mjs';
+import {CASES,LIMIT,RUN,GROUP,REPLICATES,PREFIX,testNameFor,probeId,projectId,validGrant} from './remote-structure-cases.mjs';
 import {MODEL_RETURNED,NO_MODEL,validReceipt} from './remote-structure-operator.mjs';
 import {groups,evaluate} from '../../evals/categories/structureConformance.js';
 const ACCOUNT='e0cb52526a69c0f48f001901a5b9a640';
@@ -16,10 +16,10 @@ const folder='infra/full-runtime/',out=process.env.RUNNER_TEMP+'/buffalo-full-st
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const save=(name,x)=>{mkdirSync(out,{recursive:true});writeFileSync(out+'/'+name+'.json',JSON.stringify(x,null,2)+'\n')};
 const load=name=>JSON.parse(readFileSync(out+'/'+name+'.json'));
-const tests=Object.values(groups).flat();
+const tests=groups[GROUP];
 export function caseTest(name){
- const index=CASES.indexOf(name);assert(index>=0,'UNKNOWN_STRUCTURE_CASE');
- const test=tests.find(t=>t.name===TEST_NAMES[index]);assert(test,'STRUCTURE_TEST_MISSING');
+ assert(CASES.includes(name),'UNKNOWN_STRUCTURE_CASE');
+ const test=tests.find(t=>t.name===testNameFor(name));assert(test,'STRUCTURE_TEST_MISSING');
  return test;
 }
 export function requestFor(name){
@@ -83,6 +83,15 @@ async function waitClean(hasSecret,ms){
 // Offline grading of the archived receipts; no Cloudflare access needed.
 // OK when the narrative step succeeded, MISSING when the model came back
 // without it, NOT_REACHED when the model step itself did not succeed.
+// Per test: how many replicates returned a model and passed, and how often
+// each failure type appeared across them.
+function byTest(cases){
+ return tests.map(t=>{
+  const runs=cases.filter(c=>c.test===t.name),failures={};
+  for(const c of runs)for(const f of c.failures??[])failures[f.type]=(failures[f.type]??0)+1;
+  return {test:t.name,replicates:runs.length,models_returned:runs.filter(c=>c.status===MODEL_RETURNED).length,passed:runs.filter(c=>c.passed).length,failures};
+ });
+}
 export function narrativeOutcome(x){
  const steps=x.inferences??[],model=steps.find(r=>r.step==='model'),narrative=steps.find(r=>r.step==='narrative');
  if(!model||model.status!=='OK')return 'NOT_REACHED';
@@ -105,14 +114,15 @@ export function grade(receipts){
  const infrastructure=cases.every(c=>[MODEL_RETURNED,NO_MODEL].includes(c.status)&&c.container_stopped&&c.receipts_valid&&c.calls<=LIMIT);
  return {mode:'native_workers_ai_binding',engine:'quantitative',category:'structureConformance',cases,
   models_returned:cases.filter(c=>c.status===MODEL_RETURNED).length,passed:cases.filter(c=>c.passed).length,total:cases.length,
-  total_calls:cases.reduce((s,c)=>s+c.calls,0),narratives:cases.filter(c=>c.narrative==='OK').length,infrastructure_complete:infrastructure};
+  total_calls:cases.reduce((s,c)=>s+c.calls,0),narratives:cases.filter(c=>c.narrative==='OK').length,
+  group:GROUP,replicates:REPLICATES,tests:byTest(cases),infrastructure_complete:infrastructure};
 }
 async function main(){
  const [phase,name]=process.argv.slice(2);
  if(phase==='cases'){console.log(CASES.join(' '));return;}
  if(phase==='summary'){
   const receipts=Object.fromEntries(CASES.map(n=>{try{return [n,load(n)]}catch{return [n,undefined]}}));
-  const report=grade(receipts);save('summary',report);console.log('FULL_REMOTE_STRUCTURE_CONFORMANCE '+JSON.stringify({passed:report.passed,models_returned:report.models_returned,total:report.total,total_calls:report.total_calls,infrastructure_complete:report.infrastructure_complete}));
+  const report=grade(receipts);save('summary',report);console.log('FULL_REMOTE_STRUCTURE_CONFORMANCE '+JSON.stringify({passed:report.passed,models_returned:report.models_returned,total:report.total,total_calls:report.total_calls,infrastructure_complete:report.infrastructure_complete,tests:report.tests.map(t=>[t.test,t.passed+'/'+t.replicates])}));
   // A failed grade is a measured result; only incomplete infrastructure fails the job.
   assert(report.infrastructure_complete,'STRUCTURE_RUN_INFRASTRUCTURE_INCOMPLETE');return;
  }

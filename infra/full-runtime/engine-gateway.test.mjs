@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {engineCompletion} from './engine-gateway.mjs';
+import {engineCompletion,splitNarrative,reservationKey,NARRATIVE_PROMPT,NARRATIVE_MAX_TOKENS} from './engine-gateway.mjs';
+import {LLMWrapper} from '../../utilities/LLMWrapper.js';
 import {digest} from './provider-wire.mjs';
 import {ENGINE_ALIAS,ENGINE_ENDPOINT,ENGINE_MAX_TOKENS} from './engine-protocol.mjs';
 import {GEMMA,GEMMA_OBSERVED_ALIAS} from '../private-merlin/gemma-response.mjs';
@@ -135,4 +136,81 @@ test('rejected responses are captured only through the explicit private option, 
  const long=()=>({...answer(),choices:[{finish_reason:'length',message:{role:'assistant',content:'x'.repeat(70000)}}]});
  const big=(await call(long,true)).captures[0][1].fields.content;
  assert.equal(big.length,70000);assert.equal(big.text.length,60000);assert.equal(big.truncated,true);
+});
+
+// The real schema the original quantitative engine sends on this lane.
+const quantitativeSchema=()=>Object.create(LLMWrapper.prototype).generateQuantitativeSDJSONResponseSchema(false,false,false,false).toJSONSchema();
+
+test('the narrative split applies to the real quantitative schema and nothing narrower',()=>{
+ const full=quantitativeSchema();
+ assert.equal(full.$schema,'https://json-schema.org/draft/2020-12/schema');
+ const {model,narrative}=splitNarrative(full);
+ assert.deepEqual(Object.keys(model.properties),['specs','variables','relationships']);
+ assert.deepEqual(model.required,['specs','variables','relationships']);
+ assert.equal(model.additionalProperties,false);assert.equal(model.$schema,full.$schema);
+ assert.deepEqual(narrative,{$schema:full.$schema,type:'object',properties:{explanation:full.properties.explanation,title:full.properties.title},
+  required:['explanation','title'],additionalProperties:false});
+ assert.deepEqual(Object.keys(full.properties),['specs','variables','relationships','explanation','title'],'the original schema is not mutated');
+ assert.equal(splitNarrative(schema),null);
+ assert.equal(splitNarrative({type:'object',properties:{explanation:{type:'string'},title:{type:'string'}}}),null);
+ assert.equal(splitNarrative({type:'object',properties:{x:{type:'number'},explanation:{type:'string'}}}),null);
+ assert.equal(splitNarrative({type:'array'}),null);
+});
+
+const sdSchema={$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',
+ properties:{variables:{type:'array',items:{type:'string'}},explanation:{type:'string',description:'why'},title:{type:'string'}},
+ required:['variables','explanation','title'],additionalProperties:false};
+const sdBody={...body,response_format:{type:'json_schema',json_schema:sdSchema}};
+const reply=(content,finish='stop',usage={prompt_tokens:100,completion_tokens:20,total_tokens:120,neurons:1})=>
+ ({model:GEMMA_OBSERVED_ALIAS,usage,choices:[{finish_reason:finish,message:{role:'assistant',content}}]});
+async function deferred(steps,{budget=2,options={}}={}){
+ const wires=[],reserved=[],receipts=new Map(),captures=[];
+ const response=await engineCompletion(req(sdBody),{run:async(model,wire)=>{wires.push(wire);return steps[wires.length-1]();}},
+  r=>{if(reserved.length>=budget)return false;reserved.push(r);return reserved.length;},(id,r)=>{receipts.set(id,r);},
+  {deferNarrative:true,captureRejected:async(id,c)=>{captures.push(id);},...options});
+ return {response,wires,reserved,receipts,captures};
+}
+const MODEL='{"variables":["stock","flow"]}';
+
+test('deferred narrative: the model first, then its explanation and title, merged into one response',async()=>{
+ const {response,wires,reserved,receipts}=await deferred([()=>reply(MODEL),()=>reply('{"explanation":"a drain","title":"Drain"}')]);
+ assert.equal(response.status,200);
+ const out=await response.json();
+ assert.deepEqual(JSON.parse(out.choices[0].message.content),{variables:['stock','flow'],explanation:'a drain',title:'Drain'});
+ assert.deepEqual(out.usage,{prompt_tokens:200,completion_tokens:40,total_tokens:240});
+ assert.equal(wires.length,2);
+ assert.deepEqual(Object.keys(wires[0].response_format.json_schema.properties),['variables']);
+ assert.equal(wires[0].max_completion_tokens,ENGINE_MAX_TOKENS);assert.deepEqual(wires[0].messages,body.messages);
+ assert.deepEqual(wires[1].messages,[...body.messages,{role:'assistant',content:MODEL},{role:'user',content:NARRATIVE_PROMPT}]);
+ assert.deepEqual(Object.keys(wires[1].response_format.json_schema.properties),['explanation','title']);
+ assert.equal(wires[1].max_completion_tokens,NARRATIVE_MAX_TOKENS);assert.deepEqual(wires[1].chat_template_kwargs,{enable_thinking:false});
+ assert.deepEqual(reserved.map(r=>[r.step,reservationKey(r)]),[['model','engine-invocation:'+invocation_id],['narrative','engine-invocation:'+invocation_id+':narrative']]);
+ assert.equal(reserved[0].narrative_deferred,true);assert.equal(reserved[1].parent_attempt,1);
+ assert.deepEqual([...receipts.values()].map(r=>r.status),['OK','OK']);
+ assert.notEqual(receipts.get(1).schema_sha256,receipts.get(2).schema_sha256);
+ assert(![...receipts.values()].some(r=>JSON.stringify(r).includes('a drain')||JSON.stringify(r).includes('private')));
+});
+
+test('a rejected model step stops before the narrative and keeps the private capture',async()=>{
+ const {response,wires,reserved,captures}=await deferred([()=>reply('{"variables":["s"]\n   ','length')]);
+ assert.equal(response.status,422);assert.equal(wires.length,1);assert.equal(reserved.length,1);assert.deepEqual(captures,[1]);
+});
+
+test('a failed, rejected or unreserved narrative never discards the model',async()=>{
+ const cases=[
+  [{steps:[()=>reply(MODEL),()=>reply('{"explanation":"x"\n  ','length')]},2,[2]],
+  [{steps:[()=>reply(MODEL),()=>{throw Object.assign(Error('private'),{code:3040})}]},2,[]],
+  [{steps:[()=>reply(MODEL)],budget:1},1,[]]];
+ for(const [{steps,budget},calls,captured] of cases){
+  const {response,wires,receipts,captures}=await deferred(steps,{budget});
+  assert.equal(response.status,200);assert.equal(wires.length,calls);assert.deepEqual(captures,captured);
+  assert.deepEqual(JSON.parse((await response.json()).choices[0].message.content),{variables:['stock','flow']});
+  if(calls===2)assert.notEqual(receipts.get(2).status,'OK');
+ }
+});
+
+test('without the option, the same schema is sent whole in one call',async()=>{
+ const wires=[];
+ const response=await engineCompletion(req(sdBody),{run:async(m,wire)=>{wires.push(wire);return reply('{"variables":[],"explanation":"e","title":"t"}');}},()=>1,()=>{});
+ assert.equal(response.status,200);assert.equal(wires.length,1);assert.deepEqual(wires[0].response_format.json_schema,sdSchema);
 });

@@ -17,6 +17,7 @@ import {session,assertDemand} from './test-session.mjs';
 import {simulationModel,simulationScenario} from './simulation-fixture.mjs';
 import {createSimulationClient} from './simulation-client.mjs';
 import {ENGINE_ENDPOINT} from './engine-protocol.mjs';
+import {NARRATIVE_PROMPT,NARRATIVE_MAX_TOKENS,reservationKey} from './engine-gateway.mjs';
 import {quantitativeFixture,testOriginalEngine,testFailedOriginalEngine,agentPrompt} from './test-engine.mjs';
 import {qualitativeFixture,exerciseQualitative,reopenQualitative} from './test-qualitative.mjs';
 import {storePersistentRuns,recoverPersistentRuns} from './test-persistent-runs.mjs';
@@ -386,12 +387,12 @@ export class LocalProject extends ProjectRuntime {
 const script=(await build({stdin:{contents:testModule,resolveDir:process.cwd()},bundle:true,write:false,
   format:'esm',target:'es2022',external:['cloudflare:workers']})).outputFiles[0].text;
 const disk=await mkdtemp(join(tmpdir(),'buffalo-full-test-'));
-const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,optimization=false,visualization=false,artifactR2=false,artifactCatalog=false,structure=false)=>({...convertV4MiniflareOptions({cf:false,host:'127.0.0.1',port:8793,workers:[
+const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,optimization=false,visualization=false,artifactR2=false,artifactCatalog=false,structure=false,extraBindings={})=>({...convertV4MiniflareOptions({cf:false,host:'127.0.0.1',port:8793,workers:[
   {name:'client',modules:true,compatibilityDate:'2026-11-19',serviceBindings:{FULL:{name:'full',entrypoint:'FullApplication'}},
     script:"export default {fetch(r,e){const q=new Request(r);q.headers.set('x-buffalo-project',q.headers.get('x-fixture-project')==='other'?'other':'example');q.headers.delete('x-fixture-project');return e.FULL.fetch(q)}}"},
   {name:'full',modules:true,compatibilityDate:'2026-11-19',script,
     bindings:{RUNTIME_ENABLED:'true',APP_AUTH_KEY:'fixture',AI_PROJECT:'example',AI_MAX_CALLS:String(limit),ENGINE_INFERENCE_ENABLED:'true',
-      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(structure?{FULL_STRUCTURE_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(artifactCatalog?{FULL_ARTIFACT_CATALOG:'true'}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{}),...(artifactCatalog?{d1Databases:{ARTIFACT_INDEX:'buffalo-offline-artifact-index'}}:{})}
+      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(structure?{FULL_STRUCTURE_TOOLS:'true'}:{}),...extraBindings,...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(artifactCatalog?{FULL_ARTIFACT_CATALOG:'true'}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{}),...(artifactCatalog?{d1Databases:{ARTIFACT_INDEX:'buffalo-offline-artifact-index'}}:{})}
 ]}),resourcePersistencePath:disk});
 const options=fixtureOptions();
 let mf,child,exited,calls=0,engineCalls=0,scenarioOffset=0,generationOffset=null,lastEngineRequest=null,failNextEngine=false,invalidNextEngine=null;
@@ -692,6 +693,38 @@ try{
   assert.deepEqual(await restored.json(),documented.model);
   console.log('FULL_DOCUMENTATION_ORIGINAL_REST_THREE_SCHEMAS_REVISION_REOPENED');
   await mf.dispose();
+  // Opt-in two-step generation through the original REST engine and SDK: the
+  // model without explanation and title, then the narrative given the model.
+  // Two REST requests (testOriginalEngine repeats one) use four reservations.
+  mf=new Miniflare({...fixtureOptions(4,600000,false,false,false,false,false,false,false,{ENGINE_DEFERRED_NARRATIVE:'true'}),resourcePersistencePath:join(disk,'deferred')});await mf.ready;
+  const fullSchema=LLMWrapper.prototype.generateQuantitativeSDJSONResponseSchema(false,false,false,false).toJSONSchema();
+  const deferredSteps=[];
+  engineFixture=(m,wire)=>{
+    const props=Object.keys(wire.response_format.json_schema.properties);
+    if(props.includes('explanation')){
+      assert.deepEqual(props,['explanation','title']);assert.equal(wire.max_completion_tokens,NARRATIVE_MAX_TOKENS);
+      assert.equal(wire.messages.at(-1).content,NARRATIVE_PROMPT);assert.equal(wire.messages.at(-2).role,'assistant');
+      assert.deepEqual(Object.keys(JSON.parse(wire.messages.at(-2).content)),['specs','variables','relationships']);
+      deferredSteps.push('narrative');
+      return {model:m,usage:{prompt_tokens:700,completion_tokens:20,neurons:0.5},
+        choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:JSON.stringify({explanation:'Constant inflow.',title:'Inventory'})}}]};
+    }
+    assert.deepEqual(props,['specs','variables','relationships']);deferredSteps.push('model');
+    const result=quantitativeFixture(m,{...wire,response_format:{type:'json_schema',json_schema:fullSchema}});
+    const {explanation,title,...rest}=JSON.parse(result.choices[0].message.content);
+    result.choices[0].message.content=JSON.stringify(rest);return result;
+  };
+  start(true);await rest(base,key);
+  await testOriginalEngine(base,key);
+  assert.deepEqual(deferredSteps,['model','narrative','model','narrative']);
+  const deferredReceipts=[];
+  for(let i=1;i<=4;i++)deferredReceipts.push(await (await mf.dispatchFetch('http://localhost/project/inference/'+i)).json());
+  assert.equal((await mf.dispatchFetch('http://localhost/project/inference/5')).status,404);
+  assert.deepEqual(deferredReceipts.map(r=>[r.step,r.status]),[['model','OK'],['narrative','OK'],['model','OK'],['narrative','OK']]);
+  assert.equal(new Set(deferredReceipts.map(reservationKey)).size,4);assert.equal(deferredReceipts[1].parent_attempt,1);
+  assert.equal(deferredReceipts[3].parent_attempt,3);
+  console.log('FULL_ENGINE_DEFERRED_NARRATIVE_TWO_STEPS '+JSON.stringify({reservations:4,steps:deferredSteps}));
+  engineFixture=undefined;await stop();await mf.dispose();
   const narrativeOptions={...fixtureOptions(2),resourcePersistencePath:join(disk,'narratives')};
   mf=new Miniflare(narrativeOptions);await mf.ready;
   const cases=await seedNarrativeRuns(request,other);

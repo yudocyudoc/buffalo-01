@@ -61,7 +61,6 @@ import config from '../config.js';
 import { resolveLevel, supportsIntelligence } from './utilities/intelligenceLevels.js';
 import TokenUsageReporter, { Provider } from '../utilities/TokenUsageReporter.js';
 import { sanitizeSchemaForGemini } from './tools/builtin/toolHelpers.js';
-import { invokeFullAnalysisTool } from './tools/builtin/fullSavedRunAliases.js';
 import {
   OPENAI_COMPATIBLE_PROVIDERS,
   openAiCompatibleClientOptions,
@@ -1825,7 +1824,7 @@ ${lines.join('\n')}`);
         const refusal = this.#refuseSandboxWrite(toolDef, toolUse.name);
         if (refusal) return refusal;
 
-        const result = await invokeFullAnalysisTool(this.sessionManager.getSession(this.sessionId), toolUse.name, toolDef, toolUse.input);
+        const result = await toolDef.handler(toolUse.input);
         // Handler already returns { content: [...], isError: bool }
         return result;
       }
@@ -2453,7 +2452,7 @@ ${lines.join('\n')}`);
         const refusal = this.#refuseSandboxWrite(builtInTools.tools[toolUse.name], toolUse.name);
         if (refusal) return Promise.resolve(refusal);
 
-        return invokeFullAnalysisTool(this.sessionManager.getSession(this.sessionId), toolUse.name, builtInTools.tools[toolUse.name], toolUse.input);
+        return builtInTools.tools[toolUse.name].handler(toolUse.input);
       }
       if (this.dynamicToolProvider.isClientTool(toolUse.name)) {
         // Through the registered handler, so the tool's declared timeout and media

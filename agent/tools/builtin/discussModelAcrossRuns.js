@@ -1,8 +1,4 @@
-import { strictCacheEnabled, cacheLease, cacheModelHash } from './c1ParityCache.js';
-import { recoverComparativeFeedback } from './c1ParityComparativeFeedback.js';
-import { comparisonEnabled, comparativeFeedbackEnabled, loadComparisonCache } from './c1ParityComparison.js';
 import { z } from 'zod';
-import { validateAnalysisRunAliases } from './fullSavedRunAliases.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { createFeedbackRequestMessage } from '../../utilities/MessageProtocol.js';
@@ -27,14 +23,12 @@ export function createDiscussModelAcrossRunsTool(sessionManager, sessionId, send
       }).optional()
     }),
     handler: async ({ prompt, difficulty, runName, parameters }) => {
-      let release;
       try {
         const session = sessionManager.getSession(sessionId);
         if (!session) {
           throw new Error(`Session not found: ${sessionId}`);
         }
 
-        validateAnalysisRunAliases(session, parameters?.runIds, runName);
         const model = sessionManager.getClientModel(sessionId);
         if (!model) {
           return createErrorResponse('No model available in session');
@@ -42,32 +36,6 @@ export function createDiscussModelAcrossRunsTool(sessionManager, sessionId, send
 
         const underlyingModel = selectEngineModel(agentProfile, difficulty, 'nonBuild');
         const baseParameters = { ...parameters, clientId: session.clientId, source: session.agentName, underlyingModel };
-        if (strictCacheEnabled()) {
-          if (!comparisonEnabled()) throw Error('C1_COMPARE_DISABLED');
-          release = cacheLease(session);
-          const modelHash = cacheModelHash(sessionManager, sessionId);
-          const evidence = loadComparisonCache(sessionManager, sessionId, session, parameters?.runIds, runName);
-          // Do not pass planner-supplied provenance or feedback into this branch.
-          const result = await callSeldonILEEngine(prompt, model, runName, {
-            clientId: session.clientId, source: session.agentName, underlyingModel,
-            ...evidence
-          });
-          if (cacheModelHash(sessionManager, sessionId) !== modelHash) throw Error('C1_CACHE_MODEL_CHANGED');
-          loadComparisonCache(sessionManager, sessionId, session, parameters?.runIds, runName);
-          if (!result.success) return createErrorResponse(result.error);
-          if (comparativeFeedbackEnabled() && result.output.feedbackInformationRequired) {
-            const feedbackContent = await recoverComparativeFeedback(sessionManager, sessionId, session, parameters?.runIds, runName, modelHash, sendToClient);
-            const retry = await callSeldonILEEngine(prompt, model, runName, {
-              clientId: session.clientId, source: session.agentName, underlyingModel, ...evidence, feedbackContent
-            });
-            if (cacheModelHash(sessionManager, sessionId) !== modelHash) throw Error('C1_CACHE_MODEL_CHANGED');
-            loadComparisonCache(sessionManager, sessionId, session, parameters?.runIds, runName);
-            if (!retry.success) return createErrorResponse(retry.error);
-            return createSuccessResponse(retry.output);
-          }
-          // 4a retains the original feedback-needed flag without recovery.
-          return createSuccessResponse(result.output);
-        }
         const sessionTempDir = sessionManager.getSessionTempDir(sessionId);
         const feedbackPath = join(sessionTempDir, 'feedback.json');
         const feedbackContent = existsSync(feedbackPath)
@@ -135,7 +103,7 @@ export function createDiscussModelAcrossRunsTool(sessionManager, sessionId, send
         return createSuccessResponse(result.output);
       } catch (error) {
         return createErrorResponse(error.message);
-      } finally { release?.(); }
+      }
     }
   };
 }

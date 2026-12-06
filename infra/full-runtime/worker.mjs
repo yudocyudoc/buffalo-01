@@ -4,6 +4,7 @@ import {completion} from './gateway.mjs';
 import {engineCompletion} from './engine-gateway.mjs';
 import {ENGINE_ENDPOINT} from './engine-protocol.mjs';
 import {projectModel} from './project.mjs';
+import {projectStructure} from './project-structure.mjs';
 import {projectRuns} from './project-runs.mjs';
 import {projectSensitivity} from './project-sensitivity.mjs';
 import {projectCalibration} from './project-calibration.mjs';
@@ -67,7 +68,7 @@ export class ProjectRuntime extends DurableObject {
       await tx.put({bindingCalls:attempt,['inference:'+attempt]:receipt,...(replayKey?{[replayKey]:attempt}:{})});
       return attempt;
     }),(attempt,receipt)=>storage.put('inference:'+attempt,receipt),
-      {engineEnabled:this.env.ENGINE_INFERENCE_ENABLED==='true',paritySeldonEnabled:this.env.C1_PARITY_SELDON_ENABLED==='true',parityComparisonEnabled:this.env.C1_PARITY_COMPARISON==='true',fullSavedRuns:this.env.FULL_SAVED_RUNS==='true',fullFactsEnabled:this.env.FULL_FACTS_REHEARSAL==='true',seldonAvailable:this.env.FULL_FACTS_REHEARSAL!=='true'||this.env.FULL_SELDON_COMPARATOR!=='direct',analysisLab:this.env.FULL_ANALYSIS_LAB==='true',sensitivityEnabled:this.env.FULL_SENSITIVITY_TOOLS==='true',calibrationEnabled:this.env.FULL_CALIBRATION_TOOLS==='true',optimizationEnabled:this.env.FULL_OPTIMIZATION_TOOLS==='true',visualizationEnabled:this.env.FULL_VISUALIZATION_TOOLS==='true'});
+      {engineEnabled:this.env.ENGINE_INFERENCE_ENABLED==='true',sensitivityEnabled:this.env.FULL_SENSITIVITY_TOOLS==='true',structureEnabled:this.env.FULL_STRUCTURE_TOOLS==='true',calibrationEnabled:this.env.FULL_CALIBRATION_TOOLS==='true',optimizationEnabled:this.env.FULL_OPTIMIZATION_TOOLS==='true',visualizationEnabled:this.env.FULL_VISUALIZATION_TOOLS==='true'});
   }
   async stop(project){
     if(this.env.RUNTIME_ENABLED!=='true'||project!==this.env.AI_PROJECT||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))throw Error('STOP_NOT_AUTHORIZED');
@@ -125,6 +126,8 @@ export class ProjectRuntime extends DurableObject {
     if(url.pathname==='/project/model')return projectModel(request,this.ctx.storage);
     const revision=/^\/project\/model\/revisions\/([1-9]\d{0,15})$/.exec(url.pathname);
     if(revision&&Number.isSafeInteger(Number(revision[1])))return projectModel(request,this.ctx.storage,Number(revision[1]));
+    const structure=/^\/project\/model\/revisions\/([1-9]\d{0,15})\/structure$/.exec(url.pathname);
+    if(structure&&Number.isSafeInteger(Number(structure[1])))return projectStructure(request,this.ctx.storage,Number(structure[1]));
     if(url.pathname.startsWith('/project/model/revisions'))return deny();
     if(url.pathname==='/project/conversations'||url.pathname.startsWith('/project/conversations/'))return projectConversations(request,this.ctx.storage);
     const calibration=/^\/project\/calibration\/(datasets|payoffs|evaluations)(?:\/([^/]+))?$/.exec(url.pathname);

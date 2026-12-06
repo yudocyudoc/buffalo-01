@@ -117,3 +117,22 @@ test('valid observed total is retained; missing total is not falsely attributed 
    assert.equal((await response.json()).usage.total_tokens,total);
  }
 });
+
+test('rejected responses are captured only through the explicit private option, apart from the receipt',async()=>{
+ const truncated=()=>({...answer(),choices:[{finish_reason:'length',message:{role:'assistant',content:'{"variables":[{"name":"private loop","name":"private loop"'}}]});
+ const call=(result,options)=>{let receipt;const captures=[];
+  return engineCompletion(req(),{run:async()=>result()},()=>1,(id,r)=>{receipt=r;},options===undefined?undefined:{captureRejected:async(id,c)=>{captures.push([id,c]);}})
+   .then(response=>({response,receipt,captures}));};
+ const captured=await call(truncated,true);
+ assert.equal(captured.response.status,422);assert.equal(captured.captures.length,1);
+ const [id,capture]=captured.captures[0];
+ assert.equal(id,1);assert.equal(capture.finish_reason,'length');
+ assert.equal(capture.fields.content.text,truncated().choices[0].message.content);
+ assert.equal(capture.fields.content.sha256,await digest(truncated().choices[0].message.content));
+ assert(!JSON.stringify(captured.receipt).includes('private loop'));
+ assert.deepEqual((await call(truncated)).captures,[]);
+ assert.deepEqual((await call(answer,true)).captures,[]);
+ const long=()=>({...answer(),choices:[{finish_reason:'length',message:{role:'assistant',content:'x'.repeat(70000)}}]});
+ const big=(await call(long,true)).captures[0][1].fields.content;
+ assert.equal(big.length,70000);assert.equal(big.text.length,60000);assert.equal(big.truncated,true);
+});

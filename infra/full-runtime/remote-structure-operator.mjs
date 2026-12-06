@@ -48,6 +48,12 @@ export async function runStructure(env){
   if(result&&result.success!==true)e.engine_error=String(result.err??result.message??'').slice(0,600);
   stage='RECEIPT';await receipts();
   check(e.inferences.every(validReceipt),'INFERENCE_CONTRACT');
+  // Private experiment ledger only: bounded text of rejected engine responses.
+  e.rejected_captures=[];
+  for(const r of e.inferences)if(r.status==='REJECTED'){
+   const c=await req('/project/inference/'+r.attempt+'/rejected');
+   e.rejected_captures.push(c.ok?{attempt:r.attempt,...await c.json()}:{attempt:r.attempt,unavailable:c.status});
+  }
   if(e.rest_success&&Array.isArray(result.model?.variables)){e.model=result.model;e.status=MODEL_RETURNED;}
   else e.status=NO_MODEL;
  }catch(error){

@@ -67,7 +67,18 @@ function diagnostic(result,wire,schemaValidator){
     neurons:Number.isFinite(u?.neurons)&&u.neurons>=0?u.neurons:null,
     predicates,failed_predicates:failed};
 }
-export async function engineCompletion(request,ai,reserve,record){
+// Bounded copy of a rejected provider message for private experiments only.
+// It is stored apart from the receipt and never returned to the engine.
+export const CAPTURE_FIELD_LIMIT=60000;
+export async function rejectedCapture(result){
+  const message=result?.choices?.[0]?.message;
+  if(!message||typeof message!=='object')return null;
+  const fields={};
+  for(const [k,v] of Object.entries(message))if(k!=='role'&&typeof v==='string')
+    fields[k]={length:v.length,sha256:await digest(v),text:v.slice(0,CAPTURE_FIELD_LIMIT),truncated:v.length>CAPTURE_FIELD_LIMIT};
+  return {finish_reason:result?.choices?.[0]?.finish_reason??null,fields};
+}
+export async function engineCompletion(request,ai,reserve,record,options={}){
   if(request.url!==ENGINE_ENDPOINT||request.method!=='POST'||!ai?.run)return reject(403);
   let wire,invocationId;
   try{const body=await boundedJSON(request.body,512*1024);wire=engineWire(body);invocationId=body.invocation_id;}catch{return reject(400);}
@@ -105,7 +116,13 @@ export async function engineCompletion(request,ai,reserve,record){
     console.error(JSON.stringify({event:'FULL_ENGINE_RECEIPT_WRITE_FAILED',attempt,...receipt}));
     return reject(422);
   }
-  if(receipt.status!=='OK')return reject(422);
+  if(receipt.status!=='OK'){
+    if(typeof options.captureRejected==='function'&&result){
+      try{const capture=await rejectedCapture(result);if(capture)await options.captureRejected(attempt,capture);}
+      catch{console.error(JSON.stringify({event:'FULL_ENGINE_REJECTED_CAPTURE_FAILED',attempt}));}
+    }
+    return reject(422);
+  }
   return Response.json({model:GEMMA,choices:[{index:0,finish_reason:'stop',
     message:{role:'assistant',content:result.choices[0].message.content}}],usage:result.usage});
 }

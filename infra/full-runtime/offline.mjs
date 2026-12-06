@@ -562,6 +562,8 @@ try{
     assert.deepEqual(rejected.usage,{prompt_tokens:500,completion_tokens:100,total_tokens:null});
     assert.equal(rejected.neurons,1.5);assert.equal(rejected.request_sha256,engineReceipt.request_sha256);
     assert.equal((await infer(lastEngineRequest,true)).status,403);assert.equal(engineCalls,before+1);
+    // Outside a private experiment the rejected text is neither kept nor served.
+    assert.equal((await mf.dispatchFetch('http://localhost/project/inference/'+engineCalls+'/rejected')).status,404);
   }
   console.log('FULL_ENGINE_SCHEMA_AND_USAGE_REJECTION_RECEIPTS');
   const old={'if-match':created.headers.get('etag')};

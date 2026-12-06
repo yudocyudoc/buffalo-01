@@ -32,6 +32,8 @@ describe('structureConformance', () => {
     for (const equation of [`${n[0]}*(1/residence_time)`, `${n[0]}*fraction`, `ZIDZ(${n[0]}, residence_time)`, `${n[0]}/MAX(residence_time, 1)`]) {
       expect([equation, types(drain, [stock(n[0], [], ['outflow'], '120'), flow('outflow', equation), aux('residence time', '8'), aux('fraction', '1/residence_time')])]).toEqual([equation, []]);
     }
+    // Shape Gemma returned in the first baseline: a declared inflow equal to 0 and safe division.
+    expect(types(drain, [stock(n[0], [n[0] + ' inflow'], [n[0] + ' outflow'], '120'), flow(n[0] + ' inflow', '0'), flow(n[0] + ' outflow', `${n[0]} // average_residence_time`), aux('average residence time', 'residence_time_constant'), aux('residence time constant', '8')])).toEqual([]);
     // Plural stock names and a net flow written as a single inflow.
     expect(types('Constant inflow with a proportional drain', [stock(n[3] + 's', ['net flow'], []), flow('net flow', `15 - ${n[3]}s/4`)])).toEqual([]);
   });

@@ -30,6 +30,7 @@ import {seedNarrativeRuns, exerciseRunNarratives} from './test-run-narrative.mjs
 import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
 import {exerciseModelLab,reopenModelLab,reopenSensitivityReport} from './test-model-lab.mjs';
 import {exerciseSensitivityTools,reopenSensitivityTools} from './test-sensitivity-tools.mjs';
+import {exerciseStructureTools} from './test-structure-tools.mjs';
 import {exerciseCalibrationPersistence,reopenCalibrationPersistence} from './test-calibration-persistence.mjs';
 import {exerciseCalibrationTools,reopenCalibrationTools} from './test-calibration-tools.mjs';
 import {exerciseCalibrationOptimization} from './test-calibration-optimization.mjs';
@@ -385,12 +386,12 @@ export class LocalProject extends ProjectRuntime {
 const script=(await build({stdin:{contents:testModule,resolveDir:process.cwd()},bundle:true,write:false,
   format:'esm',target:'es2022',external:['cloudflare:workers']})).outputFiles[0].text;
 const disk=await mkdtemp(join(tmpdir(),'buffalo-full-test-'));
-const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,optimization=false,visualization=false,artifactR2=false,artifactCatalog=false)=>({...convertV4MiniflareOptions({cf:false,host:'127.0.0.1',port:8793,workers:[
+const fixtureOptions=(limit=27,ttl=600000,sensitivity=false,calibration=false,optimization=false,visualization=false,artifactR2=false,artifactCatalog=false,structure=false)=>({...convertV4MiniflareOptions({cf:false,host:'127.0.0.1',port:8793,workers:[
   {name:'client',modules:true,compatibilityDate:'2026-11-19',serviceBindings:{FULL:{name:'full',entrypoint:'FullApplication'}},
     script:"export default {fetch(r,e){const q=new Request(r);q.headers.set('x-buffalo-project',q.headers.get('x-fixture-project')==='other'?'other':'example');q.headers.delete('x-fixture-project');return e.FULL.fetch(q)}}"},
   {name:'full',modules:true,compatibilityDate:'2026-11-19',script,
     bindings:{RUNTIME_ENABLED:'true',APP_AUTH_KEY:'fixture',AI_PROJECT:'example',AI_MAX_CALLS:String(limit),ENGINE_INFERENCE_ENABLED:'true',
-      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(artifactCatalog?{FULL_ARTIFACT_CATALOG:'true'}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{}),...(artifactCatalog?{d1Databases:{ARTIFACT_INDEX:'buffalo-offline-artifact-index'}}:{})}
+      AI_EXPIRES_AT:new Date(Date.now()+ttl).toISOString(),...(sensitivity?{FULL_SENSITIVITY_TOOLS:'true'}:{}),...(structure?{FULL_STRUCTURE_TOOLS:'true'}:{}),...(calibration?{FULL_CALIBRATION_TOOLS:'true'}:{}),...(optimization?{FULL_OPTIMIZATION_TOOLS:'true'}:{}),...(visualization?{FULL_VISUALIZATION_TOOLS:'true'}:{}),...(artifactR2?{FULL_ARTIFACT_R2:'true'}:{}),...(artifactCatalog?{FULL_ARTIFACT_CATALOG:'true'}:{})},durableObjects:{PROJECTS:{className:'LocalProject',useSQLite:true}},...(artifactR2?{r2Buckets:{ARTIFACTS:'buffalo-offline-artifacts'}}:{}),...(artifactCatalog?{d1Databases:{ARTIFACT_INDEX:'buffalo-offline-artifact-index'}}:{})}
 ]}),resourcePersistencePath:disk});
 const options=fixtureOptions();
 let mf,child,exited,calls=0,engineCalls=0,scenarioOffset=0,generationOffset=null,lastEngineRequest=null,failNextEngine=false,invalidNextEngine=null;
@@ -852,6 +853,14 @@ try{
     await exerciseFeedbackDominance(request,other,key,provider=>{engineFixture=provider;},labState);
     assert.equal((await request('/project/inference/48')).status,200);
     assert.equal((await request('/project/inference/49')).status,404);
+    // Structure analysis tool lane: two controlled planner calls, no simulation.
+    await stop();await mf.dispose();
+    const structureOptions={...fixtureOptions(50,600000,false,false,false,false,false,false,true),resourcePersistencePath:join(disk,'model-lab')};
+    mf=new Miniflare(structureOptions);await mf.ready;
+    start(true);await rest(base,key);
+    await exerciseStructureTools(request,other,key,provider=>{engineFixture=provider;});
+    assert.equal((await request('/project/inference/50')).status,200);
+    assert.equal((await request('/project/inference/51')).status,404);
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.

@@ -171,3 +171,17 @@ test('original template visualization opt-in does not expose CLD drawing or cust
   assert.equal(response.status,allowed?200:422);
  }
 });
+
+import {STRUCTURE_CLIENT_TOOLS} from './structure-tool-contract.mjs';
+test('structure analysis tool is offered only when explicitly enabled',async()=>{
+ for(const options of [{},{structureEnabled:true},{sensitivityEnabled:true}]){
+  const names=[...STRUCTURE_CLIENT_TOOLS,'client_unknown','get_run_info'];
+  const request=new Request(ENDPOINT,{method:'POST',body:JSON.stringify({model:GEMMA,messages:[{role:'user',content:'structure'}],tools:names.map(tool)})});
+  const allowed=options.structureEnabled===true;
+  const response=await completion(request,{run:async(_,wire)=>{
+   assert.deepEqual(wire.tools.map(t=>t.function.name),[...(allowed?STRUCTURE_CLIENT_TOOLS:[]),'get_run_info']);
+   return {...textResponse(),choices:[{finish_reason:'tool_calls',message:{role:'assistant',tool_calls:[{id:'structure',type:'function',function:{name:'client_get_structure_analysis',arguments:'{}'}}]}}]};
+  }},()=>1,()=>{},options);
+  assert.equal(response.status,allowed?200:422);
+ }
+});

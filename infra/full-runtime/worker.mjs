@@ -68,7 +68,7 @@ export class ProjectRuntime extends DurableObject {
       await tx.put({bindingCalls:attempt,['inference:'+attempt]:receipt,...(replayKey?{[replayKey]:attempt}:{})});
       return attempt;
     }),(attempt,receipt)=>storage.put('inference:'+attempt,receipt),
-      {engineEnabled:this.env.ENGINE_INFERENCE_ENABLED==='true',sensitivityEnabled:this.env.FULL_SENSITIVITY_TOOLS==='true',calibrationEnabled:this.env.FULL_CALIBRATION_TOOLS==='true',optimizationEnabled:this.env.FULL_OPTIMIZATION_TOOLS==='true',visualizationEnabled:this.env.FULL_VISUALIZATION_TOOLS==='true'});
+      {engineEnabled:this.env.ENGINE_INFERENCE_ENABLED==='true',sensitivityEnabled:this.env.FULL_SENSITIVITY_TOOLS==='true',structureEnabled:this.env.FULL_STRUCTURE_TOOLS==='true',calibrationEnabled:this.env.FULL_CALIBRATION_TOOLS==='true',optimizationEnabled:this.env.FULL_OPTIMIZATION_TOOLS==='true',visualizationEnabled:this.env.FULL_VISUALIZATION_TOOLS==='true'});
   }
   async stop(project){
     if(this.env.RUNTIME_ENABLED!=='true'||project!==this.env.AI_PROJECT||!this.ctx.id.equals(this.env.PROJECTS.idFromName(project)))throw Error('STOP_NOT_AUTHORIZED');

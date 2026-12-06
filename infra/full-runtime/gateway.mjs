@@ -2,6 +2,7 @@
 import {GEMMA,acceptedGemmaModel} from '../private-merlin/gemma-response.mjs';
 import {boundedJSON} from './provider-wire.mjs';
 import {SENSITIVITY_CLIENT_TOOLS} from './sensitivity-tool-contract.mjs';
+import {STRUCTURE_CLIENT_TOOLS} from './structure-tool-contract.mjs';
 import {CALIBRATION_CLIENT_TOOLS} from './calibration-tool-contract.mjs';
 import {OPTIMIZATION_CLIENT_TOOLS} from './optimization-tool-contract.mjs';
 
@@ -52,14 +53,14 @@ export function responseDiagnostic(result,offered){
     predicates,failed_predicates:failed};
 }
 
-export async function completion(request,ai,reserve,record,{engineEnabled=false,sensitivityEnabled=false,calibrationEnabled=false,optimizationEnabled=false,visualizationEnabled=false}={}){
+export async function completion(request,ai,reserve,record,{engineEnabled=false,sensitivityEnabled=false,calibrationEnabled=false,optimizationEnabled=false,visualizationEnabled=false,structureEnabled=false}={}){
   if(request.url!==ENDPOINT || request.method!=='POST' || !ai?.run)return reject(403);
   let body;
   try{body=await boundedJSON(request.body,512*1024);}catch{return reject(400);}
   if(body?.model!==GEMMA || body.stream || !Array.isArray(body.messages) || !body.messages.length ||
     !body.messages.every(m=>['system','assistant','tool','user'].includes(m?.role)) ||
     !Array.isArray(body.tools))return reject(400);
-  const tools=body.tools.filter(t=>t?.type==='function' && (MODEL_TOOLS.has(t.function?.name)||(sensitivityEnabled===true&&SENSITIVITY_CLIENT_TOOLS.includes(t.function?.name))||(calibrationEnabled===true&&CALIBRATION_CLIENT_TOOLS.includes(t.function?.name))||(optimizationEnabled===true&&OPTIMIZATION_CLIENT_TOOLS.includes(t.function?.name))||(visualizationEnabled===true&&t.function?.name==='create_visualization')||(engineEnabled&&engineTools.has(t.function?.name))));
+  const tools=body.tools.filter(t=>t?.type==='function' && (MODEL_TOOLS.has(t.function?.name)||(structureEnabled===true&&STRUCTURE_CLIENT_TOOLS.includes(t.function?.name))||(sensitivityEnabled===true&&SENSITIVITY_CLIENT_TOOLS.includes(t.function?.name))||(calibrationEnabled===true&&CALIBRATION_CLIENT_TOOLS.includes(t.function?.name))||(optimizationEnabled===true&&OPTIMIZATION_CLIENT_TOOLS.includes(t.function?.name))||(visualizationEnabled===true&&t.function?.name==='create_visualization')||(engineEnabled&&engineTools.has(t.function?.name))));
   const offered=new Set(tools.map(t=>t.function.name));
   const wire={messages:body.messages,...(tools.length?{tools}:{}),max_completion_tokens:maxTokens,
     stream:false,chat_template_kwargs:{enable_thinking:false}};

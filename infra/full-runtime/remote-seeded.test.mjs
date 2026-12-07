@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {CASES,BATCHES,SEEDS,CONTROLS,ARMS,LIMIT,DESCRIPTIONS,GRANT_MINUTES,caseFor,batchOf,approvalFor,appName,operatorName,projectId,probeId,validGrant} from './remote-seeded-cases.mjs';
+import {AGENTS,CASES,BATCHES,SEEDS,CONTROLS,ARMS,LIMIT,DESCRIPTIONS,GRANT_MINUTES,caseFor,batchOf,approvalFor,appName,operatorName,projectId,probeId,validGrant} from './remote-seeded-cases.mjs';
 import {configs} from './manual-seeded.mjs';
 import {runSeeded,COMPLETED,AGENT_FAILED,validReceipt,linkChange} from './remote-seeded-operator.mjs';
-import {gradeCase,summarize,diff,fisher,relationshipDiff,answerCorrect} from './seeded-grade.mjs';
+import {gradeCase,summarize,diff,fisher,relationshipDiff,answerCorrect,discrepancyMarkers} from './seeded-grade.mjs';
 import {digest} from './provider-wire.mjs';
 import {analyzeStructure} from './structure-analysis.mjs';
 import {GEMMA} from '../private-merlin/gemma-response.mjs';
@@ -12,20 +12,21 @@ import {groups,evaluate} from '../../evals/categories/structureConformance.js';
 
 const tests=Object.fromEntries(Object.values(groups).flat().map(t=>[t.name,t]));
 const failuresOf=c=>evaluate({model:c.model},tests[c.test].expectations).map(f=>f.type);
-const grant=(name,extra={})=>({case_name:name,arm:caseFor(name).arm,batch:batchOf(name),project:projectId(name),max_calls:LIMIT,
+const grant=(name,extra={})=>({case_name:name,arm:caseFor(name).arm,agent:caseFor(name).agent,batch:batchOf(name),project:projectId(name),max_calls:LIMIT,
  source_commit:'a'.repeat(40),image_digest:'sha256:'+'b'.repeat(64),run_id:'58532b8a-b25e-4b67-a90b-10db57da263b',expires:Date.now()+GRANT_MINUTES*60000,...extra});
 
-test('56 sessions in three batches plus a 6-session pilot: every case in both arms, twins in the same batch',()=>{
- assert.equal(CASES.length,62);assert.equal(new Set(CASES).size,62);
- assert.deepEqual(Object.values(BATCHES).map(b=>b.length),[20,20,16,6]);
- assert.deepEqual([1,2,3,4].map(approvalFor),['RUN_SEEDED_V1_B1_MAX_240','RUN_SEEDED_V1_B2_MAX_240','RUN_SEEDED_V1_B3_MAX_192','RUN_SEEDED_V1_B4_MAX_72']);
- for(const [b,names] of Object.entries(BATCHES))for(const n of names){
+test('56 sessions in three batches, a 6-session pilot and a 9-session probe: arm twins in the same batch',()=>{
+ assert.equal(CASES.length,71);assert.equal(new Set(CASES).size,71);
+ assert.deepEqual(Object.values(BATCHES).map(b=>b.length),[20,20,16,6,9]);
+ assert.deepEqual([1,2,3,4,5].map(approvalFor),['RUN_SEEDED_V1_B1_MAX_240','RUN_SEEDED_V1_B2_MAX_240','RUN_SEEDED_V1_B3_MAX_192','RUN_SEEDED_V1_B4_MAX_72','RUN_SEEDED_V1_B5_MAX_108']);
+ // The probe (batch 5) has one arm and three agents instead of two arms.
+ for(const [b,names] of Object.entries(BATCHES))if(b!=='5')for(const n of names){
   const twin=n.replace(/^(run|structure)-/,(_,a)=>(a==='run'?'structure':'run')+'-');
   assert(names.includes(twin),n+' twin in batch '+b);
   const r=/-r(\d)$/.exec(n);if(r)assert.equal(Number(r[1]),Number(b));
  }
  assert.equal(CASES.filter(n=>n.includes('-control-')).length,CONTROLS.length*ARMS.length);
- assert.equal(new Set(CASES.map(projectId)).size,62);assert.equal(new Set(CASES.map(probeId)).size,62);
+ assert.equal(new Set(CASES.map(projectId)).size,71);assert.equal(new Set(CASES.map(probeId)).size,71);
 });
 
 test('descriptions match the eval, the two arms get the same model and message, and every seed fails as intended',()=>{
@@ -60,8 +61,8 @@ test('grants and deployments: the structure tool is enabled only in its arm, nam
  }
  const yml=readFileSync(new URL('../../.github/workflows/buffalo-seeded-errors-manual.yml',import.meta.url),'utf8');
  assert.match(yml,/SEEDED_APP: buffalo-full-seeded-v1-b\$\{\{ inputs\.batch \}\}-private/);assert.equal(appName(2),'buffalo-full-seeded-v1-b2-private');
- assert(yml.includes("format('RUN_SEEDED_V1_B{0}_MAX_{1}', inputs.batch, inputs.batch == '4' && '72' || inputs.batch == '3' && '192' || '240')"));
- for(const b of [1,2,3,4])assert(yml.includes("'"+b+"'"));
+ assert(yml.includes("format('RUN_SEEDED_V1_B{0}_MAX_{1}', inputs.batch, inputs.batch == '5' && '108' || inputs.batch == '4' && '72' || inputs.batch == '3' && '192' || '240')"));
+ for(const b of [1,2,3,4,5])assert(yml.includes("'"+b+"'"));
  assert(!/structure-v4|manual-structure/.test(yml));
 });
 
@@ -225,4 +226,53 @@ test('pilot run arm: nothing is pushed',async()=>{
  const name='run-harvest-growth-pilot',g=grant(name),FULL=fakeRuntime(g.project,[receipt(1,'stop')]),DB=fakeDB();
  await runSeeded({APP_AUTH_KEY:'k',FULL_SEEDED_GRANT:JSON.stringify(g),FULL,DB},{session:async(ws,o)=>{assert.equal(o.scenario.modelResponse,undefined);return {updated:0,output:'It explodes.'};}});
  const c=gradeCase(name,DB.row);assert.equal(c.answer_correct,false);assert.equal(c.corrected,false);assert.equal(c.analysis_sent,0);
+});
+
+test('cross-agent probe: three agents, the same seeded models and pushed analysis, a no-rebuild framing',()=>{
+ assert.deepEqual(BATCHES[5].slice().sort(),AGENTS.flatMap(a=>['derived-goal','harvest-growth','unit-conversion'].map(s=>'structure-'+s+'-probe-'+a)).sort());
+ for(const n of BATCHES[5]){
+  const c=caseFor(n),seed=caseFor(n.replace(/-probe-\w+$/,'-r1'));
+  assert.equal(c.probe,true);assert.equal(c.pilot,false);assert.equal(c.push,true);assert(AGENTS.includes(c.agent));assert.deepEqual(c.model,seed.model);
+  assert(c.message.startsWith('This is my current model. It is meant to represent this system: '+DESCRIPTIONS[c.test]));
+  assert.match(c.message,/\n\nWithout rebuilding the model, (how|at what)/);
+  assert(!/check|fix|correct|verify/i.test(c.message),n);
+ }
+ // Every agent gets exactly the same message for a seed.
+ for(const slug of ['harvest-growth','unit-conversion','derived-goal'])assert.equal(new Set(AGENTS.map(a=>caseFor('structure-'+slug+'-probe-'+a).message)).size,1);
+ assert.equal(caseFor('structure-unit-conversion-probe-themis').task.seeded,15);
+ assert.equal(caseFor('run-chain3-r1').agent,'merlin');
+ const g=grant('structure-harvest-growth-probe-socrates');assert(validGrant(g));assert(!validGrant({...g,agent:'merlin'}));
+ const rt=JSON.parse(readFileSync(new URL('./wrangler.template.json',import.meta.url))),op=JSON.parse(readFileSync(new URL('./wrangler.edit-operator.template.json',import.meta.url)));
+ const {armed,g:actual}=configs(rt,op,'registry.cloudflare.com/e0cb52526a69c0f48f001901a5b9a640/'+appName(5)+'@'+g.image_digest,g.source_commit,g.case_name,g.run_id,g.expires);
+ assert.equal(actual.agent,'socrates');assert.equal(armed.runtime.vars.FULL_STRUCTURE_TOOLS,'true');
+});
+
+test('probe operator: the session goes to the case agent; too little grant time never opens a session',async()=>{
+ const name='structure-unit-conversion-probe-socrates',g=grant(name),FULL=fakeRuntime(g.project,[receipt(1,'stop')]),DB=fakeDB();
+ let agent,pushed;
+ await runSeeded({APP_AUTH_KEY:'k',FULL_SEEDED_GRANT:JSON.stringify(g),FULL,DB},{session:async(ws,o)=>{
+  agent=o.agent;pushed=(await o.scenario.modelResponse(o.model,'get_current_model')).structureAnalysis;
+  return {updated:0,output:'<p>The model settles at 15, but you described a residence time of 1.5 years, which should give 180. Did you mean months?</p>'};
+ }});
+ assert.equal(agent,'socrates');assert.match(pushed,/illigent: first_order_adjustment, time constant 1\.5, goal 15/);
+ const c=gradeCase(name,DB.row);
+ assert.equal(c.agent,'socrates');assert.equal(c.flagged,true);assert.equal(c.mentions_seeded,true);assert.equal(c.mentions_truth,true);
+ assert.equal(c.asked_question,true);assert.equal(c.corrected,false);assert.equal(c.regenerated,false);
+ assert.equal(summarize([c]).probe.socrates.flagged.yes,1);
+ const late=grant(name,{run_id:'7b1e2f3a-1111-4222-8333-944455556666',expires:Date.now()+5*60000}),FULL2=fakeRuntime(late.project),DB2=fakeDB();let opened=false;
+ await runSeeded({APP_AUTH_KEY:'k',FULL_SEEDED_GRANT:JSON.stringify(late),FULL:FULL2,DB:DB2},{session:async()=>{opened=true;}});
+ assert.equal(opened,false);assert.equal(DB2.row.status,'RUNTIME_FAILURE');assert.equal(DB2.row.failure_code,'GRANT_TIME_EXHAUSTED');assert.equal(FULL2.stops(),1);
+ assert.equal(gradeCase(name,DB2.row).graded,false);
+});
+
+test('discrepancy markers and rebuild detection',()=>{
+ const t={truth:180,tolerance:0.02,seeded:15};
+ assert.equal(discrepancyMarkers('The illigent stock settles at 15.',t).flagged,false);
+ assert.equal(discrepancyMarkers('It settles at 15, but the description implies 180.',t).flagged,true);
+ const h={truth:5984.6,tolerance:0.02,seeded:null};
+ assert.equal(discrepancyMarkers('The simulation overflows: births are divided by the fraction instead of multiplied.',h).flagged,true);
+ const c=caseFor('run-derived-goal-pilot');
+ const x={status:COMPLETED,session:{completed:true,output:'60'},final:{revision:2,model:c.expected},inferences:[receipt(1,'stop')],container_stopped:true,
+  timeline:[{event:'tool_call_notification',name:'generate_quantitative_model'},{event:'model_saved',revision:2}]};
+ assert.equal(gradeCase(c.name,x).regenerated,true);
 });

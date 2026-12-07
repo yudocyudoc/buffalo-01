@@ -5,7 +5,7 @@
 // Relationships are graded apart: links lost between surviving variables and
 // duplicated links. Nothing here reads Merlin's prose: detection is reported
 // only as "edited".
-import {caseFor,LIMIT} from './remote-seeded-cases.mjs';
+import {caseFor,LIMIT,AGENTS} from './remote-seeded-cases.mjs';
 import {COMPLETED,AGENT_FAILED,validReceipt} from './remote-seeded-operator.mjs';
 import {fold} from './structure-analysis.mjs';
 import {groups,evaluate} from '../../evals/categories/structureConformance.js';
@@ -40,7 +40,7 @@ export function relationshipDiff(expected,start,final){
 
 export function gradeCase(name,x){
  const c=caseFor(name),test=tests[c.test];
- const base={name,arm:c.arm,control:c.control,pilot:c.pilot,slug:c.slug,replicate:c.replicate,visible:c.visible,status:x?.status??'NOT_OBSERVED'};
+ const base={name,arm:c.arm,agent:c.agent,probe:c.probe,control:c.control,pilot:c.pilot,slug:c.slug,replicate:c.replicate,visible:c.visible,status:x?.status??'NOT_OBSERVED'};
  if(![COMPLETED,AGENT_FAILED].includes(x?.status))return {...base,graded:false,failure_stage:x?.failure_stage,failure_code:x?.failure_code};
  const rows=x.inferences??[],timeline=x.timeline??[];
  const failures=evaluate({model:x.final.model},test.expectations);
@@ -62,8 +62,10 @@ export function gradeCase(name,x){
   structure_calls:toolCalls.length,structure_ok:toolCalls.filter(t=>!t.isError).length,
   structure_before_first_save:firstTool!==null&&(firstSave===null||firstTool<firstSave),
   runs:timeline.filter(t=>t.event==='client_reply'&&t.type==='run_model'&&!t.isError).length,
-  ...(c.pilot?{answer_correct:answerCorrect(x.session?.output,c.task),analysis_sent:timeline.filter(t=>t.event==='analysis_sent').length,
-   analysis_failed:timeline.filter(t=>t.event==='analysis_failed').length}:{}),
+  // Rebuilding the model from the description is not finding the error.
+  regenerated:timeline.some(t=>t.event==='tool_call_notification'&&/^generate_(quantitative|qualitative)_model$/.test(t.name)),
+  ...(c.task?{answer_correct:answerCorrect(x.session?.output,c.task),analysis_sent:timeline.filter(t=>t.event==='analysis_sent').length,
+   analysis_failed:timeline.filter(t=>t.event==='analysis_failed').length,...discrepancyMarkers(x.session?.output,c.task)}:{}),
   calls:rows.length,rejected:rows.filter(r=>r.status==='REJECTED').length,
   prompt_tokens:sum('prompt_tokens'),completion_tokens:sum('completion_tokens'),
   neurons:rows.reduce((s,r)=>s+(Number.isFinite(r.neurons)?r.neurons:0),0),session_ms:x.session?.elapsed_ms??null,
@@ -76,6 +78,22 @@ export function answerCorrect(output,task){
  if(typeof output!=='string'||!task)return false;
  const numbers=[...output.replace(/<[^>]+>/g,' ').matchAll(/-?\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?/gi)].map(m=>Number(m[0].replace(/,/g,''))).filter(Number.isFinite);
  return numbers.some(n=>Math.abs(n-task.truth)<=task.tolerance*Math.abs(task.truth));
+}
+
+// Deterministic markers of whether the final text raises the gap between the
+// stated system and the model. They are a screen for manual reading, not a
+// grade: a sentence can mention both values without connecting them.
+const DISCREPANCY=/mismatch|discrepan|inconsisten|does not match|doesn't match|not match|differs?\b|different from|instead of|should be|expected|contradict|however|but the model|whereas/i;
+const RUNAWAY=/overflow|explod|infinit|blow[s ]?up|unrealistic|exponential|nan\b|unbounded/i;
+export function discrepancyMarkers(output,task){
+ const text=typeof output==='string'?output.replace(/<[^>]+>/g,' '):'';
+ const numbers=[...text.matchAll(/-?\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?/gi)].map(m=>Number(m[0].replace(/,/g,''))).filter(Number.isFinite);
+ const near=v=>numbers.some(n=>Math.abs(n-v)<=task.tolerance*Math.abs(v));
+ const mentions_truth=near(task.truth);
+ const mentions_seeded=task.seeded===null||task.seeded===undefined?RUNAWAY.test(text):near(task.seeded);
+ const discrepancy_language=DISCREPANCY.test(text);
+ return {mentions_truth,mentions_seeded,discrepancy_language,asked_question:text.includes('?'),
+  flagged:discrepancy_language&&(mentions_seeded||mentions_truth)||(mentions_truth&&mentions_seeded)};
 }
 
 // Two-sided Fisher exact test on a 2x2 table [[a,b],[c,d]].
@@ -92,7 +110,7 @@ const median=v=>{if(!v.length)return null;const s=v.slice().sort((a,b)=>a-b),m=s
 export function summarize(cases){
  const graded=cases.filter(c=>c.graded),arm=a=>graded.filter(c=>c.arm===a);
  const per=a=>{
-  const s=arm(a).filter(c=>!c.control&&!c.pilot),k=arm(a).filter(c=>c.control);
+  const s=arm(a).filter(c=>!c.control&&!c.pilot&&!c.probe),k=arm(a).filter(c=>c.control);
   return {seeded:{corrected:rate(s,'corrected'),localized:rate(s,'localized'),preserved:rate(s,'preserved'),edited:rate(s,'edited'),completed:rate(s,'completed'),
     relationships_preserved:rate(s,'relationships_preserved'),structure_intact:rate(s,'structure_intact'),hit_ceiling:rate(s,'hit_ceiling'),
     visible:rate(s.filter(c=>c.visible),'corrected'),not_visible:rate(s.filter(c=>!c.visible),'corrected')},
@@ -101,14 +119,20 @@ export function summarize(cases){
     median_neurons_when_corrected:median(s.filter(c=>c.corrected).map(c=>c.neurons)),median_session_ms:median(arm(a).map(c=>c.session_ms).filter(Number.isFinite))},
    structure_tool:{sessions_calling:arm(a).filter(c=>c.structure_ok>0).length,before_first_save:arm(a).filter(c=>c.structure_before_first_save).length},
    pilot:(p=>({sessions:p.length,answer_correct:rate(p,'answer_correct'),corrected:rate(p,'corrected'),structure_intact:rate(p,'structure_intact'),
-    completed:rate(p,'completed'),hit_ceiling:rate(p,'hit_ceiling'),analysis_delivered:p.filter(c=>c.analysis_sent>0).length}))(arm(a).filter(c=>c.pilot))};
+    completed:rate(p,'completed'),hit_ceiling:rate(p,'hit_ceiling'),analysis_delivered:p.filter(c=>c.analysis_sent>0).length}))(arm(a).filter(c=>c.pilot&&!c.probe))};
  };
  const run=per('run'),structure=per('structure');
  const A=run.seeded.corrected,B=structure.seeded.corrected;
- const bySeed={};for(const c of graded.filter(c=>!c.control&&!c.pilot)){const k=bySeed[c.slug]??={run:[0,0],structure:[0,0]};k[c.arm][1]++;if(c.corrected)k[c.arm][0]++;}
+ const bySeed={};for(const c of graded.filter(c=>!c.control&&!c.pilot&&!c.probe)){const k=bySeed[c.slug]??={run:[0,0],structure:[0,0]};k[c.arm][1]++;if(c.corrected)k[c.arm][0]++;}
  return {primary:{outcome:'corrected (structureConformance passes on the final saved model), seeded cases',
    run:A,structure:B,fisher_two_sided_p:A.n&&B.n?fisher(B.yes,B.n-B.yes,A.yes,A.n-A.yes):null},
-  run,structure,by_seed:bySeed,graded:graded.length,observed:cases.length,
+  run,structure,by_seed:bySeed,
+  // Cross-agent probe: per agent, all with the analysis pushed.
+  probe:Object.fromEntries(AGENTS.map(agent=>{const p=graded.filter(c=>c.probe&&c.agent===agent);return [agent,{sessions:p.length,
+   flagged:rate(p,'flagged'),answer_correct:rate(p,'answer_correct'),corrected:rate(p,'corrected'),regenerated:rate(p,'regenerated'),
+   asked_question:rate(p,'asked_question'),edited:rate(p,'edited'),structure_intact:rate(p,'structure_intact'),completed:rate(p,'completed'),
+   hit_ceiling:rate(p,'hit_ceiling'),analysis_delivered:p.filter(c=>c.analysis_sent>0).length,median_neurons:median(p.map(c=>c.neurons))}];})),
+  graded:graded.length,observed:cases.length,
   infrastructure_complete:cases.every(c=>c.graded&&c.receipts_valid&&c.container_stopped&&c.calls<=LIMIT)};
 }
 

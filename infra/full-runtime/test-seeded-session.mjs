@@ -56,3 +56,29 @@ export async function exerciseSeededSession(request,key,arm,useProvider,{pilot=f
  }else assert.deepEqual(timeline.map(t=>t.event),['model_saved']);
  console.log('BUFFALO_SEEDED_SESSION '+JSON.stringify({arm,pilot,revision:final.revision,timeline:timeline.map(t=>t.event),provider:'controlled'}));
 }
+
+// Cross-agent probe: Socrates and Themis through the same private provider and
+// runtime as Merlin, with the analysis pushed. One controlled turn each: the
+// agent's own prompt and the analysis reach the provider, nothing is edited.
+const IDENTITY={merlin:'You are Merlin',socrates:'You are Socrates',themis:'You are Themis'};
+export async function exerciseProbeSession(request,key,agent,useProvider){
+ const c=caseFor('structure-harvest-growth-probe-'+agent);
+ const lab=await openModelLab(request,{initialModel:c.model});
+ const timeline=[];let turns=0;
+ useProvider((model,wire)=>{
+  turns++;
+  assert(!wire.response_format,'PROBE_UNEXPECTED_ENGINE_INFERENCE');
+  const text=JSON.stringify(wire.messages);
+  assert(text.includes(IDENTITY[agent]),'PROBE_AGENT_PROMPT');
+  for(const other of Object.keys(IDENTITY).filter(a=>a!==agent))assert(!text.includes(IDENTITY[other]),'PROBE_OTHER_AGENT_PROMPT');
+  assert(text.includes(c.message.slice(0,60)),'PROBE_MESSAGE');
+  assert(text.includes('net growth rate 19.975'),'PROBE_PUSH_AT_SYNC');
+  assert(wire.tools.some(t=>t.function.name===TOOL),'PROBE_TOOL_OFFERED');
+  const message={role:'assistant',content:'Controlled provider: the analysis shows unstable growth; does births divide by the fraction on purpose?'};
+  return {model,usage:{prompt_tokens:50,completion_tokens:20},choices:[{index:0,finish_reason:'stop',message}]};
+ });
+ await session(seededSessionOptions(c,lab,request,{key,timeline,deadline:Date.now()+120000}));
+ assert.equal(turns,1);assert.equal(lab.identity().revision,1);
+ assert(timeline.some(t=>t.event==='analysis_sent'));
+ console.log('BUFFALO_SEEDED_PROBE '+JSON.stringify({agent,turns,revision:lab.identity().revision,provider:'controlled'}));
+}

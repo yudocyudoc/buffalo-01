@@ -10,18 +10,25 @@ import {session} from './test-session.mjs';
 import {groups,evaluate} from '../../evals/categories/structureConformance.js';
 
 const TOOL='client_get_structure_analysis';
-export async function exerciseSeededSession(request,key,arm,useProvider){
- const c=caseFor(arm+'-harvest-growth-r1'),test=Object.values(groups).flat().find(t=>t.name===c.test);
+export async function exerciseSeededSession(request,key,arm,useProvider,{pilot=false}={}){
+ const c=caseFor(arm+'-harvest-growth-'+(pilot?'pilot':'r1')),test=Object.values(groups).flat().find(t=>t.name===c.test);
  assert.deepEqual(evaluate({model:c.model},test.expectations).map(f=>f.type),['Wrong growth rate']);
  const lab=await openModelLab(request,{initialModel:c.model});
  assert.equal(lab.identity().revision,1);
- const steps=arm==='structure'?[[TOOL,{}],['edit_variables',{operation:'update',data:[{name:'crypteral births',equation:'crypteral * birth_fraction'}]}]]
+ const steps=arm==='structure'&&!pilot?[[TOOL,{}],['edit_variables',{operation:'update',data:[{name:'crypteral births',equation:'crypteral * birth_fraction'}]}]]
   :[['edit_variables',{operation:'update',data:[{name:'crypteral births',equation:'crypteral * birth_fraction'}]}]];
  const timeline=[];let turn=0,analysis=null;
  useProvider((model,wire)=>{
   assert(!wire.response_format,'SEEDED_UNEXPECTED_ENGINE_INFERENCE');
   assert.equal(wire.tools.some(t=>t.function.name===TOOL),arm==='structure','SEEDED_ARM_TOOLS');
   if(turn===0)assert(JSON.stringify(wire.messages).includes(c.message.slice(0,60)),'SEEDED_MESSAGE');
+  // Pilot structure arm: the analysis arrives without being asked for, in the
+  // model sync note and in the result of the saved edit.
+  if(pilot){
+   const text=JSON.stringify(wire.messages);
+   if(turn===0)assert(text.includes('Structure analysis (reported by the client')&&text.includes('net growth rate 19.975'),'SEEDED_PUSH_AT_SYNC');
+   if(turn===1)assert(text.includes('net growth rate 0.025'),'SEEDED_PUSH_AFTER_EDIT');
+  }
   const result=wire.messages.find(m=>m.role==='tool'&&m.tool_call_id==='seeded-1');
   if(arm==='structure'&&result&&!analysis)analysis=JSON.parse(result.content);
   const message={role:'assistant'};
@@ -36,11 +43,16 @@ export async function exerciseSeededSession(request,key,arm,useProvider){
  const final=lab.identity();
  assert.equal(final.revision,2);
  assert.deepEqual(evaluate({model:lab.model},test.expectations),[]);
- if(arm==='structure'){
+ if(pilot){
+  // At least the model sync and the saved edit carried the analysis.
+  assert(timeline.filter(t=>t.event==='analysis_sent').length>=2);
+  assert.deepEqual(timeline.filter(t=>t.event!=='analysis_sent').map(t=>t.event),['model_saved']);
+  assert.equal(lab.model.structureAnalysis,undefined);
+ }else if(arm==='structure'){
   // The tool read the seeded revision: unstable growth at 1/0.05 - 1/40.
   assert.equal(analysis.revision,1);assert.equal(analysis.stocks[0].net_law.class,'linear_unstable');
   assert.equal(analysis.stocks[0].net_law.growth_rate_nominal,19.975);
   assert.deepEqual(timeline.map(t=>[t.event,t.tool??null]),[['client_reply','get_structure_analysis'],['model_saved',null]]);
  }else assert.deepEqual(timeline.map(t=>t.event),['model_saved']);
- console.log('BUFFALO_SEEDED_SESSION '+JSON.stringify({arm,revision:final.revision,timeline:timeline.map(t=>t.event),provider:'controlled'}));
+ console.log('BUFFALO_SEEDED_SESSION '+JSON.stringify({arm,pilot,revision:final.revision,timeline:timeline.map(t=>t.event),provider:'controlled'}));
 }

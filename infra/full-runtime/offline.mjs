@@ -899,11 +899,12 @@ try{
     assert.equal((await request('/project/inference/51')).status,404);
     // Seeded-error lanes, one fresh project each: the structure arm (tool
     // enabled and offered) then the run arm (neither), same seeded model.
-    for(const [arm,calls] of [['structure',3],['run',2]]){
+    // The pilot lane checks the pushed analysis reaches the agent unasked.
+    for(const [arm,calls,pilot] of [['structure',3,false],['run',2,false],['structure',2,true]]){
       await stop();await mf.dispose();
-      mf=new Miniflare({...fixtureOptions(12,600000,false,false,false,false,false,false,arm==='structure'),resourcePersistencePath:join(disk,'seeded-'+arm)});await mf.ready;
+      mf=new Miniflare({...fixtureOptions(12,600000,false,false,false,false,false,false,arm==='structure'),resourcePersistencePath:join(disk,'seeded-'+arm+(pilot?'-pilot':''))});await mf.ready;
       start(true);await rest(base,key);
-      await exerciseSeededSession(request,key,arm,provider=>{engineFixture=provider;});
+      await exerciseSeededSession(request,key,arm,provider=>{engineFixture=provider;},{pilot});
       assert.equal((await request('/project/inference/'+calls)).status,200);
       assert.equal((await request('/project/inference/'+(calls+1))).status,404);
     }

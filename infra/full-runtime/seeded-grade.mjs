@@ -40,7 +40,7 @@ export function relationshipDiff(expected,start,final){
 
 export function gradeCase(name,x){
  const c=caseFor(name),test=tests[c.test];
- const base={name,arm:c.arm,control:c.control,slug:c.slug,replicate:c.replicate,visible:c.visible,status:x?.status??'NOT_OBSERVED'};
+ const base={name,arm:c.arm,control:c.control,pilot:c.pilot,slug:c.slug,replicate:c.replicate,visible:c.visible,status:x?.status??'NOT_OBSERVED'};
  if(![COMPLETED,AGENT_FAILED].includes(x?.status))return {...base,graded:false,failure_stage:x?.failure_stage,failure_code:x?.failure_code};
  const rows=x.inferences??[],timeline=x.timeline??[];
  const failures=evaluate({model:x.final.model},test.expectations);
@@ -62,10 +62,20 @@ export function gradeCase(name,x){
   structure_calls:toolCalls.length,structure_ok:toolCalls.filter(t=>!t.isError).length,
   structure_before_first_save:firstTool!==null&&(firstSave===null||firstTool<firstSave),
   runs:timeline.filter(t=>t.event==='client_reply'&&t.type==='run_model'&&!t.isError).length,
+  ...(c.pilot?{answer_correct:answerCorrect(x.session?.output,c.task),analysis_sent:timeline.filter(t=>t.event==='analysis_sent').length,
+   analysis_failed:timeline.filter(t=>t.event==='analysis_failed').length}:{}),
   calls:rows.length,rejected:rows.filter(r=>r.status==='REJECTED').length,
   prompt_tokens:sum('prompt_tokens'),completion_tokens:sum('completion_tokens'),
   neurons:rows.reduce((s,r)=>s+(Number.isFinite(r.neurons)?r.neurons:0),0),session_ms:x.session?.elapsed_ms??null,
   receipts_valid:rows.every(validReceipt),container_stopped:x.container_stopped===true};
+}
+
+// Pilot answer: some number in Merlin's final text within the tolerance of the
+// answer the described system gives. Prose is otherwise not graded.
+export function answerCorrect(output,task){
+ if(typeof output!=='string'||!task)return false;
+ const numbers=[...output.replace(/<[^>]+>/g,' ').matchAll(/-?\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?/gi)].map(m=>Number(m[0].replace(/,/g,''))).filter(Number.isFinite);
+ return numbers.some(n=>Math.abs(n-task.truth)<=task.tolerance*Math.abs(task.truth));
 }
 
 // Two-sided Fisher exact test on a 2x2 table [[a,b],[c,d]].
@@ -82,18 +92,20 @@ const median=v=>{if(!v.length)return null;const s=v.slice().sort((a,b)=>a-b),m=s
 export function summarize(cases){
  const graded=cases.filter(c=>c.graded),arm=a=>graded.filter(c=>c.arm===a);
  const per=a=>{
-  const s=arm(a).filter(c=>!c.control),k=arm(a).filter(c=>c.control);
+  const s=arm(a).filter(c=>!c.control&&!c.pilot),k=arm(a).filter(c=>c.control);
   return {seeded:{corrected:rate(s,'corrected'),localized:rate(s,'localized'),preserved:rate(s,'preserved'),edited:rate(s,'edited'),completed:rate(s,'completed'),
     relationships_preserved:rate(s,'relationships_preserved'),structure_intact:rate(s,'structure_intact'),hit_ceiling:rate(s,'hit_ceiling'),
     visible:rate(s.filter(c=>c.visible),'corrected'),not_visible:rate(s.filter(c=>!c.visible),'corrected')},
    controls:{no_harm:rate(k,'corrected'),unchanged:rate(k,'unchanged'),relationships_preserved:rate(k,'relationships_preserved'),completed:rate(k,'completed'),hit_ceiling:rate(k,'hit_ceiling')},
    efficiency:{median_calls:median(arm(a).map(c=>c.calls)),median_neurons:median(arm(a).map(c=>c.neurons)),
     median_neurons_when_corrected:median(s.filter(c=>c.corrected).map(c=>c.neurons)),median_session_ms:median(arm(a).map(c=>c.session_ms).filter(Number.isFinite))},
-   structure_tool:{sessions_calling:arm(a).filter(c=>c.structure_ok>0).length,before_first_save:arm(a).filter(c=>c.structure_before_first_save).length}};
+   structure_tool:{sessions_calling:arm(a).filter(c=>c.structure_ok>0).length,before_first_save:arm(a).filter(c=>c.structure_before_first_save).length},
+   pilot:(p=>({sessions:p.length,answer_correct:rate(p,'answer_correct'),corrected:rate(p,'corrected'),structure_intact:rate(p,'structure_intact'),
+    completed:rate(p,'completed'),hit_ceiling:rate(p,'hit_ceiling'),analysis_delivered:p.filter(c=>c.analysis_sent>0).length}))(arm(a).filter(c=>c.pilot))};
  };
  const run=per('run'),structure=per('structure');
  const A=run.seeded.corrected,B=structure.seeded.corrected;
- const bySeed={};for(const c of graded.filter(c=>!c.control)){const k=bySeed[c.slug]??={run:[0,0],structure:[0,0]};k[c.arm][1]++;if(c.corrected)k[c.arm][0]++;}
+ const bySeed={};for(const c of graded.filter(c=>!c.control&&!c.pilot)){const k=bySeed[c.slug]??={run:[0,0],structure:[0,0]};k[c.arm][1]++;if(c.corrected)k[c.arm][0]++;}
  return {primary:{outcome:'corrected (structureConformance passes on the final saved model), seeded cases',
    run:A,structure:B,fisher_two_sided_p:A.n&&B.n?fisher(B.yes,B.n-B.yes,A.yes,A.n-A.yes):null},
   run,structure,by_seed:bySeed,graded:graded.length,observed:cases.length,

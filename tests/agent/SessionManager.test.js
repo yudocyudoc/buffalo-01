@@ -133,6 +133,29 @@ describe('SessionManager', () => {
       expect(issues).toBeNull();
     });
 
+    // A client may push a deterministic structure analysis with the model. The
+    // agent sees it with the issues; it is never stored as part of the model.
+    it('reports a client structure analysis and does not keep it in the model', () => {
+      const sessionId = sessionManager.createSession(null);
+      sessionManager.initializeSession(sessionId, 'sfd', {}, [], {}, '');
+
+      const model = { variables: [{ name: 'Stock1', type: 'stock' }], structureAnalysis: 'Stock1: linear_unstable, growth rate 19.975' };
+      const { issues, modelPath } = sessionManager.updateClientModel(sessionId, model);
+
+      expect(issues).toContain('Structure analysis (reported by the client');
+      expect(issues).toContain('growth rate 19.975');
+      expect(sessionManager.getSession(sessionId).clientModel.structureAnalysis).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(modelPath, 'utf-8')).structureAnalysis).toBeUndefined();
+      expect(model.structureAnalysis).toBeDefined();
+    });
+
+    it('stays silent when no structure analysis is attached', () => {
+      const sessionId = sessionManager.createSession(null);
+      sessionManager.initializeSession(sessionId, 'sfd', {}, [], {}, '');
+      const { issues } = sessionManager.updateClientModel(sessionId, { variables: [], structureAnalysis: '' });
+      expect(issues).toBeNull();
+    });
+
     it('drops the cached token count so the next reader measures the new model', () => {
       const sessionId = sessionManager.createSession(null);
       sessionManager.initializeSession(sessionId, 'sfd', {}, [], {}, '');

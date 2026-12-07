@@ -5,7 +5,7 @@
 import {LIMIT,SESSION_MS,probeId,validGrant,caseFor} from './remote-seeded-cases.mjs';
 import {readSession} from './session-client.mjs';
 import {openModelLab} from './model-lab-client.mjs';
-import {createStructureTools} from './structure-tools.mjs';
+import {createStructureTools,loadStructure,structureSummary} from './structure-tools.mjs';
 import {acceptedGemmaModel} from '../private-merlin/gemma-response.mjs';
 export const COMPLETED='FULL_REMOTE_SEEDED_SESSION_COMPLETED';
 // The agent did not finish (agent error, rejected response, call ceiling or
@@ -31,6 +31,21 @@ export function linkChange(before,after){
  for(const [k,n] of ca)for(let i=cb.get(k)??0;i<n;i++)removed.push(k);
  return {variables:(after?.variables??[]).length,relationships:b.length,duplicates:b.length-cb.size,links_added:added.slice(0,20),links_removed:removed.slice(0,20)};
 }
+// Compact text of the structure analysis pushed to the agent (pilot structure arm).
+const round=x=>Number.isFinite(x)?Number(x.toPrecision(6)):x;
+export function analysisText(summary){
+ const stock=s=>{
+  const l=s.net_law??{},parts=[s.name+': '+(l.class??'unclassified')];
+  if(l.time_constant_nominal!==undefined)parts.push('time constant '+round(l.time_constant_nominal));
+  if(l.goal_nominal!==undefined)parts.push('goal '+round(l.goal_nominal));
+  if(l.growth_rate_nominal!==undefined)parts.push('net growth rate '+round(l.growth_rate_nominal)+' per time unit');
+  if(l.reason)parts.push('reason: '+l.reason);
+  return parts.join(', ');
+ };
+ const lines=[...summary.stocks.map(stock),...summary.native_delays.map(d=>d.variable+': '+d.function+' (order '+d.order+'), input '+d.input+', delay time '+d.delay_time),
+  ...summary.formulation_findings.map(f=>'finding: '+JSON.stringify(f))];
+ return 'revision '+summary.revision+'. Net law of each stock (dS/dt = b - k*S at nominal values): '+lines.join('; ')+(summary.truncated?'; (truncated)':'');
+}
 // The session options for one case, shared with the offline controlled lane:
 // the same message in both arms; only the structure arm offers the tool. Saves
 // and client replies are stamped into the timeline in arrival order.
@@ -49,7 +64,17 @@ export function seededSessionOptions(c,lab,req,{key,deadline,timeline,t0=Date.no
   timeline.push({event:'client_reply',type:message.type,tool:message.toolName??null,isError:r.isError,ms:stamp()});
   return r;
  };
+ // Pilot structure arm: every model the client returns carries the analysis of
+ // the saved revision it equals. The agent strips it from the stored model.
+ const modelResponse=c.push?async(model,kind)=>{
+  try{
+   const id=lab.identity(),summary=structureSummary(await loadStructure(req,id));
+   timeline.push({event:'analysis_sent',kind,revision:id.revision,ms:stamp()});
+   return {...model,structureAnalysis:analysisText(summary)};
+  }catch(error){timeline.push({event:'analysis_failed',kind,code:String(error?.message??error).slice(0,80),ms:stamp()});return model;}
+ }:undefined;
  return {mode:'sfd',key,agent:'merlin',edit:true,model:lab.model,save,tools:timeline,deadline,scenario:{optionalUpdate:true,traceArguments:true,message:c.message,clientReply,
+  ...(modelResponse?{modelResponse}:{}),
   ...(structure?{capabilities:{tools:structure.definitions},clientToolNames:structure.names}:{}),verify(){}}};
 }
 export async function runSeeded(env,{session=readSession}={}){

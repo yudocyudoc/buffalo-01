@@ -579,6 +579,14 @@ export class SessionManager {
     const session = this.getSession(sessionId);
     if (!session) return;
 
+    // A client may attach a structure analysis it computed deterministically
+    // from this exact model. It is reported to the agent with the other issues
+    // and never kept as part of the model, so an edit cannot send it back.
+    let structureAnalysis;
+    if (model && Object.prototype.hasOwnProperty.call(model, 'structureAnalysis')) {
+      ({ structureAnalysis, ...model } = model);
+    }
+
     session.clientModel = model;
     // Invalidated, not re-measured. The size decides which editing tools the agent is
     // offered (see modelStateGate), so a count left over from before this change would
@@ -607,6 +615,10 @@ export class SessionManager {
         } else {
           parts.push(`Unit check: the simulation engine's unit checker reported NO unit warnings for this model — its units are consistent. Do not report any unit or dimensional-consistency problems.`);
         }
+      }
+      if (structureAnalysis !== undefined && structureAnalysis !== null && structureAnalysis !== '') {
+        const text = typeof structureAnalysis === 'string' ? structureAnalysis : JSON.stringify(structureAnalysis);
+        parts.push(`Structure analysis (reported by the client, computed deterministically from this exact model; it describes structure only and does not replace a simulation): ${text.slice(0, 6000)}`);
       }
       outcome = { ...result, issues: parts.length ? parts.join('\n') : null };
     }

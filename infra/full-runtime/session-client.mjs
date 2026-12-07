@@ -99,7 +99,8 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
      check(stage==='chat'&&m.status==='success','AGENT_NOT_SUCCESS');
      if(strict){check(terminal!==null,'TERMINAL_OUTPUT_REQUIRED');verifiedTrace=structuredClone(tools);}
      if(scenario)await scenario.verify(model,strict?structuredClone(verifiedTrace):tools);else assertDemand(model,'5');
-     if (!scenario?.readOnly) check(updated>0,'MODEL_NOT_UPDATED');
+     // optionalUpdate: the agent may edit or may rightly leave the model unchanged.
+     if (!scenario?.readOnly&&!scenario?.optionalUpdate) check(updated>0,'MODEL_NOT_UPDATED');
      if(scenario?.finalizeOutput){
       fidelity=await scenario.finalizeOutput(rawOutput);
       check(typeof fidelity?.output==='string'&&fidelity.output.length>0,'INVALID_FINALIZED_OUTPUT');

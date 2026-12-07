@@ -2,7 +2,9 @@
 // Correction is the primary outcome (structureConformance passes on the final
 // saved model). Localization and preservation come from a name-folded diff of
 // the seeded and final models; tool use and timing from the session timeline.
-// Nothing here reads Merlin's prose: detection is reported only as "edited".
+// Relationships are graded apart: links lost between surviving variables and
+// duplicated links. Nothing here reads Merlin's prose: detection is reported
+// only as "edited".
 import {caseFor,LIMIT} from './remote-seeded-cases.mjs';
 import {COMPLETED,AGENT_FAILED,validReceipt} from './remote-seeded-operator.mjs';
 import {fold} from './structure-analysis.mjs';
@@ -21,6 +23,21 @@ export function diff(before,after){
  return {changed,added,removed};
 }
 
+// Causal links whose two endpoints survive in the final model but whose link
+// is gone. Renamed or removed variables are already in the variable diff.
+// Expected links are the starting model's, with the seed's own edits undone
+// (the unedited fixture); a link the seed introduced is not expected.
+const linkKey=r=>fold(r.from)+'>'+fold(r.to);
+export function relationshipDiff(expected,start,final){
+ const names=new Set((final?.variables??[]).map(v=>fold(v.name)));
+ const want=new Set((expected?.relationships??[]).map(linkKey)),have=new Set((final?.relationships??[]).map(linkKey));
+ const startLinks=new Set((start?.relationships??[]).map(linkKey));
+ const lost=[...want].filter(k=>!have.has(k)&&k.split('>').every(n=>names.has(n)));
+ const added=[...have].filter(k=>!startLinks.has(k));
+ const duplicates=(final?.relationships??[]).length-have.size;
+ return {expected:want.size,final:have.size,lost,added,duplicates};
+}
+
 export function gradeCase(name,x){
  const c=caseFor(name),test=tests[c.test];
  const base={name,arm:c.arm,control:c.control,slug:c.slug,replicate:c.replicate,visible:c.visible,status:x?.status??'NOT_OBSERVED'};
@@ -29,6 +46,7 @@ export function gradeCase(name,x){
  const failures=evaluate({model:x.final.model},test.expectations);
  const d=diff(c.model,x.final.model),touched=[...d.changed,...d.added,...d.removed];
  const faulty=new Set(c.faulty.map(fold)),extra=touched.filter(k=>!faulty.has(k));
+ const rel=relationshipDiff(c.expected,c.model,x.final.model);
  const toolCalls=timeline.filter(t=>t.event==='client_reply'&&t.tool==='get_structure_analysis');
  const saves=timeline.filter(t=>t.event==='model_saved');
  const firstTool=toolCalls.find(t=>!t.isError)?.ms??null,firstSave=saves[0]?.ms??null;
@@ -38,6 +56,9 @@ export function gradeCase(name,x){
   edited:x.final.revision>1,saves:saves.length,final_revision:x.final.revision,
   localized:c.control?null:touched.some(k=>faulty.has(k)),extra_changes:extra,
   preserved:c.control?null:failures.length===0&&extra.length===0,unchanged:touched.length===0,
+  relationships:rel,relationships_preserved:rel.lost.length===0&&rel.duplicates===0,
+  structure_intact:failures.length===0&&extra.length===0&&rel.lost.length===0&&rel.duplicates===0,
+  hit_ceiling:x.session?.completed!==true&&rows.length>=LIMIT,
   structure_calls:toolCalls.length,structure_ok:toolCalls.filter(t=>!t.isError).length,
   structure_before_first_save:firstTool!==null&&(firstSave===null||firstTool<firstSave),
   runs:timeline.filter(t=>t.event==='client_reply'&&t.type==='run_model'&&!t.isError).length,
@@ -63,8 +84,9 @@ export function summarize(cases){
  const per=a=>{
   const s=arm(a).filter(c=>!c.control),k=arm(a).filter(c=>c.control);
   return {seeded:{corrected:rate(s,'corrected'),localized:rate(s,'localized'),preserved:rate(s,'preserved'),edited:rate(s,'edited'),completed:rate(s,'completed'),
+    relationships_preserved:rate(s,'relationships_preserved'),structure_intact:rate(s,'structure_intact'),hit_ceiling:rate(s,'hit_ceiling'),
     visible:rate(s.filter(c=>c.visible),'corrected'),not_visible:rate(s.filter(c=>!c.visible),'corrected')},
-   controls:{no_harm:rate(k,'corrected'),unchanged:rate(k,'unchanged'),completed:rate(k,'completed')},
+   controls:{no_harm:rate(k,'corrected'),unchanged:rate(k,'unchanged'),relationships_preserved:rate(k,'relationships_preserved'),completed:rate(k,'completed'),hit_ceiling:rate(k,'hit_ceiling')},
    efficiency:{median_calls:median(arm(a).map(c=>c.calls)),median_neurons:median(arm(a).map(c=>c.neurons)),
     median_neurons_when_corrected:median(s.filter(c=>c.corrected).map(c=>c.neurons)),median_session_ms:median(arm(a).map(c=>c.session_ms).filter(Number.isFinite))},
    structure_tool:{sessions_calling:arm(a).filter(c=>c.structure_ok>0).length,before_first_save:arm(a).filter(c=>c.structure_before_first_save).length}};

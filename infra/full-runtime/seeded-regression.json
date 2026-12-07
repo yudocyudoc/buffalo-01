@@ -1,0 +1,750 @@
+{
+ "source": "Terminal D1 receipts of seeded batch 1 (GitHub Actions run 47726612765), reduced to the fields the grader reads.",
+ "receipts": {
+  "run-harvest-growth-r1": {
+   "case_name": "run-harvest-growth-r1",
+   "status": "FULL_REMOTE_SEEDED_SESSION_NOT_COMPLETED",
+   "container_stopped": true,
+   "session": {
+    "completed": false,
+    "code": "ORIGINAL_AGENT_ERROR",
+    "elapsed_ms": 41305
+   },
+   "final": {
+    "revision": 10,
+    "model_sha256": "3b31c0d71741a7bd7cbe8eab2bd02be3e008284ec46acf1c6e2984cce64d307b",
+    "model": {
+     "variables": [
+      {
+       "name": "crypteral",
+       "type": "stock",
+       "units": "units",
+       "inflows": [
+        "crypteral births"
+       ],
+       "outflows": [
+        "crypteral deaths",
+        "crypteral harvest"
+       ],
+       "equation": "2000",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "The initial accumulation of crypteral"
+      },
+      {
+       "name": "crypteral births",
+       "type": "flow",
+       "units": "units per year",
+       "inflows": [],
+       "outflows": [],
+       "equation": "crypteral * birth_fraction",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": true,
+       "documentation": "The rate at which crypteral increases",
+       "newName": "crypteral births"
+      },
+      {
+       "name": "crypteral deaths",
+       "type": "flow",
+       "units": "units per year",
+       "inflows": [],
+       "outflows": [],
+       "equation": "crypteral // average_lifetime",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": true,
+       "documentation": "The rate at which crypteral decreases due to lifetime",
+       "newName": "crypteral deaths"
+      },
+      {
+       "name": "crypteral harvest",
+       "type": "flow",
+       "units": "units per year",
+       "inflows": [],
+       "outflows": [],
+       "equation": "constant_harvest_rate",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": true,
+       "documentation": "The constant rate of crypteral removal",
+       "newName": "crypteral harvest"
+      },
+      {
+       "name": "birth fraction",
+       "type": "variable",
+       "units": "1 per year",
+       "inflows": [],
+       "outflows": [],
+       "equation": "0.05",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "The fractional rate of new crypteral births",
+       "newName": "birth fraction"
+      },
+      {
+       "name": "average lifetime",
+       "type": "variable",
+       "units": "year",
+       "inflows": [],
+       "outflows": [],
+       "equation": "40",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "The average lifespan of a crypteral",
+       "newName": "average lifetime"
+      },
+      {
+       "name": "constant harvest rate",
+       "type": "variable",
+       "units": "units per year",
+       "inflows": [],
+       "outflows": [],
+       "equation": "10",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "The fixed amount harvested per year",
+       "newName": "constant harvest rate"
+      }
+     ],
+     "relationships": [
+      {
+       "from": "crypteral",
+       "to": "crypteral harvest",
+       "reasoning": "Harvest is a constant flow independent of stock (as per prompt text)",
+       "polarityReasoning": "The prompt defines harvest as a constant, but links it to the stock via the flow direction",
+       "polarity": "+",
+       "delay": false
+      }
+     ],
+     "specs": {
+      "startTime": 0,
+      "stopTime": 100,
+      "dt": 0.1,
+      "timeUnits": "year",
+      "integrationMethod": "RK4"
+     },
+     "modules": []
+    }
+   },
+   "timeline": [
+    {
+     "event": "tool_call_completed",
+     "callId": "call_8de30cd1b294456f93c35245",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_9e3ca3e408664b14a20586c1",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 2,
+     "ms": 10216
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_561ce5efda1d4199bbbacc6a",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_66efe02c07a941878efc55bc",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 3,
+     "ms": 15200
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "chatcmpl-tool-b02c39b1719dc0de",
+     "name": "edit_relationships",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 4,
+     "ms": 18461
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "chatcmpl-tool-ad35714d65782d7d",
+     "name": "edit_relationships",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 5,
+     "ms": 22585
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_2e703e65a63f41b1813030ab",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 6,
+     "ms": 25359
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "chatcmpl-tool-a14398cb4b7fdb0d",
+     "name": "edit_relationships",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 7,
+     "ms": 28839
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_eaab1d3e1d00448b9590bedb",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 8,
+     "ms": 32857
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_657d999c93b94fc18f6aefcf",
+     "name": "edit_relationships",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 9,
+     "ms": 37007
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_19fda335429f476686ede62b",
+     "name": "edit_relationships",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 10,
+     "ms": 41085
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_2b558505acab4fd68179bb91",
+     "name": "edit_relationships",
+     "isError": false
+    }
+   ],
+   "inferences": [
+    {
+     "attempt": 1,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 15921,
+      "completion_tokens": 17
+     },
+     "neurons": 145.1999969482422
+    },
+    {
+     "attempt": 2,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16378,
+      "completion_tokens": 21
+     },
+     "neurons": 149.463623046875
+    },
+    {
+     "attempt": 3,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16693,
+      "completion_tokens": 87
+     },
+     "neurons": 154.1272735595703
+    },
+    {
+     "attempt": 4,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16814,
+      "completion_tokens": 21
+     },
+     "neurons": 153.42726135253906
+    },
+    {
+     "attempt": 5,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17130,
+      "completion_tokens": 121
+     },
+     "neurons": 159.0272674560547
+    },
+    {
+     "attempt": 6,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17285,
+      "completion_tokens": 170
+     },
+     "neurons": 161.77272033691406
+    },
+    {
+     "attempt": 7,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17488,
+      "completion_tokens": 137
+     },
+     "neurons": 162.71817016601562
+    },
+    {
+     "attempt": 8,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17659,
+      "completion_tokens": 146
+     },
+     "neurons": 164.51817321777344
+    },
+    {
+     "attempt": 9,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17838,
+      "completion_tokens": 87
+     },
+     "neurons": 164.53636169433594
+    },
+    {
+     "attempt": 10,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17959,
+      "completion_tokens": 146
+     },
+     "neurons": 167.2454376220703
+    },
+    {
+     "attempt": 11,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 18139,
+      "completion_tokens": 146
+     },
+     "neurons": 168.88180541992188
+    },
+    {
+     "attempt": 12,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 18319,
+      "completion_tokens": 146
+     },
+     "neurons": 170.51817321777344
+    }
+   ]
+  },
+  "run-equalization-r1": {
+   "case_name": "run-equalization-r1",
+   "status": "FULL_REMOTE_SEEDED_SESSION_NOT_COMPLETED",
+   "container_stopped": true,
+   "session": {
+    "completed": false,
+    "code": "ORIGINAL_AGENT_ERROR",
+    "elapsed_ms": 46028
+   },
+   "final": {
+    "revision": 5,
+    "model_sha256": "d4ef0d496e28f3889c671acef7da5e6f6072efe35aa5eca17738de88a9bb54e0",
+    "model": {
+     "variables": [
+      {
+       "name": "yelb",
+       "type": "stock",
+       "units": "units",
+       "inflows": [
+        "transfer_in"
+       ],
+       "outflows": [
+        "transfer_out"
+       ],
+       "equation": "100",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "Initial stock of yelb"
+      },
+      {
+       "name": "traze",
+       "type": "stock",
+       "units": "units",
+       "inflows": [
+        "transfer_out"
+       ],
+       "outflows": [],
+       "equation": "0",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "Initial stock of traze"
+      },
+      {
+       "name": "equalization time",
+       "type": "variable",
+       "units": "days",
+       "inflows": [],
+       "outflows": [],
+       "equation": "4",
+       "graphicalFunction": {
+        "points": []
+       },
+       "uniflow": false,
+       "documentation": "The time constant for equalization"
+      },
+      {
+       "equation": "(yelb - traze) // equalization_time",
+       "inflows": [],
+       "name": "transfer out",
+       "outflows": [],
+       "type": "flow",
+       "uniflow": true,
+       "units": "units/day"
+      },
+      {
+       "name": "yelb",
+       "outflows": [
+        "transfer_out"
+       ],
+       "type": "stock"
+      },
+      {
+       "inflows": [
+        "transfer_out"
+       ],
+       "name": "traze",
+       "type": "stock"
+      }
+     ],
+     "relationships": [],
+     "specs": {
+      "startTime": 0,
+      "stopTime": 50,
+      "dt": 0.01,
+      "timeUnits": "days",
+      "integrationMethod": "RK4"
+     },
+     "modules": []
+    }
+   },
+   "timeline": [
+    {
+     "event": "tool_call_completed",
+     "callId": "call_33e922d752984fa09f67f516",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_2e45b636a7e44b10a0422815",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_f71f94d3fe6a458a81c1ed48",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "chatcmpl-tool-966f447169da0632",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_346b38b33dc745f1812efa6d",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 2,
+     "ms": 25458
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_171cc96827854eca9e190eef",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 3,
+     "ms": 29523
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "chatcmpl-tool-88f09d332daa88ed",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 4,
+     "ms": 32229
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_83b06433ac9846ff836af378",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_39121c2de966421d8a12c901",
+     "name": "edit_variables",
+     "isError": true
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_64885e17e8ac481a95e7b0ee",
+     "name": "read_model_section",
+     "isError": false
+    },
+    {
+     "event": "model_saved",
+     "revision": 5,
+     "ms": 41571
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_b3666fee41a4465f9f3c3b51",
+     "name": "edit_variables",
+     "isError": false
+    },
+    {
+     "event": "client_reply",
+     "type": "run_model",
+     "tool": null,
+     "isError": true,
+     "ms": 45733
+    },
+    {
+     "event": "tool_call_completed",
+     "callId": "call_51b663ca392d4e93843f796b",
+     "name": "run_model",
+     "isError": true
+    }
+   ],
+   "inferences": [
+    {
+     "attempt": 1,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 15910,
+      "completion_tokens": 17
+     },
+     "neurons": 145.09999084472656
+    },
+    {
+     "attempt": 2,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16226,
+      "completion_tokens": 21
+     },
+     "neurons": 148.08180236816406
+    },
+    {
+     "attempt": 3,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16439,
+      "completion_tokens": 21
+     },
+     "neurons": 150.01817321777344
+    },
+    {
+     "attempt": 4,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16500,
+      "completion_tokens": 49
+     },
+     "neurons": 151.33636474609375
+    },
+    {
+     "attempt": 5,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 16797,
+      "completion_tokens": 21
+     },
+     "neurons": 153.27272033691406
+    },
+    {
+     "attempt": 6,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17117,
+      "completion_tokens": 359
+     },
+     "neurons": 165.39999389648438
+    },
+    {
+     "attempt": 7,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17508,
+      "completion_tokens": 154
+     },
+     "neurons": 163.36363220214844
+    },
+    {
+     "attempt": 8,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17694,
+      "completion_tokens": 54
+     },
+     "neurons": 162.3272705078125
+    },
+    {
+     "attempt": 9,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17781,
+      "completion_tokens": 118
+     },
+     "neurons": 88.64537811279297
+    },
+    {
+     "attempt": 10,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 17916,
+      "completion_tokens": 21
+     },
+     "neurons": 163.44544982910156
+    },
+    {
+     "attempt": 11,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 18117,
+      "completion_tokens": 118
+     },
+     "neurons": 93.44538116455078
+    },
+    {
+     "attempt": 12,
+     "stage": "RESPONSE",
+     "status": "OK",
+     "response_model": "@cf/google/gemma-4-26b-a4b-it-external",
+     "finish_reason": "tool_calls",
+     "usage": {
+      "prompt_tokens": 18269,
+      "completion_tokens": 13
+     },
+     "neurons": 94.29084014892578
+    }
+   ]
+  }
+ }
+}

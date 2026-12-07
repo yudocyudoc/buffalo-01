@@ -104,7 +104,9 @@ export function caseFor(name){
  const model=structuredClone(fixture.model);
  for(const edit of spec.edits??[])edit(model);
  return {name,arm,control:!!control,replicate:control?null:Number(replicate),slug,test:spec.test,base:spec.base,
-  error:spec.error??null,faulty:spec.faulty??[],visible:spec.visible??null,model,message:messageFor(spec.test)};
+  error:spec.error??null,faulty:spec.faulty??[],visible:spec.visible??null,model,message:messageFor(spec.test),
+  // The unedited fixture: its relationships are the ones a sound repair keeps.
+  expected:structuredClone(fixture.model)};
 }
 
 export function validGrant(g,now=Date.now()){

@@ -22,12 +22,26 @@ export function validReceipt(r,i){
  return ['OK','REJECTED'].includes(r.status)&&(r.response_model===null||acceptedGemmaModel(r.response_model))&&
   Number.isSafeInteger(r.usage?.prompt_tokens)&&Number.isFinite(r.neurons)&&r.neurons>=0;
 }
+const link=r=>String(r?.from)+' > '+String(r?.to);
+export function linkChange(before,after){
+ const a=(before?.relationships??[]).map(link),b=(after?.relationships??[]).map(link);
+ const count=list=>list.reduce((m,k)=>m.set(k,(m.get(k)??0)+1),new Map());
+ const ca=count(a),cb=count(b),added=[],removed=[];
+ for(const [k,n] of cb)for(let i=ca.get(k)??0;i<n;i++)added.push(k);
+ for(const [k,n] of ca)for(let i=cb.get(k)??0;i<n;i++)removed.push(k);
+ return {variables:(after?.variables??[]).length,relationships:b.length,duplicates:b.length-cb.size,links_added:added.slice(0,20),links_removed:removed.slice(0,20)};
+}
 // The session options for one case, shared with the offline controlled lane:
 // the same message in both arms; only the structure arm offers the tool. Saves
 // and client replies are stamped into the timeline in arrival order.
 export function seededSessionOptions(c,lab,req,{key,deadline,timeline,t0=Date.now()}){
  const stamp=()=>Date.now()-t0;
- const save=async model=>{const saved=await lab.save(model);timeline.push({event:'model_saved',revision:saved.revision,ms:stamp()});return saved;};
+ // Each save records how the causal links changed, to diagnose edit loops.
+ const save=async model=>{
+  const before=lab.model,saved=await lab.save(model);
+  timeline.push({event:'model_saved',revision:saved.revision,ms:stamp(),...linkChange(before,model)});
+  return saved;
+ };
  const structure=c.arm==='structure'?createStructureTools(req,lab):null;
  const reply=structure?structure.clientReply:lab.clientReply;
  const clientReply=async(message,model)=>{
@@ -35,7 +49,7 @@ export function seededSessionOptions(c,lab,req,{key,deadline,timeline,t0=Date.no
   timeline.push({event:'client_reply',type:message.type,tool:message.toolName??null,isError:r.isError,ms:stamp()});
   return r;
  };
- return {mode:'sfd',key,agent:'merlin',edit:true,model:lab.model,save,tools:timeline,deadline,scenario:{optionalUpdate:true,message:c.message,clientReply,
+ return {mode:'sfd',key,agent:'merlin',edit:true,model:lab.model,save,tools:timeline,deadline,scenario:{optionalUpdate:true,traceArguments:true,message:c.message,clientReply,
   ...(structure?{capabilities:{tools:structure.definitions},clientToolNames:structure.names}:{}),verify(){}}};
 }
 export async function runSeeded(env,{session=readSession}={}){

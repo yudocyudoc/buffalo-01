@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {CASES,BATCHES,SEEDS,CONTROLS,ARMS,LIMIT,DESCRIPTIONS,GRANT_MINUTES,caseFor,batchOf,approvalFor,appName,operatorName,projectId,probeId,validGrant} from './remote-seeded-cases.mjs';
 import {configs} from './manual-seeded.mjs';
-import {runSeeded,COMPLETED,AGENT_FAILED,validReceipt} from './remote-seeded-operator.mjs';
-import {gradeCase,summarize,diff,fisher} from './seeded-grade.mjs';
+import {runSeeded,COMPLETED,AGENT_FAILED,validReceipt,linkChange} from './remote-seeded-operator.mjs';
+import {gradeCase,summarize,diff,fisher,relationshipDiff} from './seeded-grade.mjs';
 import {digest} from './provider-wire.mjs';
 import {analyzeStructure} from './structure-analysis.mjs';
 import {GEMMA} from '../private-merlin/gemma-response.mjs';
@@ -115,6 +115,7 @@ test('structure arm: the tool answers from the saved revision, the repair is sav
  const x=DB.row;assert.equal(x.status,COMPLETED);assert.equal(x.container_stopped,true);assert.equal(FULL.stops(),1);
  assert.equal(analysis.stocks[0].net_law.class,'linear_unstable');assert.equal(analysis.revision,1);
  assert.equal(x.final.revision,2);assert.deepEqual(x.timeline.map(t=>t.event),['client_reply','model_saved']);
+ const saved=x.timeline[1];assert.equal(saved.relationships,6);assert.deepEqual([saved.links_added,saved.links_removed,saved.duplicates],[[],[],0]);
  const c=gradeCase(name,x);
  assert.equal(c.corrected,true);assert.equal(c.localized,true);assert.equal(c.preserved,true);assert.deepEqual(c.extra_changes,[]);
  assert.equal(c.structure_ok,1);assert.equal(c.structure_before_first_save,true);assert.equal(c.calls,3);assert.equal(c.neurons,450);assert(c.receipts_valid);
@@ -155,4 +156,26 @@ test('grading: folded diff, controls, primary contrast and Fisher test',()=>{
  const c=gradeCase(control.name,x);assert.equal(c.corrected,true);assert.equal(c.unchanged,true);assert.equal(c.localized,null);
  const s=summarize([c,gradeCase('run-chain3-r1',undefined)]);
  assert.equal(s.structure.controls.no_harm.yes,1);assert.equal(s.graded,1);assert.equal(s.infrastructure_complete,false);
+});
+
+test('batch 1 regression: harvest counts as corrected yet keeps 1 of 6 links; equalization loses every link',()=>{
+ const {receipts}=JSON.parse(readFileSync(new URL('./seeded-regression.json',import.meta.url)));
+ const h=gradeCase('run-harvest-growth-r1',receipts['run-harvest-growth-r1']);
+ assert.equal(h.corrected,true);assert.equal(h.preserved,true);
+ assert.equal(h.relationships.expected,6);assert.equal(h.relationships.final,1);assert.equal(h.relationships.lost.length,5);
+ assert.equal(h.relationships_preserved,false);assert.equal(h.structure_intact,false);assert.equal(h.hit_ceiling,true);
+ const e=gradeCase('run-equalization-r1',receipts['run-equalization-r1']);
+ assert.equal(e.corrected,false);assert.deepEqual(e.relationships.lost.length,3);assert.equal(e.hit_ceiling,true);
+ // A control left as it was keeps every link; a duplicated link is not preservation.
+ const c=caseFor('run-control-parallel-drains');
+ assert.deepEqual(relationshipDiff(c.expected,c.model,c.model),{expected:8,final:8,lost:[],added:[],duplicates:0});
+ const dup=structuredClone(c.model);dup.relationships.push({...dup.relationships[0]});
+ assert.equal(relationshipDiff(c.expected,c.model,dup).duplicates,1);
+});
+
+test('per-save link changes count duplicates and removals of every copy',()=>{
+ const m={variables:[{name:'a'}],relationships:[{from:'a',to:'b'},{from:'c',to:'b'}]};
+ const added={...m,relationships:[...m.relationships,{from:'a',to:'b'}]};
+ assert.deepEqual(linkChange(m,added),{variables:1,relationships:3,duplicates:1,links_added:['a > b'],links_removed:[]});
+ assert.deepEqual(linkChange(added,{...m,relationships:[{from:'c',to:'b'}]}),{variables:1,relationships:1,duplicates:0,links_added:[],links_removed:['a > b','a > b']});
 });

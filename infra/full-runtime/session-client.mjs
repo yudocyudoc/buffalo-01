@@ -76,7 +76,9 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
     case 'tool_call_completed':
      if(strict){check(stage==='chat','TOOL_OUTSIDE_CHAT');terminal=null;}
      check(tools.length<256,'TOOL_TRACE_LIMIT');
-     tools.push({event:m.type,callId:m.callId,name:m.toolName,isError:m.isError});
+     // traceArguments: keep a bounded copy of the agent's tool arguments (private experiments only).
+     tools.push({event:m.type,callId:m.callId,name:m.toolName,isError:m.isError,
+      ...(scenario?.traceArguments&&m.type==='tool_call_notification'&&m.arguments!==undefined?{arguments:JSON.stringify(m.arguments).slice(0,1500)}:{})});
      if (m.type==='tool_call_completed' && scenario?.onToolCompleted) await scenario.onToolCompleted(m);
      if(journal)await journal.event(m.type==='tool_call_notification'?
        {type:'tool_started',call_id:m.callId,tool_name:m.toolName,...(m.arguments===undefined?{}:{arguments:m.arguments})}:

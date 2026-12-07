@@ -513,7 +513,8 @@ describe('per-section edit tools normalization', () => {
 
   describe('relationships add', () => {
     it('normalizes from and to to spaces', async () => {
-      resetModel({ variables: [], relationships: [], modules: [] });
+      // Endpoints must exist since relationships are checked against the variables.
+      resetModel({ variables: [{ name: 'birth rate', type: 'variable', equation: '1' }, { name: 'Population', type: 'stock', equation: '1' }], relationships: [], modules: [] });
       const { sendToClient, getModel } = makeSendToClient();
       const tools = makeEditTools(sendToClient);
 

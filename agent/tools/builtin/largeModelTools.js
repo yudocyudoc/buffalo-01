@@ -4,6 +4,7 @@ import { join } from 'path';
 import { createUpdateModelMessage, UpdateModelResponseSchema } from '../../utilities/MessageProtocol.js';
 import { generateRequestId, createSuccessResponse, createErrorResponse } from './toolHelpers.js';
 import { LLMWrapper } from '../../../utilities/LLMWrapper.js';
+import { modelHash, diffModels, relationshipReport, touchedNames } from './modelEditIntegrity.js';
 
 const variableBase = LLMWrapper.variableSchemaBase(LLMWrapper.SCHEMA_STRINGS);
 const simSpecsBase = LLMWrapper.simSpecsSchemaBase(LLMWrapper.SCHEMA_STRINGS);
@@ -217,8 +218,12 @@ async function applyEdit({ sessionManager, sessionId, sendToClient, section, ope
 
   const modelContent = readFileSync(modelPath, 'utf-8');
   const model = JSON.parse(modelContent);
+  const before = JSON.parse(modelContent);
 
-  const mutationError = mutate(model);
+  // The mutator may leave notes about what it did instead of what was asked
+  // (an existing link updated rather than duplicated, a link not found).
+  const notes = [];
+  const mutationError = mutate(model, notes);
   if (mutationError) {
     return createErrorResponse(mutationError);
   }
@@ -230,6 +235,23 @@ async function applyEdit({ sessionManager, sessionId, sendToClient, section, ope
   if (!model.relationships || !Array.isArray(model.relationships)) {
     return createErrorResponse('Model validation failed: model.relationships must be an array.');
   }
+
+  // An edit that changes nothing is not sent: no new revision, and the agent
+  // is told plainly so it does not repeat it.
+  const hashBefore = modelHash(before), hashAfter = modelHash(model);
+  const history = session.modelEditHistory ??= [];
+  if (history.at(-1) !== hashBefore) history.push(hashBefore);
+  if (hashAfter === hashBefore) {
+    return createSuccessResponse({
+      changed: false,
+      message: `No change: this ${section} ${operation} left the model exactly as it was, so nothing was sent and no revision was saved. Do not repeat this edit.`,
+      ...(notes.length && { notes })
+    });
+  }
+  // Returning to an earlier state is allowed (a deliberate revert), but the
+  // agent is told it undoes later edits, which is how edit cycles show.
+  const earlier = history.lastIndexOf(hashAfter);
+  const revisit = earlier >= 0 ? history.length - earlier : 0;
 
   const updateRequestId = generateRequestId('model');
   await sendToClient(createUpdateModelMessage(sessionId, updateRequestId, model));
@@ -249,9 +271,20 @@ async function applyEdit({ sessionManager, sessionId, sendToClient, section, ope
   const parsed = UpdateModelResponseSchema.parse(clientResult);
 
   const { issues } = sessionManager.updateClientModel(sessionId, parsed);
+  history.push(hashAfter);
+  if (history.length > 100) history.splice(0, history.length - 100);
 
+  // Equations carry no meaning in a causal loop diagram, so links are checked
+  // against equations only in stock-and-flow models.
+  const report = session.mode === 'cld' ? {} : relationshipReport(model, touchedNames(before, model));
   return createSuccessResponse({
-    message: `Successfully edited ${section} section (${operation} operation). The model has been validated, processed, and sent to the client.`,
+    changed: true,
+    message: `Edited the ${section} section (${operation}). The client accepted the model. The changes below are exactly what this edit did.`,
+    changes: diffModels(before, model),
+    ...(notes.length && { notes }),
+    ...(Object.keys(report).length && { relationship_check: { ...report,
+      note: 'Report only, nothing was changed: missing = an equation uses a variable with no link from it; unsupported = a link no equation or stock flow supports (it may be outdated or a deliberate causal link, so it was kept); dangling = a link to a variable that does not exist; duplicates = the same link stored more than once.' } }),
+    ...(revisit && { warning: `This edit returns the model to the exact state it had ${revisit} edit${revisit === 1 ? '' : 's'} ago, undoing the edits since. If you are alternating between the same edits, stop and report instead of repeating them.` }),
     ...(issues && { issues })
   });
 }
@@ -359,6 +392,12 @@ function variablesMutator(operation, data) {
               }
             }
 
+            // Links follow the rename, so none is left pointing at the old name.
+            for (const r of model.relationships ?? []) {
+              if (normSearch(r.from) === normSearch(oldName)) r.from = newName;
+              if (normSearch(r.to) === normSearch(oldName)) r.to = newName;
+            }
+
             update.name = newName;
             delete update.newName;
           }
@@ -388,7 +427,7 @@ function variablesMutator(operation, data) {
 }
 
 function relationshipsMutator(operation, data) {
-  return (model) => {
+  return (model, notes) => {
     model.relationships = model.relationships || [];
     if (!Array.isArray(data)) {
       return `Error: For ${operation} operation, data must be an array of relationship objects. Example: [{from: "var1", to: "var2", polarity: "+"}]`;
@@ -410,7 +449,24 @@ function relationshipsMutator(operation, data) {
           return `Error: Relationship polarity must be "+" or "-", got "${r.polarity}"`;
         }
       }
-      model.relationships.push(...data);
+      // Contract: both endpoints must be variables of the model. Checked for the
+      // whole batch before anything is applied.
+      const names = new Set((model.variables ?? []).map(v => normSearch(v.name)));
+      const unknown = [...new Set(data.flatMap(r => [r.from, r.to]).filter(n => !names.has(normSearch(n))))];
+      if (unknown.length) {
+        return `Error: No relationship was added. These endpoints are not variables of the model: ${unknown.map(n => `"${n}"`).join(', ')}. Add the variables first or use their exact names.`;
+      }
+      // Adding a link that already exists updates it instead of storing a
+      // second copy (a later remove would delete every copy, the original too).
+      for (const r of data) {
+        const index = model.relationships.findIndex(x => normSearch(x.from) === normSearch(r.from) && normSearch(x.to) === normSearch(r.to));
+        if (index >= 0) {
+          model.relationships[index] = { ...model.relationships[index], ...r };
+          notes?.push(`"${r.from}" -> "${r.to}" already existed: it was updated, not duplicated.`);
+        } else {
+          model.relationships.push(r);
+        }
+      }
     } else if (operation === 'update') {
       for (const update of data) {
         const index = model.relationships.findIndex(r => normSearch(r.from) === normSearch(update.from) && normSearch(r.to) === normSearch(update.to));
@@ -421,9 +477,13 @@ function relationshipsMutator(operation, data) {
         }
       }
     } else if (operation === 'remove') {
-      model.relationships = model.relationships.filter(r =>
-        !data.some(rem => normSearch(rem.from) === normSearch(r.from) && normSearch(rem.to) === normSearch(r.to))
-      );
+      const matches = rem => r => normSearch(rem.from) === normSearch(r.from) && normSearch(rem.to) === normSearch(r.to);
+      for (const rem of data) {
+        const n = model.relationships.filter(matches(rem)).length;
+        if (n === 0) notes?.push(`"${rem.from}" -> "${rem.to}" was not found: nothing removed.`);
+        else if (n > 1) notes?.push(`"${rem.from}" -> "${rem.to}" was stored ${n} times: all ${n} copies were removed.`);
+      }
+      model.relationships = model.relationships.filter(r => !data.some(rem => matches(rem)(r)));
     }
     return null;
   };
@@ -535,7 +595,7 @@ export function createEditRelationshipsTool(sessionManager, sessionId, sendToCli
   return {
     description: `Edit the relationships section of the model. A relationship is a causal arrow from one variable to another with a polarity (+ or -). data is always an array of relationship objects. Each object must include 'from' and 'to'. Other fields are interpreted by operation:
 
-- add: include polarity and (optionally) reasoning/polarityReasoning/delay for each new relationship
+- add: include polarity and (optionally) reasoning/polarityReasoning/delay for each new relationship. Both endpoints must already be variables of the model. Adding a link that already exists updates it instead of duplicating it
 - update: 'from' and 'to' locate the existing relationship; other fields you include replace those values
 - remove: only 'from' and 'to' are read; other fields are ignored
 

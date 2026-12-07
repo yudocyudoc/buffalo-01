@@ -2,7 +2,7 @@
 // claim per case, no retries, LIMIT reservations. It saves the seeded model as
 // revision 1, runs one original Merlin session in edit mode, and records what
 // the agent did and the final saved model. Grading happens later, offline.
-import {LIMIT,SESSION_MS,probeId,validGrant,caseFor} from './remote-seeded-cases.mjs';
+import {LIMIT,SESSION_MS,MIN_SESSION_MS,probeId,validGrant,caseFor} from './remote-seeded-cases.mjs';
 import {readSession} from './session-client.mjs';
 import {openModelLab} from './model-lab-client.mjs';
 import {createStructureTools,loadStructure,structureSummary} from './structure-tools.mjs';
@@ -73,7 +73,7 @@ export function seededSessionOptions(c,lab,req,{key,deadline,timeline,t0=Date.no
    return {...model,structureAnalysis:analysisText(summary)};
   }catch(error){timeline.push({event:'analysis_failed',kind,code:String(error?.message??error).slice(0,80),ms:stamp()});return model;}
  }:undefined;
- return {mode:'sfd',key,agent:'merlin',edit:true,model:lab.model,save,tools:timeline,deadline,scenario:{optionalUpdate:true,traceArguments:true,message:c.message,clientReply,
+ return {mode:'sfd',key,agent:c.agent,edit:true,model:lab.model,save,tools:timeline,deadline,scenario:{optionalUpdate:true,traceArguments:true,message:c.message,clientReply,
   ...(modelResponse?{modelResponse}:{}),
   ...(structure?{capabilities:{tools:structure.definitions},clientToolNames:structure.names}:{}),verify(){}}};
 }
@@ -107,6 +107,8 @@ export async function runSeeded(env,{session=readSession}={}){
   check(lab.identity().revision===1,'PROJECT_NOT_FRESH');
   e.initial=lab.identity();
   check(validGrant(g),'GRANT_EXPIRED');
+  // Too little time left is an infrastructure failure, not an agent outcome.
+  check(g.expires-120000-Date.now()>=MIN_SESSION_MS,'GRANT_TIME_EXHAUSTED');
   stage='MERLIN';const t0=Date.now();
   const ws=await req('/api/v1',{headers:{Upgrade:'websocket'}});
   check(ws.status===101&&ws.webSocket,'WS_UPGRADE');

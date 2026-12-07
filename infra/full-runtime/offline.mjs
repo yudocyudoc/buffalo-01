@@ -32,7 +32,7 @@ import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
 import {exerciseModelLab,reopenModelLab,reopenSensitivityReport} from './test-model-lab.mjs';
 import {exerciseSensitivityTools,reopenSensitivityTools} from './test-sensitivity-tools.mjs';
 import {exerciseStructureTools} from './test-structure-tools.mjs';
-import {exerciseSeededSession} from './test-seeded-session.mjs';
+import {exerciseSeededSession,exerciseProbeSession} from './test-seeded-session.mjs';
 import {exerciseCalibrationPersistence,reopenCalibrationPersistence} from './test-calibration-persistence.mjs';
 import {exerciseCalibrationTools,reopenCalibrationTools} from './test-calibration-tools.mjs';
 import {exerciseCalibrationOptimization} from './test-calibration-optimization.mjs';
@@ -907,6 +907,15 @@ try{
       await exerciseSeededSession(request,key,arm,provider=>{engineFixture=provider;},{pilot});
       assert.equal((await request('/project/inference/'+calls)).status,200);
       assert.equal((await request('/project/inference/'+(calls+1))).status,404);
+    }
+    // Cross-agent probe lanes: Socrates and Themis on the same provider and runtime.
+    for(const agent of ['socrates','themis']){
+      await stop();await mf.dispose();
+      mf=new Miniflare({...fixtureOptions(12,600000,false,false,false,false,false,false,true),resourcePersistencePath:join(disk,'probe-'+agent)});await mf.ready;
+      start(true);await rest(base,key);
+      await exerciseProbeSession(request,key,agent,provider=>{engineFixture=provider;});
+      assert.equal((await request('/project/inference/1')).status,200);
+      assert.equal((await request('/project/inference/2')).status,404);
     }
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own

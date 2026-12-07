@@ -27,7 +27,7 @@ export function configs(runtime,operator,ref,source,name,run_id,expires){
  disabled.operator.name=OP;disabled.operator.main='remote-seeded-operator.mjs';disabled.operator.services[0].service=APP;
  disabled.operator.vars={FULL_SEEDED_GRANT:'null'};
  const armed=structuredClone(disabled);
- const g={case_name:name,arm:c.arm,batch,project:projectId(name),max_calls:LIMIT,source_commit:source,image_digest:ref.split('@')[1],run_id,expires};
+ const g={case_name:name,arm:c.arm,agent:c.agent,batch,project:projectId(name),max_calls:LIMIT,source_commit:source,image_digest:ref.split('@')[1],run_id,expires};
  Object.assign(armed.runtime.vars,{RUNTIME_ENABLED:'true',ENGINE_INFERENCE_ENABLED:'true',AI_PROJECT:g.project,AI_MAX_CALLS:String(LIMIT),
   AI_EXPIRES_AT:new Date(expires).toISOString(),ENGINE_REJECTED_CAPTURE:'private-experiment',ENGINE_DEFERRED_NARRATIVE:'true',
   ...(c.arm==='structure'?{FULL_STRUCTURE_TOOLS:'true'}:{})});

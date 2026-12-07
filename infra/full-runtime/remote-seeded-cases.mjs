@@ -17,8 +17,12 @@ export const RUN='v1';
 export const LIMIT=12;
 export const REPLICATES=3;
 export const ARMS=Object.freeze(['run','structure']);
-export const GRANT_MINUTES=12;
+// The grant starts before the deployments of its case; the first deployment of
+// a batch has taken about 11 minutes, so the window leaves room for it, and the
+// operator refuses to open a session with less than MIN_SESSION_MS left.
+export const GRANT_MINUTES=20;
 export const SESSION_MS=8*60000;
+export const MIN_SESSION_MS=4*60000;
 
 // Same text as the backgroundKnowledge of the structureConformance tests (a test checks it).
 export const DESCRIPTIONS=Object.freeze({
@@ -93,6 +97,19 @@ export function pilotMessage(test,question){
  return 'My model represents this system: '+d+'\n\n'+question;
 }
 
+// Cross-agent probe (batch 5): the same three pilot questions to Merlin, Socrates
+// and Themis, all with the analysis pushed and the tool offered, framed so the
+// model is the user's own and is not to be rebuilt. The question is which
+// agent questions the gap between the stated system and the model. The agents
+// share tools and, with Workers AI, the same loop: they differ by prompt.
+export const AGENTS=Object.freeze(['merlin','socrates','themis']);
+export function probeMessage(test,question){
+ const d=DESCRIPTIONS[test];if(!d)throw Error('UNKNOWN_SEEDED_TEST');
+ return 'This is my current model. It is meant to represent this system: '+d+'\n\nWithout rebuilding the model, '+question.charAt(0).toLowerCase()+question.slice(1);
+}
+// What the seeded model itself answers (for the discrepancy markers).
+export const SEEDED_ANSWER=Object.freeze({'harvest-growth':null,'unit-conversion':15,'derived-goal':30});
+
 // Deterministic shuffle, so the order is fixed in review and not confounded with arm.
 function shuffled(list,seed){
  let s=seed>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
@@ -107,6 +124,7 @@ export const BATCHES=Object.freeze({
  2:Object.freeze(shuffled([...seeded(2),...controls(CONTROLS.slice(2))],1002)),
  3:Object.freeze(shuffled(seeded(3),1003)),
  4:Object.freeze(shuffled(ARMS.flatMap(arm=>PILOT.map(p=>arm+'-'+p.slug+'-pilot')),1004)),
+ 5:Object.freeze(shuffled(AGENTS.flatMap(agent=>PILOT.map(p=>'structure-'+p.slug+'-probe-'+agent)),1005)),
 });
 export const CASES=Object.freeze(Object.values(BATCHES).flat());
 export const batchOf=name=>Number(Object.keys(BATCHES).find(b=>BATCHES[b].includes(name)));
@@ -118,18 +136,18 @@ export const appName=batch=>'buffalo-full-seeded-'+RUN+'-b'+batch+'-private';
 export const operatorName=batch=>'buffalo-full-seeded-'+RUN+'-b'+batch+'-operator';
 
 export function caseFor(name){
- const m=/^(run|structure)-(control-)?([a-z0-9-]+?)(?:-r([1-3])|-(pilot))?$/.exec(String(name));
+ const m=/^(run|structure)-(control-)?([a-z0-9-]+?)(?:-r([1-3])|-(pilot)|-probe-(merlin|socrates|themis))?$/.exec(String(name));
  if(!m||!CASES.includes(name))throw Error('UNKNOWN_SEEDED_CASE');
- const [,arm,control,slug,replicate,pilot]=m;
+ const [,arm,control,slug,replicate,pilot,probeAgent]=m;
  const spec=(control?CONTROLS:SEEDS).find(s=>s.slug===slug);
- const task=pilot?PILOT.find(p=>p.slug===slug):null;
+ const task=pilot||probeAgent?PILOT.find(p=>p.slug===slug):null;
  const fixture=fixtures.models[spec.base];if(!fixture)throw Error('SEED_FIXTURE_'+spec.base);
  const model=structuredClone(fixture.model);
  for(const edit of spec.edits??[])edit(model);
- return {name,arm,control:!!control,replicate:control||pilot?null:Number(replicate),slug,test:spec.test,base:spec.base,
+ return {name,arm,agent:probeAgent??'merlin',probe:!!probeAgent,control:!!control,replicate:control||task?null:Number(replicate),slug,test:spec.test,base:spec.base,
   error:spec.error??null,faulty:spec.faulty??[],visible:spec.visible??null,model,
-  message:task?pilotMessage(spec.test,task.question):messageFor(spec.test),
-  pilot:!!task,task:task?{question:task.question,truth:task.truth,tolerance:ANSWER_TOLERANCE}:null,push:!!task&&arm==='structure',
+  message:probeAgent?probeMessage(spec.test,task.question):task?pilotMessage(spec.test,task.question):messageFor(spec.test),
+  pilot:!!pilot,task:task?{question:task.question,truth:task.truth,tolerance:ANSWER_TOLERANCE,seeded:SEEDED_ANSWER[slug]}:null,push:!!task&&arm==='structure',
   // The unedited fixture: its relationships are the ones a sound repair keeps.
   expected:structuredClone(fixture.model)};
 }
@@ -137,7 +155,7 @@ export function caseFor(name){
 export function validGrant(g,now=Date.now()){
  if(!CASES.includes(g?.case_name))return false;
  const c=caseFor(g.case_name);
- return g.arm===c.arm&&g.batch===batchOf(g.case_name)&&g.project===projectId(g.case_name)&&g.max_calls===LIMIT&&
+ return g.arm===c.arm&&(g.agent??'merlin')===c.agent&&g.batch===batchOf(g.case_name)&&g.project===projectId(g.case_name)&&g.max_calls===LIMIT&&
   /^[a-f0-9]{40}$/.test(g.source_commit)&&/^sha256:[a-f0-9]{64}$/.test(g.image_digest)&&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(g.run_id)&&
   Number.isSafeInteger(g.expires)&&g.expires>now&&g.expires-now<=(GRANT_MINUTES+1)*60000;

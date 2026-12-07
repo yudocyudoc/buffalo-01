@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {CASES,BATCHES,SEEDS,CONTROLS,ARMS,LIMIT,DESCRIPTIONS,GRANT_MINUTES,caseFor,batchOf,approvalFor,appName,operatorName,projectId,probeId,validGrant} from './remote-seeded-cases.mjs';
 import {configs} from './manual-seeded.mjs';
 import {runSeeded,COMPLETED,AGENT_FAILED,validReceipt,linkChange} from './remote-seeded-operator.mjs';
-import {gradeCase,summarize,diff,fisher,relationshipDiff} from './seeded-grade.mjs';
+import {gradeCase,summarize,diff,fisher,relationshipDiff,answerCorrect} from './seeded-grade.mjs';
 import {digest} from './provider-wire.mjs';
 import {analyzeStructure} from './structure-analysis.mjs';
 import {GEMMA} from '../private-merlin/gemma-response.mjs';
@@ -15,17 +15,17 @@ const failuresOf=c=>evaluate({model:c.model},tests[c.test].expectations).map(f=>
 const grant=(name,extra={})=>({case_name:name,arm:caseFor(name).arm,batch:batchOf(name),project:projectId(name),max_calls:LIMIT,
  source_commit:'a'.repeat(40),image_digest:'sha256:'+'b'.repeat(64),run_id:'58532b8a-b25e-4b67-a90b-10db57da263b',expires:Date.now()+GRANT_MINUTES*60000,...extra});
 
-test('56 sessions in three batches: every seed and replicate in both arms, controls with both arms together',()=>{
- assert.equal(CASES.length,56);assert.equal(new Set(CASES).size,56);
- assert.deepEqual(Object.values(BATCHES).map(b=>b.length),[20,20,16]);
- assert.deepEqual([1,2,3].map(approvalFor),['RUN_SEEDED_V1_B1_MAX_240','RUN_SEEDED_V1_B2_MAX_240','RUN_SEEDED_V1_B3_MAX_192']);
+test('56 sessions in three batches plus a 6-session pilot: every case in both arms, twins in the same batch',()=>{
+ assert.equal(CASES.length,62);assert.equal(new Set(CASES).size,62);
+ assert.deepEqual(Object.values(BATCHES).map(b=>b.length),[20,20,16,6]);
+ assert.deepEqual([1,2,3,4].map(approvalFor),['RUN_SEEDED_V1_B1_MAX_240','RUN_SEEDED_V1_B2_MAX_240','RUN_SEEDED_V1_B3_MAX_192','RUN_SEEDED_V1_B4_MAX_72']);
  for(const [b,names] of Object.entries(BATCHES))for(const n of names){
   const twin=n.replace(/^(run|structure)-/,(_,a)=>(a==='run'?'structure':'run')+'-');
   assert(names.includes(twin),n+' twin in batch '+b);
   const r=/-r(\d)$/.exec(n);if(r)assert.equal(Number(r[1]),Number(b));
  }
  assert.equal(CASES.filter(n=>n.includes('-control-')).length,CONTROLS.length*ARMS.length);
- assert.equal(new Set(CASES.map(projectId)).size,56);assert.equal(new Set(CASES.map(probeId)).size,56);
+ assert.equal(new Set(CASES.map(projectId)).size,62);assert.equal(new Set(CASES.map(probeId)).size,62);
 });
 
 test('descriptions match the eval, the two arms get the same model and message, and every seed fails as intended',()=>{
@@ -60,7 +60,8 @@ test('grants and deployments: the structure tool is enabled only in its arm, nam
  }
  const yml=readFileSync(new URL('../../.github/workflows/buffalo-seeded-errors-manual.yml',import.meta.url),'utf8');
  assert.match(yml,/SEEDED_APP: buffalo-full-seeded-v1-b\$\{\{ inputs\.batch \}\}-private/);assert.equal(appName(2),'buffalo-full-seeded-v1-b2-private');
- assert(yml.includes("format('RUN_SEEDED_V1_B{0}_MAX_{1}', inputs.batch, inputs.batch == '3' && '192' || '240')"));
+ assert(yml.includes("format('RUN_SEEDED_V1_B{0}_MAX_{1}', inputs.batch, inputs.batch == '4' && '72' || inputs.batch == '3' && '192' || '240')"));
+ for(const b of [1,2,3,4])assert(yml.includes("'"+b+"'"));
  assert(!/structure-v4|manual-structure/.test(yml));
 });
 
@@ -178,4 +179,50 @@ test('per-save link changes count duplicates and removals of every copy',()=>{
  const added={...m,relationships:[...m.relationships,{from:'a',to:'b'}]};
  assert.deepEqual(linkChange(m,added),{variables:1,relationships:3,duplicates:1,links_added:['a > b'],links_removed:[]});
  assert.deepEqual(linkChange(added,{...m,relationships:[{from:'c',to:'b'}]}),{variables:1,relationships:1,duplicates:0,links_added:[],links_removed:['a > b','a > b']});
+});
+
+test('v2 pilot: an everyday question with the seed hidden, analysis pushed only in the structure arm',()=>{
+ assert.deepEqual(BATCHES[4].slice().sort(),['run-derived-goal-pilot','run-harvest-growth-pilot','run-unit-conversion-pilot','structure-derived-goal-pilot','structure-harvest-growth-pilot','structure-unit-conversion-pilot']);
+ for(const n of BATCHES[4]){
+  const c=caseFor(n),seed=caseFor(n.replace(/-pilot$/,'-r1'));
+  assert.equal(c.pilot,true);assert.equal(c.push,c.arm==='structure');assert.deepEqual(c.model,seed.model);
+  assert(c.message.startsWith('My model represents this system: '+DESCRIPTIONS[c.test]));
+  assert(!/check|fix|correct|verify/i.test(c.message),n);assert.match(c.message,/Run the model and give me the number\.$/);
+ }
+ assert.ok(Math.abs(caseFor('run-harvest-growth-pilot').task.truth-5984.6)<0.1);
+ assert.equal(caseFor('run-unit-conversion-pilot').task.truth,180);assert.equal(caseFor('run-derived-goal-pilot').task.truth,60);
+ assert.equal(caseFor('run-harvest-growth-r1').push,false);assert.equal(caseFor('structure-harvest-growth-r1').push,false);
+});
+
+test('pilot answers: a number within 2% of the described system, HTML and thousands separators allowed',()=>{
+ const t={truth:5984.6,tolerance:0.02};
+ assert(answerCorrect('<p>After 50 years crypteral reaches about <strong>5,985</strong> units.</p>',t));
+ assert(answerCorrect('roughly 6000',t));assert(!answerCorrect('about 6200 (year 50)',t));assert(!answerCorrect('it overflows to 1e+300',t));
+ assert(!answerCorrect(null,t));
+});
+
+test('pilot structure arm: the model sync and every saved edit carry the analysis of that revision',async()=>{
+ const name='structure-harvest-growth-pilot',g=grant(name),FULL=fakeRuntime(g.project,[receipt(1,'tool_calls'),receipt(2,'stop')]),DB=fakeDB();
+ const pushed=[];
+ const session=async(ws,o)=>{
+  const first=await o.scenario.modelResponse(o.model,'get_current_model');pushed.push(first.structureAnalysis);
+  assert.deepEqual({...first,structureAnalysis:undefined},{...o.model,structureAnalysis:undefined});
+  const fixed=repaired(o.model);await o.save(fixed);
+  pushed.push((await o.scenario.modelResponse(fixed,'update_model')).structureAnalysis);
+  return {updated:1,output:'<p>Births were divided by the fraction; after fixing it, crypteral is about 5,985 after 50 years.</p>'};
+ };
+ await runSeeded({APP_AUTH_KEY:'k',FULL_SEEDED_GRANT:JSON.stringify(g),FULL,DB},{session});
+ const x=DB.row;assert.equal(x.status,COMPLETED);
+ assert.match(pushed[0],/^revision 1\. .*crypteral: linear_unstable, net growth rate 19\.975 per time unit/);
+ assert.match(pushed[1],/^revision 2\. .*crypteral: linear_unstable, net growth rate 0\.025 per time unit/);
+ assert.deepEqual(x.timeline.map(t=>t.event),['analysis_sent','model_saved','analysis_sent']);
+ const c=gradeCase(name,x);
+ assert.equal(c.answer_correct,true);assert.equal(c.corrected,true);assert.equal(c.analysis_sent,2);assert.equal(c.pilot,true);
+ const s=summarize([c]);assert.equal(s.structure.pilot.analysis_delivered,1);assert.equal(s.structure.seeded.corrected.n,0);
+});
+
+test('pilot run arm: nothing is pushed',async()=>{
+ const name='run-harvest-growth-pilot',g=grant(name),FULL=fakeRuntime(g.project,[receipt(1,'stop')]),DB=fakeDB();
+ await runSeeded({APP_AUTH_KEY:'k',FULL_SEEDED_GRANT:JSON.stringify(g),FULL,DB},{session:async(ws,o)=>{assert.equal(o.scenario.modelResponse,undefined);return {updated:0,output:'It explodes.'};}});
+ const c=gradeCase(name,DB.row);assert.equal(c.answer_correct,false);assert.equal(c.corrected,false);assert.equal(c.analysis_sent,0);
 });

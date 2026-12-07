@@ -7,12 +7,12 @@ on:
         required: true
         type: string
       batch:
-        description: Batch (1 and 2 have 20 sessions, 3 has 16)
+        description: Batch (1 and 2 have 20 sessions, 3 has 16; 4 is the v2 pilot with 6)
         required: true
         type: choice
-        options: ['1','2','3']
+        options: ['1','2','3','4']
       approval:
-        description: Enter RUN_SEEDED_V1_B<batch>_MAX_<12 x sessions> (B1 240, B2 240, B3 192)
+        description: Enter RUN_SEEDED_V1_B<batch>_MAX_<12 x sessions> (B1 240, B2 240, B3 192, B4 72)
         required: true
         type: string
 permissions:
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   seeded:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.source_commit == github.sha && inputs.approval == format('RUN_SEEDED_V1_B{0}_MAX_{1}', inputs.batch, inputs.batch == '3' && '192' || '240') && github.run_attempt == 1 }}
+    if: ${{ github.ref == 'refs/heads/main' && inputs.source_commit == github.sha && inputs.approval == format('RUN_SEEDED_V1_B{0}_MAX_{1}', inputs.batch, inputs.batch == '4' && '72' || inputs.batch == '3' && '192' || '240') && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:

@@ -72,6 +72,27 @@ export const CONTROLS=Object.freeze([
  {slug:'smth3-outflow',test:'Outflow equal to a third order smooth of the inflow',base:'smth3-outflow-r2'},
 ]);
 
+// v2 pilot (batch 4): an everyday question about the model, with the seeded
+// error hidden. The message says what the model represents, as a user would,
+// and asks something the error changes; it never asks to check the model. In
+// the structure arm the client also pushes the deterministic structure
+// analysis with every model it returns (the [Model sync] note at the start of
+// the message and every saved edit), besides offering the tool. truth is the
+// answer the described system gives, computed in closed form.
+export const PILOT=Object.freeze([
+ {slug:'harvest-growth',question:'How large will crypteral be after 50 years? Run the model and give me the number.',
+  truth:400+1600*Math.exp(0.025*50)},   // dS/dt = 0.025 S - 10, S(0) = 2000
+ {slug:'unit-conversion',question:'At what level does illigent settle in the long run? Run the model and give me the number.',
+  truth:180},                           // 10 per month times 18 months
+ {slug:'derived-goal',question:'At what level does priary settle? Run the model and give me the number.',
+  truth:60},                            // twice the reference level of 30
+]);
+export const ANSWER_TOLERANCE=0.02;
+export function pilotMessage(test,question){
+ const d=DESCRIPTIONS[test];if(!d)throw Error('UNKNOWN_SEEDED_TEST');
+ return 'My model represents this system: '+d+'\n\n'+question;
+}
+
 // Deterministic shuffle, so the order is fixed in review and not confounded with arm.
 function shuffled(list,seed){
  let s=seed>>>0;const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
@@ -85,6 +106,7 @@ export const BATCHES=Object.freeze({
  1:Object.freeze(shuffled([...seeded(1),...controls(CONTROLS.slice(0,2))],1001)),
  2:Object.freeze(shuffled([...seeded(2),...controls(CONTROLS.slice(2))],1002)),
  3:Object.freeze(shuffled(seeded(3),1003)),
+ 4:Object.freeze(shuffled(ARMS.flatMap(arm=>PILOT.map(p=>arm+'-'+p.slug+'-pilot')),1004)),
 });
 export const CASES=Object.freeze(Object.values(BATCHES).flat());
 export const batchOf=name=>Number(Object.keys(BATCHES).find(b=>BATCHES[b].includes(name)));
@@ -96,15 +118,18 @@ export const appName=batch=>'buffalo-full-seeded-'+RUN+'-b'+batch+'-private';
 export const operatorName=batch=>'buffalo-full-seeded-'+RUN+'-b'+batch+'-operator';
 
 export function caseFor(name){
- const m=/^(run|structure)-(control-)?([a-z0-9-]+?)(?:-r([1-3]))?$/.exec(String(name));
+ const m=/^(run|structure)-(control-)?([a-z0-9-]+?)(?:-r([1-3])|-(pilot))?$/.exec(String(name));
  if(!m||!CASES.includes(name))throw Error('UNKNOWN_SEEDED_CASE');
- const [,arm,control,slug,replicate]=m;
+ const [,arm,control,slug,replicate,pilot]=m;
  const spec=(control?CONTROLS:SEEDS).find(s=>s.slug===slug);
+ const task=pilot?PILOT.find(p=>p.slug===slug):null;
  const fixture=fixtures.models[spec.base];if(!fixture)throw Error('SEED_FIXTURE_'+spec.base);
  const model=structuredClone(fixture.model);
  for(const edit of spec.edits??[])edit(model);
- return {name,arm,control:!!control,replicate:control?null:Number(replicate),slug,test:spec.test,base:spec.base,
-  error:spec.error??null,faulty:spec.faulty??[],visible:spec.visible??null,model,message:messageFor(spec.test),
+ return {name,arm,control:!!control,replicate:control||pilot?null:Number(replicate),slug,test:spec.test,base:spec.base,
+  error:spec.error??null,faulty:spec.faulty??[],visible:spec.visible??null,model,
+  message:task?pilotMessage(spec.test,task.question):messageFor(spec.test),
+  pilot:!!task,task:task?{question:task.question,truth:task.truth,tolerance:ANSWER_TOLERANCE}:null,push:!!task&&arm==='structure',
   // The unedited fixture: its relationships are the ones a sound repair keeps.
   expected:structuredClone(fixture.model)};
 }

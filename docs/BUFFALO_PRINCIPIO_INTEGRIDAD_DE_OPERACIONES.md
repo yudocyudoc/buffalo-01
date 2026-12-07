@@ -49,6 +49,10 @@ Archivos: `agent/tools/builtin/largeModelTools.js` y `modelEditIntegrity.js`.
   - No se exigen relaciones entre un flujo y su stock, porque los modelos difieren en si las dibujan.
   - La polaridad no se calcula todavía. Cuando se calcule, solo se hará donde se pueda determinar; en el resto quedará «no verificada», sin inventarla.
 
+## Análisis entregado por el cliente
+
+Un cliente puede adjuntar al modelo que devuelve, tanto en `get_current_model` como en la respuesta a cada guardado, un campo opcional `structureAnalysis` con lo que calculó de forma determinista sobre ese mismo modelo. El agente lo muestra junto a `errors` y `unitWarnings`, y no lo guarda como parte del modelo. Así el agente recibe la información sin tener que decidir pedirla. Por ahora solo lo usa el piloto v2 del experimento sembrado.
+
 ## Pendiente
 
 - **Sincronización determinista de relaciones derivadas de ecuaciones.** Antes de activarla, hay que medir en el piloto si el informe basta para cortar los bucles.

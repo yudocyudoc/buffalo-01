@@ -45,13 +45,14 @@ export function readSession(ws,{mode,key,model,agent,edit=false,save,tools=[],sc
      else{stage='disconnect';send('disconnect')}break;
     case 'get_current_model':
      check(stage==='chat','UNEXPECTED_MODEL_REQUEST');
-     send('tool_call_response',{callId:m.requestId,result:model,isError:false});break;
+     // modelResponse: a client may attach what it computed from the model (private experiments).
+     send('tool_call_response',{callId:m.requestId,result:scenario?.modelResponse?await scenario.modelResponse(model,'get_current_model'):model,isError:false});break;
     case 'update_model':
      check(stage==='chat'&&!scenario?.readOnly&&typeof save==='function','UNEXPECTED_UPDATE');
      const saved=await save(m.modelData);
      if(journal)await journal.modelAccepted(m.requestId,saved);
      model=m.modelData;updated++;
-     send('tool_call_response',{callId:m.requestId,result:model,isError:false});break;
+     send('tool_call_response',{callId:m.requestId,result:scenario?.modelResponse?await scenario.modelResponse(model,'update_model'):model,isError:false});break;
     case 'tool_call_request':{
      check(stage==='chat'&&scenario?.clientToolNames?.includes(m.toolName)&&typeof scenario.clientReply==='function','UNSUPPORTED_DYNAMIC_CLIENT_REQUEST');
      const {result,isError}=await scenario.clientReply(m,structuredClone(model));

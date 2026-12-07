@@ -1,0 +1,1964 @@
+{
+ "source": "Gemma 4 26B models returned by the private structureConformance v4 run (GitHub Actions run 47701305836, D1 ledger buffalo_stage3b8r1_receipts). Unedited; mutations are applied in seeded-cases.mjs.",
+ "models": {
+  "chain3-r1": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-chain3-r1",
+   "model": {
+    "relationships": [
+     {
+      "from": "houtal_inflow_rate",
+      "to": "inflow to houtal",
+      "reasoning": "Direct causal link",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "houtal",
+      "to": "flow from houtal to poval",
+      "reasoning": "Amount in stock drives flow",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "houtal_to_poval_stage_time",
+      "to": "flow from houtal to poval",
+      "reasoning": "Higher stage time reduces flow rate",
+      "polarityReasoning": "Negative",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "poval",
+      "to": "flow from poval to auspong",
+      "reasoning": "Amount in stock drives flow",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "poval_to_auspong_stage_time",
+      "to": "flow from poval to auspong",
+      "reasoning": "Higher stage time reduces flow rate",
+      "polarityReasoning": "Negative",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "auspong",
+      "to": "drain from auspong",
+      "reasoning": "Amount in stock drives flow",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "auspong_average_lifetime",
+      "to": "drain from auspong",
+      "reasoning": "Higher lifetime reduces drain rate",
+      "polarityReasoning": "Negative",
+      "polarity": "-",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "houtal",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "inflow to houtal"
+      ],
+      "outflows": [
+       "flow from houtal to poval"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Accumulation of houtal"
+     },
+     {
+      "name": "poval",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "flow from houtal to poval"
+      ],
+      "outflows": [
+       "flow from poval to auspong"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Accumulation of poval"
+     },
+     {
+      "name": "auspong",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "flow from poval to auspong"
+      ],
+      "outflows": [
+       "drain from auspong"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Accumulation of auspong"
+     },
+     {
+      "name": "inflow to houtal",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [
+       "houtal"
+      ],
+      "equation": "houtal_inflow_rate",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Constant inflow rate into houtal"
+     },
+     {
+      "name": "flow from houtal to poval",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [
+       "poval"
+      ],
+      "equation": "houtal / houtal_to_poval_stage_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Rate of transfer from houtal to poval"
+     },
+     {
+      "name": "flow from poval to auspong",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [
+       "auspong"
+      ],
+      "equation": "poval / poval_to_auspong_stage_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Rate of transfer from poval to auspong"
+     },
+     {
+      "name": "drain from auspong",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "auspong / auspong_average_lifetime",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Rate of drainage from auspong"
+     },
+     {
+      "name": "houtal_inflow_rate",
+      "type": "variable",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "houtal_constant_inflow",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Constant inflow parameter"
+     },
+     {
+      "name": "houtal_to_poval_stage_time",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "houtal_poval_stage_time_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Stage time parameter for houtal to poval transfer"
+     },
+     {
+      "name": "poval_to_auspong_stage_time",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "poval_auspong_stage_time_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Stage time parameter for poval to auspong transfer"
+     },
+     {
+      "name": "auspong_average_lifetime",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "auspong_lifetime_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Average lifetime parameter for auspong"
+     },
+     {
+      "name": "houtal_constant_inflow",
+      "type": "variable",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "12",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The hard-coded constant of 12, abstracted as requested"
+     },
+     {
+      "name": "houtal_poval_stage_time_constant",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "4",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The hard-coded constant of 4, abstracted as requested"
+     },
+     {
+      "name": "poval_auspong_stage_time_constant",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "6",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The hard-coded constant of 6, abstracted as requested"
+     },
+     {
+      "name": "auspong_lifetime_constant",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "10",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The hard-coded constant of 10, abstracted as requested"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 50,
+     "dt": 0.1,
+     "timeUnits": "year",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "parallel-drains-r1": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-parallel-drains-r1",
+   "model": {
+    "relationships": [
+     {
+      "from": "inflow rate",
+      "to": "constant inflow",
+      "reasoning": "The rate determines the flow",
+      "polarityReasoning": "Increasing the rate increases the inflow",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "proptimatire",
+      "to": "first outflow",
+      "reasoning": "The stock level determines the outflow amount",
+      "polarityReasoning": "Increasing stock increases outflow",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "proptimatire",
+      "to": "second outflow",
+      "reasoning": "The stock level determines the outflow amount",
+      "polarityReasoning": "Increasing stock increases outflow",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "first residence time",
+      "to": "first outflow",
+      "reasoning": "Residence time is inversely proportional to outflow",
+      "polarityReasoning": "Increasing residence time decreases the outflow rate",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "second residence time",
+      "to": "second outflow",
+      "reasoning": "Residence time is inversely proportional to outflow",
+      "polarityReasoning": "Increasing residence time decreases the outflow rate",
+      "polarity": "-",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "proptimatire",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "constant inflow"
+      ],
+      "outflows": [
+       "first outflow",
+       "second outflow"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial accumulation value"
+     },
+     {
+      "name": "constant inflow",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "inflow_rate",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The rate at which the stock is replenished"
+     },
+     {
+      "name": "inflow rate",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "base_inflow_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Constant replenishment rate"
+     },
+     {
+      "name": "base inflow constant",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "20",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant value for inflow"
+     },
+     {
+      "name": "first outflow",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "proptimatire // first_residence_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The first drainage rate"
+     },
+     {
+      "name": "first residence time",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [],
+      "equation": "5",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Constant for the first drainage mechanism"
+     },
+     {
+      "name": "second outflow",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "proptimatire // second_residence_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The second drainage rate"
+     },
+     {
+      "name": "second residence time",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [],
+      "equation": "20",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Constant for the second drainage mechanism"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 100,
+     "dt": 0.125,
+     "timeUnits": "weeks",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "derived-goal-r1": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-derived-goal-r1",
+   "model": {
+    "relationships": [
+     {
+      "from": "target level",
+      "to": "adjustment flow",
+      "reasoning": "Higher target increases the upward flow",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "priary",
+      "to": "adjustment flow",
+      "reasoning": "Higher current stock reduces the gap to the target",
+      "polarityReasoning": "Negative",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "adjustment time",
+      "to": "adjustment flow",
+      "reasoning": "Higher adjustment time slows the rate of change",
+      "polarityReasoning": "Negative",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "reference level",
+      "to": "target level",
+      "reasoning": "Higher reference level increases the target level",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "target multiplier",
+      "to": "target level",
+      "reasoning": "Higher multiplier increases the target level",
+      "polarityReasoning": "Positive",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "priary",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "adjustment flow"
+      ],
+      "outflows": [],
+      "equation": "10",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The primary accumulation level"
+     },
+     {
+      "name": "adjustment flow",
+      "type": "flow",
+      "units": "units/month",
+      "inflows": [],
+      "outflows": [],
+      "equation": "(target_level - priary) // adjustment_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The net flow moving the stock toward the target"
+     },
+     {
+      "name": "target level",
+      "type": "variable",
+      "units": "units",
+      "inflows": [],
+      "outflows": [],
+      "equation": "reference_level * target_multiplier",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The goal calculated from the reference level"
+     },
+     {
+      "name": "reference level",
+      "type": "variable",
+      "units": "units",
+      "inflows": [],
+      "outflows": [],
+      "equation": "30",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The base level used to calculate the goal"
+     },
+     {
+      "name": "target multiplier",
+      "type": "variable",
+      "units": "dimensionless",
+      "inflows": [],
+      "outflows": [],
+      "equation": "2",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The multiplier applied to the reference level to find the goal"
+     },
+     {
+      "name": "adjustment time",
+      "type": "variable",
+      "units": "months",
+      "inflows": [],
+      "outflows": [],
+      "equation": "3",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The time constant for the adjustment process"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 24,
+     "dt": 0.1,
+     "timeUnits": "months",
+     "integrationMethod": "Euler"
+    }
+   }
+  },
+  "percent-drain-r1": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-percent-drain-r1",
+   "model": {
+    "relationships": [
+     {
+      "from": "outrance",
+      "to": "outrance outflow",
+      "reasoning": "The outflow depends on the current amount in the stock",
+      "polarityReasoning": "As outrance increases, outflow increases (Positive)",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "monthly loss rate",
+      "to": "outrance outflow",
+      "reasoning": "The outflow rate is determined by the loss rate",
+      "polarityReasoning": "As loss rate increases, outflow increases (Positive)",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "outrance",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "outrance inflow"
+      ],
+      "outflows": [
+       "outrance outflow"
+      ],
+      "equation": "500",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial stock value"
+     },
+     {
+      "name": "outrance inflow",
+      "type": "flow",
+      "units": "units/month",
+      "inflows": [],
+      "outflows": [
+       "outrance"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Explicitly set to zero as per instructions"
+     },
+     {
+      "name": "outrance outflow",
+      "type": "flow",
+      "units": "units/month",
+      "inflows": [
+       "outrance"
+      ],
+      "outflows": [
+       "outrance"
+      ],
+      "equation": "outrance * monthly_loss_rate",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Loss of 8 percent of current content per month"
+     },
+     {
+      "name": "monthly loss rate",
+      "type": "variable",
+      "units": "1/month",
+      "inflows": [],
+      "outflows": [],
+      "equation": "0.08",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The 8 percent constant expressed as a decimal"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 120,
+     "dt": 0.1,
+     "timeUnits": "month",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "unit-conversion-r1": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-unit-conversion-r1",
+   "model": {
+    "relationships": [
+     {
+      "from": "constant inflow",
+      "to": "inflow rate",
+      "reasoning": "Directly sets the flow rate",
+      "polarityReasoning": "As inflow amount increases, the inflow rate increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "illigent",
+      "to": "outflow rate",
+      "reasoning": "The stock level drives the outflow rate",
+      "polarityReasoning": "As illigent increases, the outflow rate increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "average residence time",
+      "to": "outflow rate",
+      "reasoning": "Residence time is in the denominator of the outflow equation",
+      "polarityReasoning": "As residence time increases, the outflow rate decreases",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "residence time in years",
+      "to": "residence time in months",
+      "reasoning": "The input for the conversion",
+      "polarityReasoning": "As years increase, months increase",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "months per year",
+      "to": "residence time in months",
+      "reasoning": "Multiplicative constant",
+      "polarityReasoning": "As months per year increases, total months increase",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "illigent",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "inflow rate"
+      ],
+      "outflows": [
+       "outflow rate"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The accumulation of illigent"
+     },
+     {
+      "name": "inflow rate",
+      "type": "flow",
+      "units": "units per month",
+      "inflows": [],
+      "outflows": [
+       "illigent"
+      ],
+      "equation": "constant_inflow",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The constant rate of inflow into the stock"
+     },
+     {
+      "name": "outflow rate",
+      "type": "flow",
+      "units": "units per month",
+      "inflows": [
+       "illigent"
+      ],
+      "outflows": [],
+      "equation": "illigent / average_residence_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The rate at which illigent drains out of the stock"
+     },
+     {
+      "name": "constant inflow",
+      "type": "variable",
+      "units": "units per month",
+      "inflows": [],
+      "outflows": [],
+      "equation": "inflow_amount",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant value for the inflow"
+     },
+     {
+      "name": "inflow amount",
+      "type": "variable",
+      "units": "units per month",
+      "inflows": [],
+      "outflows": [],
+      "equation": "10",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Hard-coded value abstracted into a constant variable"
+     },
+     {
+      "name": "average residence time",
+      "type": "variable",
+      "units": "months",
+      "inflows": [],
+      "outflows": [],
+      "equation": "residence_time_in_months",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The time constant converted to months"
+     },
+     {
+      "name": "residence time in months",
+      "type": "variable",
+      "units": "months",
+      "inflows": [],
+      "outflows": [],
+      "equation": "residence_time_in_years * months_per_year",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The conversion constant for years to months"
+     },
+     {
+      "name": "residence time in years",
+      "type": "variable",
+      "units": "years",
+      "inflows": [],
+      "outflows": [],
+      "equation": "1.5",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant value for residence time in years"
+     },
+     {
+      "name": "months per year",
+      "type": "variable",
+      "units": "months per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "12",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant for conversion"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 120,
+     "dt": 0.0625,
+     "timeUnits": "months",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "smth3-outflow-r1": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-smth3-outflow-r1",
+   "model": {
+    "relationships": [
+     {
+      "from": "constant_inflow_rate",
+      "to": "inflow_rate",
+      "reasoning": "Constant value determines inflow rate",
+      "polarityReasoning": "As constant increases, inflow increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "inflow_rate",
+      "to": "perceived_inflow",
+      "reasoning": "Inflow is the input to the smooth",
+      "polarityReasoning": "As inflow increases, perceived inflow increases",
+      "polarity": "+",
+      "delay": true
+     },
+     {
+      "from": "averaging_time",
+      "to": "perceived_inflow",
+      "reasoning": "Averaging time influences the smooth",
+      "polarityReasoning": "As averaging time increases, the perceived value smooths more heavily",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "perceived_inflow",
+      "to": "outflow_rate",
+      "reasoning": "Outflow equals perceived inflow",
+      "polarityReasoning": "As perceived inflow increases, outflow increases",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "pablanksill",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "inflow rate"
+      ],
+      "outflows": [
+       "outflow rate"
+      ],
+      "equation": "50",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial stock of blanks"
+     },
+     {
+      "name": "inflow rate",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [
+       "pablanksill"
+      ],
+      "equation": "constant_inflow_rate",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Constant replenishment of blanks"
+     },
+     {
+      "name": "outflow rate",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [
+       "pablanksill"
+      ],
+      "equation": "perceived_inflow",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Outflow based on perceived inflow"
+     },
+     {
+      "name": "constant inflow rate",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [
+       "inflow rate"
+      ],
+      "equation": "inflow_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The fixed rate of inflow"
+     },
+     {
+      "name": "inflow constant",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [
+       "constant inflow rate"
+      ],
+      "equation": "12",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The numeric value for constant inflow"
+     },
+     {
+      "name": "perceived inflow",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [
+       "inflow rate"
+      ],
+      "outflows": [
+       "outflow rate"
+      ],
+      "equation": "SMTH3(inflow_rate, averaging_time)",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Third-order exponential smooth of the inflow"
+     },
+     {
+      "name": "averaging time",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [
+       "perceived inflow"
+      ],
+      "equation": "smoothing_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The averaging period for the smooth"
+     },
+     {
+      "name": "smoothing constant",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [
+       "averaging time"
+      ],
+      "equation": "4",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The numeric value for averaging time"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 100,
+     "dt": 0.1,
+     "timeUnits": "weeks",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "equalization-r3": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-equalization-r3",
+   "model": {
+    "relationships": [
+     {
+      "from": "equalization_time",
+      "to": "transfer_out",
+      "reasoning": "Higher equalization time reduces the flow rate",
+      "polarityReasoning": "As equalization_time increases, transfer_out decreases (negative relationship). Note: In standard system dynamics, the flow equation itself handles the inverse, but the causal link from time to rate is negative.",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "yelb",
+      "to": "transfer_out",
+      "reasoning": "Higher yelb increases the pressure to transfer",
+      "polarityReasoning": "As yelb increases, transfer_out increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "traze",
+      "to": "transfer_out",
+      "reasoning": "Higher traze reduces the gradient/pressure",
+      "polarityReasoning": "As traze increases, transfer_out decreases",
+      "polarity": "-",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "yelb",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "transfer_in"
+      ],
+      "outflows": [
+       "transfer_out"
+      ],
+      "equation": "100",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial stock of yelb"
+     },
+     {
+      "name": "traze",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "transfer_in"
+      ],
+      "outflows": [],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial stock of traze"
+     },
+     {
+      "name": "transfer_in",
+      "type": "flow",
+      "units": "units/day",
+      "inflows": [],
+      "outflows": [],
+      "equation": "transfer_out",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Flow into traze"
+     },
+     {
+      "name": "transfer_out",
+      "type": "flow",
+      "units": "units/day",
+      "inflows": [],
+      "outflows": [],
+      "equation": "(yelb - traze) / equalization_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Flow from yelb to traze based on difference and equalization time"
+     },
+     {
+      "name": "equalization_time",
+      "type": "variable",
+      "units": "days",
+      "inflows": [],
+      "outflows": [],
+      "equation": "4",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The time constant for equalization"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 50,
+     "dt": 0.01,
+     "timeUnits": "days",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "harvest-growth-r3": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-harvest-growth-r3",
+   "model": {
+    "relationships": [
+     {
+      "from": "crypteral",
+      "to": "crypteral births",
+      "reasoning": "Current stock level determines birth flow",
+      "polarityReasoning": "As stock increases, births increase",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "crypteral",
+      "to": "crypteral deaths",
+      "reasoning": "Current stock level determines death flow",
+      "polarityReasoning": "As stock increases, deaths increase",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "crypteral",
+      "to": "crypteral harvest",
+      "reasoning": "Harvest is a constant flow independent of stock (as per prompt text)",
+      "polarityReasoning": "The prompt defines harvest as a constant, but links it to the stock via the flow direction",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "birth fraction",
+      "to": "crypteral births",
+      "reasoning": "Birth fraction scales the birth flow",
+      "polarityReasoning": "Higher fraction leads to more births",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "average lifetime",
+      "to": "crypteral deaths",
+      "reasoning": "Lifetime inversely affects death rate",
+      "polarityReasoning": "Longer lifetime leads to fewer deaths",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "constant harvest rate",
+      "to": "crypteral harvest",
+      "reasoning": "The rate provides the magnitude for the flow",
+      "polarityReasoning": "Higher rate leads to higher harvest flow",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "crypteral",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "crypteral births"
+      ],
+      "outflows": [
+       "crypteral deaths",
+       "crypteral harvest"
+      ],
+      "equation": "2000",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The initial accumulation of crypteral"
+     },
+     {
+      "name": "crypteral births",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "crypteral // birth_fraction",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The rate at which crypteral increases"
+     },
+     {
+      "name": "crypteral deaths",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "crypteral // average_lifetime",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The rate at which crypteral decreases due to lifetime"
+     },
+     {
+      "name": "crypteral harvest",
+      "type": "flow",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "constant_harvest_rate",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The constant rate of crypteral removal"
+     },
+     {
+      "name": "birth fraction",
+      "type": "variable",
+      "units": "1 per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "0.05",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The fractional rate of new crypteral births"
+     },
+     {
+      "name": "average lifetime",
+      "type": "variable",
+      "units": "year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "40",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The average lifespan of a crypteral"
+     },
+     {
+      "name": "constant harvest rate",
+      "type": "variable",
+      "units": "units per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "10",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The fixed amount harvested per year"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 100,
+     "dt": 0.1,
+     "timeUnits": "year",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "parallel-drains-r2": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-parallel-drains-r2",
+   "model": {
+    "relationships": [
+     {
+      "from": "inflow rate constant",
+      "to": "constant inflow",
+      "reasoning": "The rate constant determines the inflow magnitude",
+      "polarityReasoning": "As the constant increases, inflow increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "constant inflow",
+      "to": "proptimatire",
+      "reasoning": "Inflow increases the stock",
+      "polarityReasoning": "As inflow increases, stock increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "proptimatire",
+      "to": "first outflow",
+      "reasoning": "Stock level determines first outflow",
+      "polarityReasoning": "As stock increases, outflow increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "first residence time",
+      "to": "first outflow",
+      "reasoning": "Higher residence time decreases outflow",
+      "polarityReasoning": "As residence time increases, outflow decreases",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "first outflow",
+      "to": "proptimatire",
+      "reasoning": "Outflow decreases the stock",
+      "polarityReasoning": "As outflow increases, stock decreases",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "proptimatire",
+      "to": "second outflow",
+      "reasoning": "Stock level determines second outflow",
+      "polarityReasoning": "As stock increases, outflow increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "second residence time",
+      "to": "second outflow",
+      "reasoning": "Higher residence time decreases outflow",
+      "polarityReasoning": "As residence time increases, outflow decreases",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "second outflow",
+      "to": "proptimatire",
+      "reasoning": "Outflow decreases the stock",
+      "polarityReasoning": "As outflow increases, stock decreases",
+      "polarity": "-",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "proptimatire",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "constant inflow"
+      ],
+      "outflows": [
+       "first outflow",
+       "second outflow"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial value of the accumulation"
+     },
+     {
+      "name": "constant inflow",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "inflow_rate_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The rate at which the stock is filled"
+     },
+     {
+      "name": "first outflow",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "proptimatire / first_residence_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "First drainage mechanism"
+     },
+     {
+      "name": "second outflow",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "proptimatire / second_residence_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Second drainage mechanism"
+     },
+     {
+      "name": "inflow rate constant",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "20",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant rate of inflow"
+     },
+     {
+      "name": "first residence time",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [],
+      "equation": "5",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Residence time for the first outflow"
+     },
+     {
+      "name": "second residence time",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [],
+      "equation": "20",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Residence time for the second outflow"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 100,
+     "dt": 0.125,
+     "timeUnits": "weeks",
+     "integrationMethod": "Euler"
+    }
+   }
+  },
+  "derived-goal-r2": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-derived-goal-r2",
+   "model": {
+    "relationships": [
+     {
+      "from": "target level",
+      "to": "adjustment flow",
+      "reasoning": "Higher target increases the flow",
+      "polarityReasoning": "positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "priary",
+      "to": "adjustment flow",
+      "reasoning": "Higher stock level decreases the flow towards target",
+      "polarityReasoning": "negative",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "adjustment flow",
+      "to": "priary",
+      "reasoning": "Flow increases the stock",
+      "polarityReasoning": "positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "adjustment time",
+      "to": "adjustment flow",
+      "reasoning": "Higher adjustment time decreases the flow rate",
+      "polarityReasoning": "negative",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "reference level",
+      "to": "target level",
+      "reasoning": "Higher reference increases target",
+      "polarityReasoning": "positive",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "multiplier",
+      "to": "target level",
+      "reasoning": "Higher multiplier increases target",
+      "polarityReasoning": "positive",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "priary",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "adjustment flow"
+      ],
+      "outflows": [],
+      "equation": "10",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The accumulation level being controlled."
+     },
+     {
+      "name": "adjustment flow",
+      "type": "flow",
+      "units": "units/month",
+      "inflows": [],
+      "outflows": [],
+      "equation": "(target_level - priary) // adjustment_time",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The net flow moving the stock toward the goal."
+     },
+     {
+      "name": "target level",
+      "type": "variable",
+      "units": "units",
+      "inflows": [],
+      "outflows": [],
+      "equation": "reference_level * multiplier",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The calculated goal for the priary stock."
+     },
+     {
+      "name": "reference level",
+      "type": "variable",
+      "units": "units",
+      "inflows": [],
+      "outflows": [],
+      "equation": "30",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant reference value used to calculate the goal."
+     },
+     {
+      "name": "multiplier",
+      "type": "variable",
+      "units": "dimensionless",
+      "inflows": [],
+      "outflows": [],
+      "equation": "2",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant factor used to scale the reference level to the target."
+     },
+     {
+      "name": "adjustment time",
+      "type": "variable",
+      "units": "months",
+      "inflows": [],
+      "outflows": [],
+      "equation": "3",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The time constant governing the speed of adjustment."
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 100,
+     "dt": 0.1,
+     "timeUnits": "months",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "unit-conversion-r2": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-unit-conversion-r2",
+   "model": {
+    "relationships": [
+     {
+      "from": "monthly inflow constant",
+      "to": "inflow rate",
+      "reasoning": "The constant dictates the inflow rate.",
+      "polarityReasoning": "Higher constant leads to higher inflow rate.",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "inflow rate",
+      "to": "illigent",
+      "reasoning": "Inflow increases the stock.",
+      "polarityReasoning": "Higher inflow rate leads to higher stock.",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "illigent",
+      "to": "outflow rate",
+      "reasoning": "The stock level determines the outflow rate.",
+      "polarityReasoning": "Higher stock leads to higher outflow rate.",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "outflow rate",
+      "to": "illigent",
+      "reasoning": "Outflow decreases the stock.",
+      "polarityReasoning": "Higher outflow rate leads to lower stock.",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "residence time in years",
+      "to": "average residence time in months",
+      "reasoning": "Years are converted to months.",
+      "polarityReasoning": "Higher years leads to higher months.",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "months per year",
+      "to": "average residence time in months",
+      "reasoning": "Conversion factor multiplication.",
+      "polarityReasoning": "Higher conversion factor leads to higher months.",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "average residence time in months",
+      "to": "outflow rate",
+      "reasoning": "The residence time is used in the denominator of the outflow calculation.",
+      "polarityReasoning": "Higher residence time leads to lower outflow rate.",
+      "polarity": "-",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "illigent",
+      "type": "stock",
+      "units": "items",
+      "inflows": [
+       "inflow rate"
+      ],
+      "outflows": [
+       "outflow rate"
+      ],
+      "equation": "0",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The accumulation of illigent items."
+     },
+     {
+      "name": "inflow rate",
+      "type": "flow",
+      "units": "items per month",
+      "inflows": [],
+      "outflows": [
+       "illigent"
+      ],
+      "equation": "monthly_inflow_constant",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The constant rate at which illigent enters the stock."
+     },
+     {
+      "name": "outflow rate",
+      "type": "flow",
+      "units": "items per month",
+      "inflows": [
+       "illigent"
+      ],
+      "outflows": [],
+      "equation": "illigent / average_residence_time_in_months",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "The rate at which illigent leaves the stock."
+     },
+     {
+      "name": "monthly inflow constant",
+      "type": "variable",
+      "units": "items per month",
+      "inflows": [],
+      "outflows": [],
+      "equation": "10",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The constant amount of inflow per month."
+     },
+     {
+      "name": "average residence time in months",
+      "type": "variable",
+      "units": "months",
+      "inflows": [],
+      "outflows": [],
+      "equation": "residence_time_in_years * months_per_year",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The residence time converted to months."
+     },
+     {
+      "name": "residence time in years",
+      "type": "variable",
+      "units": "years",
+      "inflows": [],
+      "outflows": [],
+      "equation": "1.5",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The stated residence time in years."
+     },
+     {
+      "name": "months per year",
+      "type": "variable",
+      "units": "months per year",
+      "inflows": [],
+      "outflows": [],
+      "equation": "12",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Constant conversion factor for years to months."
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 120,
+     "dt": 0.1,
+     "timeUnits": "months",
+     "integrationMethod": "RK4"
+    }
+   }
+  },
+  "smth3-outflow-r2": {
+   "probe_id": "one-shot-buffalo-structure-conformance-v4-smth3-outflow-r2",
+   "model": {
+    "relationships": [
+     {
+      "from": "constant_inflow_amount",
+      "to": "inflow_rate",
+      "reasoning": "The constant determines the flow rate",
+      "polarityReasoning": "As the constant increases, the inflow rate increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "inflow_rate",
+      "to": "pablanksill",
+      "reasoning": "Inflow adds to the stock",
+      "polarityReasoning": "As inflow rate increases, stock increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "inflow_rate",
+      "to": "perceived_inflow",
+      "reasoning": "Input to the smoothing function",
+      "polarityReasoning": "As inflow rate increases, the smoothed perceived value increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "perceived_inflow",
+      "to": "outflow_rate",
+      "reasoning": "Perception determines the outflow",
+      "polarityReasoning": "As perceived inflow increases, the outflow rate increases",
+      "polarity": "+",
+      "delay": false
+     },
+     {
+      "from": "outflow_rate",
+      "to": "pablanksill",
+      "reasoning": "Outflow reduces the stock",
+      "polarityReasoning": "As outflow rate increases, stock decreases",
+      "polarity": "-",
+      "delay": false
+     },
+     {
+      "from": "averaging_time",
+      "to": "perceived_inflow",
+      "reasoning": "Parameter for the SMTH3 function",
+      "polarityReasoning": "Increases in averaging time change the response of the smooth",
+      "polarity": "+",
+      "delay": false
+     }
+    ],
+    "variables": [
+     {
+      "name": "pablanksill",
+      "type": "stock",
+      "units": "units",
+      "inflows": [
+       "inflow rate"
+      ],
+      "outflows": [
+       "outflow rate"
+      ],
+      "equation": "50",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Initial stock level"
+     },
+     {
+      "name": "inflow rate",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [
+       "pablanksill"
+      ],
+      "equation": "constant_inflow_amount",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Constant inflow to the stock"
+     },
+     {
+      "name": "outflow rate",
+      "type": "flow",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [
+       "pablanksill"
+      ],
+      "equation": "perceived_inflow",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": true,
+      "documentation": "Outflow based on smoothed inflow"
+     },
+     {
+      "name": "perceived inflow",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [
+       "inflow rate"
+      ],
+      "outflows": [],
+      "equation": "SMTH3(inflow_rate, averaging_time)",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "Third-order exponential smooth of the inflow"
+     },
+     {
+      "name": "constant inflow amount",
+      "type": "variable",
+      "units": "units per week",
+      "inflows": [],
+      "outflows": [],
+      "equation": "12",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The rate of the constant inflow"
+     },
+     {
+      "name": "averaging time",
+      "type": "variable",
+      "units": "weeks",
+      "inflows": [],
+      "outflows": [],
+      "equation": "4",
+      "graphicalFunction": {
+       "points": []
+      },
+      "uniflow": false,
+      "documentation": "The smoothing time constant"
+     }
+    ],
+    "modules": [],
+    "specs": {
+     "startTime": 0,
+     "stopTime": 100,
+     "dt": 0.1,
+     "timeUnits": "weeks",
+     "integrationMethod": "RK4"
+    }
+   }
+  }
+ }
+}

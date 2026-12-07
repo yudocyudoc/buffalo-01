@@ -1,0 +1,101 @@
+// Private scheduled operator for one seeded-error session. One immutable D1
+// claim per case, no retries, LIMIT reservations. It saves the seeded model as
+// revision 1, runs one original Merlin session in edit mode, and records what
+// the agent did and the final saved model. Grading happens later, offline.
+import {LIMIT,SESSION_MS,probeId,validGrant,caseFor} from './remote-seeded-cases.mjs';
+import {readSession} from './session-client.mjs';
+import {openModelLab} from './model-lab-client.mjs';
+import {createStructureTools} from './structure-tools.mjs';
+import {acceptedGemmaModel} from '../private-merlin/gemma-response.mjs';
+export const COMPLETED='FULL_REMOTE_SEEDED_SESSION_COMPLETED';
+// The agent did not finish (agent error, rejected response, call ceiling or
+// timeout): a measured outcome, still graded on the last saved model.
+export const AGENT_FAILED='FULL_REMOTE_SEEDED_SESSION_NOT_COMPLETED';
+const table='buffalo_stage3b8r1_receipts';
+const check=(ok,reason)=>{if(!ok)throw Error(reason)};
+const code=error=>/^[A-Z0-9_]{1,80}$/.test(error?.message??'')?error.message:'REMOTE_EXECUTION_FAILURE';
+// A closed receipt: an observed provider response (accepted or rejected) or a
+// binding exception without usage. An unclosed RESERVED step is not.
+export function validReceipt(r,i){
+ if(r?.attempt!==i+1)return false;
+ if(r.status==='FAILED')return r.stage==='BINDING_INVOKE'&&r.usage===null;
+ return ['OK','REJECTED'].includes(r.status)&&(r.response_model===null||acceptedGemmaModel(r.response_model))&&
+  Number.isSafeInteger(r.usage?.prompt_tokens)&&Number.isFinite(r.neurons)&&r.neurons>=0;
+}
+// The session options for one case, shared with the offline controlled lane:
+// the same message in both arms; only the structure arm offers the tool. Saves
+// and client replies are stamped into the timeline in arrival order.
+export function seededSessionOptions(c,lab,req,{key,deadline,timeline,t0=Date.now()}){
+ const stamp=()=>Date.now()-t0;
+ const save=async model=>{const saved=await lab.save(model);timeline.push({event:'model_saved',revision:saved.revision,ms:stamp()});return saved;};
+ const structure=c.arm==='structure'?createStructureTools(req,lab):null;
+ const reply=structure?structure.clientReply:lab.clientReply;
+ const clientReply=async(message,model)=>{
+  const r=await reply(message,model);
+  timeline.push({event:'client_reply',type:message.type,tool:message.toolName??null,isError:r.isError,ms:stamp()});
+  return r;
+ };
+ return {mode:'sfd',key,agent:'merlin',edit:true,model:lab.model,save,tools:timeline,deadline,scenario:{optionalUpdate:true,message:c.message,clientReply,
+  ...(structure?{capabilities:{tools:structure.definitions},clientToolNames:structure.names}:{}),verify(){}}};
+}
+export async function runSeeded(env,{session=readSession}={}){
+ let g;try{g=JSON.parse(env.FULL_SEEDED_GRANT??'null')}catch{return}
+ if(!validGrant(g)||!env.APP_AUTH_KEY)return;
+ const id=probeId(g.case_name),claim={probe_id:id,run_id:g.run_id,approval:g,status:'CLAIMED',claimed_at:new Date().toISOString()};
+ const ins=await env.DB.prepare('INSERT INTO '+table+' (probe_id,run_id,status,receipt_json) VALUES (?,?,?,?) ON CONFLICT(probe_id) DO NOTHING')
+  .bind(id,g.run_id,'CLAIMED',JSON.stringify(claim)).run();
+ if(ins.meta?.changes!==1)return;
+ const c=caseFor(g.case_name);
+ const e={...claim,status:'RUNTIME_FAILURE',case_name:g.case_name,arm:c.arm,inferences:[],timeline:[],container_stopped:false};
+ let stage='FRESH_PROJECT',started=false;
+ const req=(path,init={})=>{
+  const headers=new Headers(init.headers);headers.set('x-buffalo-project',g.project);headers.set('Authentication',env.APP_AUTH_KEY);
+  return env.FULL.fetch(new Request('http://buffalo.internal'+path,{...init,headers}));
+ };
+ const receipts=async()=>{
+  const rows=[];
+  for(let i=1;i<=LIMIT+1;i++){
+   const r=await req('/project/inference/'+i);if(r.status===404)break;
+   check(r.ok&&i<=LIMIT,'INFERENCE_RECEIPT_LIMIT');rows.push({attempt:i,...await r.json()});
+  }
+  e.inferences=rows;
+ };
+ try{
+  check(validGrant(g),'GRANT_EXPIRED');
+  check((await req('/project/inference/1')).status===404,'PROJECT_ALREADY_USED');
+  stage='SEED';started=true;
+  const lab=await openModelLab(req,{initialModel:c.model});
+  check(lab.identity().revision===1,'PROJECT_NOT_FRESH');
+  e.initial=lab.identity();
+  check(validGrant(g),'GRANT_EXPIRED');
+  stage='MERLIN';const t0=Date.now();
+  const ws=await req('/api/v1',{headers:{Upgrade:'websocket'}});
+  check(ws.status===101&&ws.webSocket,'WS_UPGRADE');
+  try{
+   const result=await session(ws.webSocket,seededSessionOptions(c,lab,req,{key:env.APP_AUTH_KEY,timeline:e.timeline,t0,
+    deadline:Math.min(g.expires-120000,Date.now()+SESSION_MS)}));
+   e.session={completed:true,updated:result.updated,output:typeof result.output==='string'?result.output.slice(0,8000):null};
+  }catch(error){e.session={completed:false,code:code(error)};}
+  e.session.elapsed_ms=Date.now()-t0;
+  stage='FINAL';
+  const final=await req('/project/model');check(final.status===200,'FINAL_MODEL_UNAVAILABLE');
+  e.final={revision:Number(JSON.parse(final.headers.get('etag'))),model_sha256:final.headers.get('x-buffalo-model-sha256'),model:JSON.parse(await final.text())};
+  stage='RECEIPT';await receipts();
+  check(e.inferences.every(validReceipt),'INFERENCE_CONTRACT');
+  e.status=e.session.completed?COMPLETED:AGENT_FAILED;
+ }catch(error){
+  e.failure_stage=stage;e.failure_code=code(error);
+  if(!e.inferences.length)try{await receipts()}catch{}
+ }finally{
+  if(started){
+   try{const stopped=await env.FULL.stop(g.project);check(stopped?.container_stopped===true,'STOP_UNCONFIRMED');e.container_stopped=true;}
+   catch{e.status='RUNTIME_FAILURE';e.failure_stage='STOP';e.failure_code='STOP_UNCONFIRMED';}
+  }
+  e.finished_at=new Date().toISOString();
+  const updated=await env.DB.prepare('UPDATE '+table+' SET status=?,receipt_json=? WHERE probe_id=? AND run_id=? AND status=?')
+   .bind(e.status,JSON.stringify(e),id,g.run_id,'CLAIMED').run();
+  check(updated.meta?.changes===1,'TERMINAL_RECEIPT_WRITE');
+  console.log('FULL_REMOTE_SEEDED_OUTCOME '+g.case_name+' '+e.status);
+ }
+}
+export default {fetch:()=>new Response(null,{status:404}),scheduled(_event,env){return runSeeded(env)}};

@@ -32,6 +32,7 @@ import {seedNativeLtm,reopenNativeLtm} from './test-native-ltm.mjs';
 import {exerciseModelLab,reopenModelLab,reopenSensitivityReport} from './test-model-lab.mjs';
 import {exerciseSensitivityTools,reopenSensitivityTools} from './test-sensitivity-tools.mjs';
 import {exerciseStructureTools} from './test-structure-tools.mjs';
+import {exerciseSeededSession} from './test-seeded-session.mjs';
 import {exerciseCalibrationPersistence,reopenCalibrationPersistence} from './test-calibration-persistence.mjs';
 import {exerciseCalibrationTools,reopenCalibrationTools} from './test-calibration-tools.mjs';
 import {exerciseCalibrationOptimization} from './test-calibration-optimization.mjs';
@@ -896,6 +897,16 @@ try{
     await exerciseStructureTools(request,other,key,provider=>{engineFixture=provider;});
     assert.equal((await request('/project/inference/50')).status,200);
     assert.equal((await request('/project/inference/51')).status,404);
+    // Seeded-error lanes, one fresh project each: the structure arm (tool
+    // enabled and offered) then the run arm (neither), same seeded model.
+    for(const [arm,calls] of [['structure',3],['run',2]]){
+      await stop();await mf.dispose();
+      mf=new Miniflare({...fixtureOptions(12,600000,false,false,false,false,false,false,arm==='structure'),resourcePersistencePath:join(disk,'seeded-'+arm)});await mf.ready;
+      start(true);await rest(base,key);
+      await exerciseSeededSession(request,key,arm,provider=>{engineFixture=provider;});
+      assert.equal((await request('/project/inference/'+calls)).status,200);
+      assert.equal((await request('/project/inference/'+(calls+1))).status,404);
+    }
   }
   // Keep the earlier two-case regression intact. The separate matrix has its own
   // fresh local storage and budget. Live mode affects ONLY this matrix.
